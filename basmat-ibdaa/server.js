@@ -166,6 +166,66 @@ async function sendSms(phone, code) {
   const r = await fetch(process.env.SMS_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, code }) });
   if (!r.ok) throw new Error('sms_send_failed');
 }
+/* ----- إرسال رمز الدخول عبر واتساب (قناتان) -----
+   A) WHATSAPP_WEBHOOK_URL: أي بوّابة واتساب تستقبل {phone, code, channel:'whatsapp'} (مثل نمط SMS).
+   B) Meta WhatsApp Cloud API الرسمي: WHATSAPP_TOKEN + WHATSAPP_PHONE_ID + قالب مصادقة معتمد.
+   الأسرار في البيئة فقط. لا يُسرّب الرمز إلى المتصفح. */
+function whatsappConfigured() {
+  return !!(process.env.WHATSAPP_GATEWAY_URL || process.env.WHATSAPP_WEBHOOK_URL || (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID));
+}
+async function sendWhatsApp(phone, code) {
+  const to = phone.replace(/^\+/, '');
+  const text = `رمز الدخول إلى بصمة إبداع: ${code}\nصالح لمدة 10 دقائق. لا تشاركه مع أحد.`;
+  // 0) بوّابة ذاتية مجانية (WAHA أو Evolution API) — الأسرع والأرخص (0 تكلفة/رسالة)
+  if (process.env.WHATSAPP_GATEWAY_URL) {
+    const base = process.env.WHATSAPP_GATEWAY_URL.replace(/\/$/, '');
+    const kind = (process.env.WHATSAPP_GATEWAY || 'waha').toLowerCase();
+    const key = process.env.WHATSAPP_GATEWAY_KEY || '';
+    const session = process.env.WHATSAPP_GATEWAY_SESSION || 'default';
+    let url, headers = { 'Content-Type': 'application/json' }, body;
+    if (kind === 'evolution') {
+      url = `${base}/message/sendText/${encodeURIComponent(session)}`;
+      if (key) headers['apikey'] = key;
+      body = { number: to, text };
+    } else { // waha (افتراضي)
+      url = `${base}/api/sendText`;
+      if (key) headers['X-Api-Key'] = key;
+      body = { session, chatId: `${to}@c.us`, text };
+    }
+    const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('whatsapp_gateway_failed: ' + t.slice(0, 200)); }
+    return;
+  }
+  // A) بوّابة عامة عبر webhook
+  if (process.env.WHATSAPP_WEBHOOK_URL) {
+    const r = await fetch(process.env.WHATSAPP_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, code, channel: 'whatsapp' }) });
+    if (!r.ok) throw new Error('whatsapp_send_failed');
+    return;
+  }
+  // B) Meta WhatsApp Cloud API (قالب مصادقة AUTHENTICATION معتمد)
+  const token = process.env.WHATSAPP_TOKEN, phoneId = process.env.WHATSAPP_PHONE_ID;
+  if (!token || !phoneId) throw new Error('whatsapp_not_configured');
+  const template = process.env.WHATSAPP_TEMPLATE || 'otp_login';
+  const lang = process.env.WHATSAPP_LANG || 'ar';
+  const btnMode = process.env.WHATSAPP_BUTTON || 'copy_code'; // copy_code | url | none
+  const components = [{ type: 'body', parameters: [{ type: 'text', text: code }] }];
+  if (btnMode === 'copy_code') components.push({ type: 'button', sub_type: 'copy_code', index: '0', parameters: [{ type: 'coupon_code', coupon_code: code }] });
+  else if (btnMode === 'url') components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] });
+  const body = { messaging_product: 'whatsapp', to, type: 'template', template: { name: template, language: { code: lang }, components } };
+  const r = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
+    method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('whatsapp_send_failed: ' + t.slice(0, 200)); }
+}
+/* إرسال الرمز: واتساب أولًا إن كان مُهيّأً، ثم SMS كتراجع، مع تحديد القناة في الاستجابة. */
+async function deliverOtp(phone, code) {
+  if (whatsappConfigured()) {
+    try { await sendWhatsApp(phone, code); return 'whatsapp'; }
+    catch (e) { if (!process.env.SMS_WEBHOOK_URL) throw e; /* تراجع إلى SMS إن وُجد */ }
+  }
+  if (process.env.SMS_WEBHOOK_URL) { await sendSms(phone, code); return 'sms'; }
+  throw new Error('no_sender_configured');
+}
 function normPhone(v) {
   if (!v) return null;
   let p = String(v).replace(/[\s\-().]/g, '');
@@ -555,15 +615,15 @@ async function api(req, res, u) {
       if (phoneOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
       const ipOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `ip:${clientIp(req)}`, p_max: 10, p_window: '1 hour' } });
       if (ipOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
-      /* P0-1: never leak the code. Production without a configured sender ⇒ 503. */
-      if (!DEV_OTP && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
+      /* P0-1: never leak the code. Production without a configured sender (WhatsApp/SMS) ⇒ 503. */
+      if (!DEV_OTP && !whatsappConfigured() && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
       const code = otpCode(); const now = Date.now();
       /* P1-2: invalidate any prior unconsumed codes for this phone before issuing a new one. */
       await sb(`customer_otps?phone=eq.${encodeURIComponent(phone)}&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
       await one('customer_otps', { method: 'POST', body: { phone, code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
       const out = { ok: true, expires_in: 600 };
       if (DEV_OTP) { out.dev_code = code; out.delivery = 'dev'; }
-      else { try { await sendSms(phone, code); out.delivery = 'sms'; } catch { return json(res, 503, { error: 'تعذر إرسال الرمز، حاول لاحقًا' }); } }
+      else { try { out.delivery = await deliverOtp(phone, code); } catch { return json(res, 503, { error: 'تعذر إرسال الرمز، حاول لاحقًا' }); } }
       return json(res, 200, out);
     }
     if (p === '/api/customer/otp/verify' && method === 'POST') {
