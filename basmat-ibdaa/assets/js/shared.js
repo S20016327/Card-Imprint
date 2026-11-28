@@ -1,0 +1,156 @@
+'use strict';
+/* Basma Ibdaa — customer pages core (app / join / card). Arabic default, English via toggle. Numbers always Latin (0-9). */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let LANG = 'ar'; try { LANG = localStorage.getItem('basma_lang') || 'ar'; } catch {}
+const AR = s => String(s ?? ''); // kept for compatibility — digits stay Latin in both languages
+const num = n => Number(n || 0).toLocaleString('en-US');
+function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+const DICT = {
+ ar: {
+  'brand':'بصمة ابداع','a.walletSub':'محفظة كروتك','a.signout':'خروج',
+  'a.welcome':'أهلًا بك','a.loginSub':'ادخل بجوالك لتصل إلى كروت الولاء الخاصة بك','a.phone':'رقم الجوال','a.sendCode':'إرسال الرمز',
+  'a.enterCode':'أدخل الرمز المرسل إلى','a.confirm':'تأكيد والدخول','a.resend':'إعادة إرسال الرمز','a.changePhone':'تغيير الرقم',
+  'a.otpNote':'🔒 رمز لمرة واحدة صالح لمدة 10 دقائق. لا نطلب كلمة مرور.','a.devCode':'رمز التجربة:','a.sixDigits':'أدخل الأرقام الستة','a.newCodeSent':'أُرسل رمز جديد',
+  'a.hi':'أهلًا','a.walletSub2':'كروت الولاء الخاصة بك عبر المتاجر','a.noCards':'لا توجد كروت بعد.<br>اطلب رابط كارت من متجرك المفضل.',
+  'a.back':'→ رجوع للمحفظة','a.basmaCard':'كارت بصمة ·','a.activateHint':'فعّل كارتك لتبدأ بجمع الأختام.','a.activate':'تفعيل الكارت',
+  'a.cardActive':'✅ كارتك نشط — أظهره عند الزيارة.','a.privacy':'تفضيلات الخصوصية',
+  'a.locConsent':'📍 تنبيه الدائرة الذكية قرب الفرع (اختياري)','a.contactConsent':'🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)',
+  'a.savePrefs':'حفظ التفضيلات','a.activity':'سجل النشاط','a.visitStamp':'ختم زيارة','a.redeem':'استبدال:','a.noActivity':'لا يوجد نشاط بعد.',
+  'a.activated':'تم التفعيل ✅','a.prefsSaved':'حُفظت التفضيلات','a.welcomeToast':'أهلًا بك 👋',
+  'a.foot':'بصمة ابداع · كل زيارة تترك بصمة ☕',
+  'j.title':'سجّل واحصل على كارتك','j.intro':'سجّل بصمتك واحصل على كارت الولاء فورًا —','j.stamps':'{n} أختام ←','j.rewardFallback':'مكافأتك',
+  'j.name':'اسمك *','j.namePh':'مثال: سارة','j.phone':'الجوال','j.email':'البريد',
+  'j.loc':'📍 فعّل تنبيه «بصمتك ناقصة ختم» عندما أكون قريبًا من الفرع (اختياري — يعمل من شاشة القفل، وبموافقتك فقط)',
+  'j.contact':'🎉 أوافق على استقبال عروض المناسبات (بحد أقصى رسالة أسبوعيًا، ولا شيء ليلًا)',
+  'j.pdpl':'بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.',
+  'j.submit':'إنشاء كارت البصمة 🎫','j.creating':'جارٍ إنشاء الكارت…','j.foot':'بصمة ابداع · كل زيارة تترك بصمة',
+  'c.title':'كارت البصمة','c.ready':'كارتك جاهز! فعّله ليبدأ عدّ البصمات ☕','c.activate':'تفعيل الكارت ✅',
+  'c.saved':'بصمتك عندنا محفوظة','c.savedSub':'أظهر هذا الكارت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.',
+  'c.loc':'📍 تنبيه «بصمتك ناقصة ختم» قرب الفرع (اختياري)','c.contact':'🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)',
+  'c.demoNote':'في النسخة التجريبية يُحفظ الكارت هنا؛ إصدار Apple/Google Wallet يأتي مع ربط المحفظة.',
+  'c.activatedToast':'تم تفعيل الكارت 🎉','c.prefsSaved':'تم حفظ تفضيلاتك',
+  'tier.silver':'فضية','tier.gold':'ذهبية','tier.platinum':'بلاتينية',
+  'status.invited':'مدعو','status.active':'نشط','status.inactive':'غير نشط','status.blocked':'محظور','status.deleted':'مؤرشف',
+  'source.manual':'يدوي','source.self_signup':'تسجيل ذاتي','source.qr':'QR','source.nfc':'NFC','source.pos':'كاشير','source.demo':'تجريبي','source.import':'استيراد',
+  'toast.copied':'تم النسخ','planName.seed':'بذرة','planName.athar':'أثر','planName.ibdaa':'إبداع','planName.chains':'سلاسل',
+  'mstatus.trial':'تجريبي','mstatus.active':'نشط','mstatus.suspended':'موقوف',
+  'rel.now':'الآن','rel.m':'قبل {n} د','rel.h':'قبل {n} س','rel.d':'قبل {n} يوم'
+ },
+ en: {
+  'brand':'Basma Ibdaa','a.walletSub':'Your card wallet','a.signout':'Sign out',
+  'a.welcome':'Welcome','a.loginSub':'Sign in with your phone to reach your loyalty cards','a.phone':'Phone number','a.sendCode':'Send code',
+  'a.enterCode':'Enter the code sent to','a.confirm':'Verify & sign in','a.resend':'Resend code','a.changePhone':'Change number',
+  'a.otpNote':'🔒 One-time code, valid for 10 minutes. No password needed.','a.devCode':'Demo code:','a.sixDigits':'Enter all 6 digits','a.newCodeSent':'New code sent',
+  'a.hi':'Hi','a.walletSub2':'Your loyalty cards across stores','a.noCards':'No cards yet.<br>Ask your favorite store for a card link.',
+  'a.back':'← Back to wallet','a.basmaCard':'Basma card ·','a.activateHint':'Activate your card to start collecting stamps.','a.activate':'Activate card',
+  'a.cardActive':'✅ Your card is active — show it on your next visit.','a.privacy':'Privacy preferences',
+  'a.locConsent':'📍 Smart-circle nudge near the branch (optional)','a.contactConsent':'🎉 Occasion offers (max one message per week)',
+  'a.savePrefs':'Save preferences','a.activity':'Activity','a.visitStamp':'Visit stamp','a.redeem':'Redeemed:','a.noActivity':'No activity yet.',
+  'a.activated':'Activated ✅','a.prefsSaved':'Preferences saved','a.welcomeToast':'Welcome 👋',
+  'a.foot':'Basma Ibdaa · Every visit leaves a mark ☕',
+  'j.title':'Sign up & get your card','j.intro':'Register your mark and get your loyalty card instantly —','j.stamps':'{n} stamps →','j.rewardFallback':'your reward',
+  'j.name':'Your name *','j.namePh':'e.g. Sara','j.phone':'Phone','j.email':'Email',
+  'j.loc':'📍 Enable the “your mark is one stamp away” nudge when I am near the branch (optional — works from the lock screen, only with your consent)',
+  'j.contact':'🎉 I agree to receive occasion offers (at most one message per week, nothing at night)',
+  'j.pdpl':'Your data is protected under the Personal Data Protection Law (PDPL) — you can withdraw consent or delete your data at any time.',
+  'j.submit':'Create my Basma card 🎫','j.creating':'Creating your card…','j.foot':'Basma Ibdaa · Every visit leaves a mark',
+  'c.title':'Basma card','c.ready':'Your card is ready! Activate it to start counting stamps ☕','c.activate':'Activate card ✅',
+  'c.saved':'Your mark is saved with us','c.savedSub':'Show this card when you order — every visit adds a stamp, and when complete your reward is ready.',
+  'c.loc':'📍 “One stamp away” nudge near the branch (optional)','c.contact':'🎉 Occasion offers (max one message per week)',
+  'c.demoNote':'In this demo the card is saved here; Apple/Google Wallet passes arrive with the wallet integration.',
+  'c.activatedToast':'Card activated 🎉','c.prefsSaved':'Preferences saved',
+  'tier.silver':'Silver','tier.gold':'Gold','tier.platinum':'Platinum',
+  'status.invited':'Invited','status.active':'Active','status.inactive':'Inactive','status.blocked':'Blocked','status.deleted':'Archived',
+  'source.manual':'Manual','source.self_signup':'Self sign-up','source.qr':'QR','source.nfc':'NFC','source.pos':'POS','source.demo':'Demo','source.import':'Import',
+  'toast.copied':'Copied','planName.seed':'Seed','planName.athar':'Athar','planName.ibdaa':'Ibdaa','planName.chains':'Chains',
+  'mstatus.trial':'Trial','mstatus.active':'Active','mstatus.suspended':'Suspended',
+  'rel.now':'just now','rel.m':'{n}m ago','rel.h':'{n}h ago','rel.d':'{n}d ago'
+ }
+};
+function t(k, vars) { let s = (DICT[LANG] && DICT[LANG][k] != null) ? DICT[LANG][k] : (DICT.en[k] != null ? DICT.en[k] : k); if (vars) for (const key in vars) s = s.split('{' + key + '}').join(vars[key]); return s; }
+function applyLang() {
+  document.documentElement.lang = LANG; document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+  window.__LANG = LANG; // demo mock follows the toggle
+  $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  $$('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  $$('.lang-toggle').forEach(el => { el.textContent = LANG === 'ar' ? 'EN' : 'ع'; });
+}
+function setLang(l) { LANG = l; try { localStorage.setItem('basma_lang', l); } catch {} applyLang(); if (typeof onLangChange === 'function') onLangChange(); }
+function bindLang() { $$('.lang-toggle').forEach(el => el.addEventListener('click', () => setLang(LANG === 'ar' ? 'en' : 'ar'))); }
+
+const ERR_EN = { 'محاولات كثيرة، انتظر قليلًا':'Too many attempts — please wait','أدخل الرمز المكوّن من 6 أرقام':'Enter the 6-digit code','اطلب رمزًا أولًا':'Request a code first','انتهت صلاحية الرمز، اطلب رمزًا جديدًا':'Code expired — request a new one','محاولات كثيرة، اطلب رمزًا جديدًا':'Too many attempts — request a new code','الرمز غير صحيح':'Incorrect code','الكارت غير موجود':'Card not found','رابط التسجيل غير متاح':'Sign-up link unavailable','المتجر غير متاح حاليًا':'Store currently unavailable','الاسم مطلوب':'Name is required','أدخل جوالًا أو بريدًا لاستلام الكارت':'Add a phone or email to receive your card','أدخل جوالًا أو بريدًا':'Add a phone or email','رقم الجوال غير صالح':'Invalid phone number','البريد غير صالح':'Invalid email','الرابط غير موجود':'Link not found','تم إلغاء هذا الرابط':'This link has been revoked','انتهت صلاحية الرابط':'This link has expired','العميل موجود بهذا الجوال':'A customer with this phone already exists','العميل موجود بهذا البريد':'A customer with this email already exists','unauthorized':'Session expired — please sign in again','not_found':'Not found' };
+const locErr = m => LANG === 'en' ? (ERR_EN[m] || m) : m;
+async function api(path, opts = {}) {
+  const headers = { 'X-Basma-Client': 'portal', 'X-Basma-Lang': LANG, ...(opts.headers || {}) };
+  if (opts.body !== undefined && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
+  const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) { const e = new Error(locErr((data && data.error) || r.statusText)); e.status = r.status; e.data = data; throw e; }
+  return data;
+}
+let toastTimer;
+function toast(msg, kind = '') { const el = $('#toast'); if (!el) return; el.textContent = msg; el.className = 'show ' + kind; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', 2800); }
+const dateLoc = () => LANG === 'ar' ? 'ar-u-nu-latn' : 'en-US';
+function fmtDate(v) { if (!v) return '—'; return new Date(v).toLocaleDateString(dateLoc(), { year: 'numeric', month: 'short', day: 'numeric' }); }
+function fmtDateTime(v) { if (!v) return '—'; return new Date(v).toLocaleString(dateLoc(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+function rel(v) { if (!v) return '—'; const m = Math.floor((Date.now() - new Date(v)) / 60000); if (m < 1) return t('rel.now'); if (m < 60) return t('rel.m', { n: m }); const h = Math.floor(m / 60); if (h < 24) return t('rel.h', { n: h }); return t('rel.d', { n: Math.floor(h / 24) }); }
+const STATUS_KIND = { invited: 'warn', active: 'ok', inactive: 'neutral', blocked: 'bad', deleted: 'neutral' };
+const TIER_KEY = { 'فضية': 'silver', 'ذهبية': 'gold', 'بلاتينية': 'platinum', Silver: 'silver', Gold: 'gold', Platinum: 'platinum' };
+const TIER_KIND = { silver: 'neutral', gold: 'gold', platinum: 'dark' };
+function badge(text, kind) { return `<span class="badge ${kind}"><span class="dot"></span>${esc(text)}</span>`; }
+function statusBadge(s) { return badge(t('status.' + s), STATUS_KIND[s] || 'neutral'); }
+function tierBadge(tier) { const k = TIER_KEY[tier] || 'silver'; return badge(t('tier.' + k), TIER_KIND[k]); }
+function sourceLabel(s) { return t('source.' + s); }
+const LINK_STATE = l => !l.link_id ? ['none', 'neutral'] : l.link_status === 'revoked' ? ['revoked', 'bad'] : l.link_status === 'expired' ? ['expired', 'warn'] : l.link_activated_at ? ['activated', 'ok'] : l.link_opened_at ? ['opened', 'info'] : l.link_sent_at ? ['sent', 'warn'] : ['ready', 'neutral'];
+function linkBadge(row) { const x = LINK_STATE(row); return badge(x[0], x[1]); }
+function progress(row) { const req = row.stamps_required || 8; const c = Math.min(row.stamps_count || 0, req); const pct = Math.round(c / req * 100); return `<div class="progress"><div class="bar"><i style="width:${pct}%"></i></div><span class="n mono">${c}/${req}</span></div>`; }
+function initials(name) { return String(name || '?').trim().slice(0, 1).toUpperCase(); }
+async function copyText(text) { try { await navigator.clipboard.writeText(text); toast(t('toast.copied'), 'ok'); return true; } catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(t('toast.copied'), 'ok'); return true; } }
+function waLink(phone, text) { const p = String(phone || '').replace(/[^\d]/g, ''); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; }
+function mailLink(email, subject, text) { return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`; }
+function openOverlay(id) { $('#' + id)?.classList.add('show'); }
+function closeOverlay(id) { $('#' + id)?.classList.remove('show'); }
+function drawer(id, show) { $('#' + id)?.classList.toggle('show', show); $('#overlay')?.classList.toggle('show', show); }
+function modal(id, show) { $('#' + id)?.classList.toggle('show', show); }
+function downloadCsv(path) { window.location.href = path; }
+function planName(p) { return t('planName.' + p); }
+function merchantStatus(s) { return [t('mstatus.' + s), { trial: 'warn', active: 'ok', suspended: 'bad' }[s] || 'neutral']; }
+function requireAuth(role) { return api('/api/auth/me').catch(e => { if (e.status === 401) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
+function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = '/login.html'; }); }
+function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
+function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Basma Ibdaa.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
+
+/* ---- Health monitor (wave 2): poll /api/health every 60s; show an Arabic maintenance overlay if the DB/API is down. ---- */
+(function healthMonitor() {
+  let overlay = null;
+  const TXT = {
+    ar: { title: 'الخدمة تحت الصيانة المؤقتة', body: 'نعمل على إعادة الاتصال بقاعدة البيانات، ونعود قريبًا بإذن الله.', note: 'بياناتك محفوظة بأمان — أعد المحاولة بعد قليل.', retry: 'إعادة المحاولة', dir: 'rtl' },
+    en: { title: 'Service under temporary maintenance', body: 'We are reconnecting to the database and will be back shortly.', note: 'Your data is safe — please try again in a moment.', retry: 'Retry', dir: 'ltr' }
+  };
+  function build() {
+    const L = TXT[LANG === 'en' ? 'en' : 'ar'];
+    const d = document.createElement('div');
+    d.id = 'basmaMaintenance'; d.setAttribute('dir', L.dir);
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f3d30;color:#F7ECD6;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;';
+    d.innerHTML = '<div style="font-size:46px;margin-bottom:14px;">🛠️</div>'
+      + '<h1 style="margin:0 0 12px;font-size:26px;color:#F7ECD6;">' + L.title + '</h1>'
+      + '<p style="margin:0 0 8px;font-size:16px;opacity:.92;max-width:420px;">' + L.body + '</p>'
+      + '<p style="margin:0;font-size:14px;opacity:.7;">' + L.note + '</p>'
+      + '<button id="basmaMaintRetry" style="margin-top:22px;padding:10px 24px;border-radius:10px;border:1px solid #DAAD53;background:transparent;color:#DAAD53;font-size:15px;cursor:pointer;">' + L.retry + '</button>';
+    document.body.appendChild(d);
+    d.querySelector('#basmaMaintRetry').addEventListener('click', check);
+    return d;
+  }
+  async function check() {
+    let ok = false;
+    try { const r = await fetch('/api/health', { headers: { 'X-Basma-Client': 'portal' } }); if (r.ok) { const j = await r.json(); ok = j.ok !== false && j.db !== 'down'; } } catch { ok = false; }
+    if (!ok) { if (!overlay) overlay = build(); overlay.style.display = 'flex'; }
+    else if (overlay) { overlay.style.display = 'none'; }
+  }
+  function start() { check(); setInterval(check, 60000); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

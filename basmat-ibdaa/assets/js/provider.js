@@ -1,0 +1,84 @@
+'use strict';
+/* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
+let CURRENT = null, currentPage = 'overview';
+async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage('overview'); }
+function onLangChange() { showPage(currentPage); if (CURRENT && $('#mDrawer').classList.contains('show')) renderMerchantDrawer(); }
+function bindNav() {
+  $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
+  $('#goOnboard').addEventListener('click', () => showPage('onboard'));
+  $('#pvRefresh').addEventListener('click', loadOverview);
+}
+async function showPage(page) {
+  currentPage = page;
+  $$('.page').forEach(p => p.classList.remove('active')); $('#page-' + page).classList.add('active');
+  $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
+  $('#pageTitle').textContent = t('nav.' + page);
+  try { history.replaceState(null, '', '#' + page); } catch {}
+  if (page === 'overview') await loadOverview();
+  if (page === 'merchants') await loadMerchants();
+}
+function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
+async function loadOverview() {
+  const r = await api('/api/provider/overview'); const x = r.totals;
+  $('#pvStats').innerHTML = stat(t('pv.merchants'), x.merchants, t('pv.activeTrial', { a: num(x.active), t: num(x.trial) }), '🏬') + stat(t('pv.customers'), x.customers, t('pv.acrossPlatform'), '👥') + stat(t('pv.activeCards'), x.cards, t('pv.walletCards'), '💳') + stat(t('pv.stampsToday'), x.stamps_today, t('pv.allMerchants'), '☕') + stat(t('pv.linksActivated'), x.links_activated, t('pv.cardsLive'), '🔗');
+  $('#pvPlans').innerHTML = hbars(r.plans, { seed: planName('seed'), athar: planName('athar'), ibdaa: planName('ibdaa'), chains: planName('chains') });
+  $('#pvTotals').innerHTML = `<div class="kv"><span class="k">${t('pv.active')}</span><span class="v mono">${num(x.active)}</span><span class="k">${t('pv.trial')}</span><span class="v mono">${num(x.trial)}</span><span class="k">${t('pv.suspended')}</span><span class="v mono">${num(x.suspended)}</span><span class="k">${t('pv.customers')}</span><span class="v mono">${num(x.customers)}</span><span class="k">${t('pv.activeCards')}</span><span class="v mono">${num(x.cards)}</span></div>`;
+  $('#pvMerchants').innerHTML = merchantTable(r.merchants); bindMerchantRows('#pvMerchants');
+}
+function mRow(x) { return `<tr data-id="${x.id}" style="cursor:pointer"><td class="name">${esc(x.name)}</td><td>${badge(planName(x.plan), 'gold')}</td><td>${badge(merchantStatus(x.status)[0], merchantStatus(x.status)[1])}</td><td class="mono">${num(x.customers_total)}</td><td class="mono">${num(x.cards_active)}</td><td class="mono">${num(x.stamps_today)}</td><td class="mono">${num(x.links_activated)}</td><td class="mini">${fmtDate(x.created_at)}</td><td class="rowactions"><button class="btn xs ghost">${t('action.open')}</button></td></tr>`; }
+function mHead() { return `<thead><tr><th>${t('th.merchant')}</th><th>${t('th.plan')}</th><th>${t('th.status')}</th><th>${t('th.customers')}</th><th>${t('th.activeCards')}</th><th>${t('th.stampsToday')}</th><th>${t('th.linksActivated')}</th><th>${t('th.joined')}</th><th></th></tr></thead>`; }
+function merchantTable(rows) { return `<div class="tablewrap"><table class="data">${mHead()}<tbody>${(rows || []).map(mRow).join('') || `<tr><td colspan="9"><div class="empty">${t('pv.none')}</div></td></tr>`}</tbody></table></div>`; }
+function bindMerchantRows(sel) { $$(sel + ' tr[data-id]').forEach(tr => tr.addEventListener('click', () => openMerchant(tr.dataset.id))); }
+function bindFilters() { $('#mSearch').addEventListener('input', debounce(loadMerchants, 350)); $('#mStatus').addEventListener('change', loadMerchants); $('#mPlan').addEventListener('change', loadMerchants); }
+async function loadMerchants() {
+  const p = new URLSearchParams(); if ($('#mSearch').value.trim()) p.set('search', $('#mSearch').value.trim());
+  if ($('#mStatus').value) p.set('status', $('#mStatus').value); if ($('#mPlan').value) p.set('plan', $('#mPlan').value);
+  $('#mBody').innerHTML = '<tr><td colspan="9"><div class="skeleton" style="height:40px"></div></td></tr>';
+  const r = await api('/api/provider/merchants?' + p);
+  $('#mBody').innerHTML = r.rows.length ? r.rows.map(mRow).join('') : `<tr><td colspan="9"><div class="empty"><div class="big">🏬</div>${t('pv.noneMatch')}</div></td></tr>`;
+  bindMerchantRows('#mBody');
+}
+function bindDrawer() {
+  $('#mdClose').addEventListener('click', () => drawer('mDrawer', false));
+  $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); }));
+}
+async function openMerchant(id) { const r = await api('/api/provider/merchants?limit=200'); CURRENT = r.rows.find(x => x.id === id); if (!CURRENT) { toast(t('toast.notFound'), 'bad'); return; } renderMerchantDrawer(); drawer('mDrawer', true); }
+function renderMerchantDrawer() {
+  const x = CURRENT; $('#mdAvatar').textContent = initials(x.name); $('#mdName').textContent = x.name;
+  $('#mdDetails').innerHTML = `
+    <div class="kv" style="margin-bottom:16px"><span class="k">${t('th.plan')}</span><span class="v">${badge(planName(x.plan), 'gold')}</span><span class="k">${t('th.status')}</span><span class="v">${badge(merchantStatus(x.status)[0], merchantStatus(x.status)[1])}</span><span class="k">${t('th.customers')}</span><span class="v mono">${num(x.customers_total)}</span><span class="k">${t('th.activeCards')}</span><span class="v mono">${num(x.cards_active)}</span><span class="k">${t('md.trialEnds')}</span><span class="v">${fmtDate(x.trial_ends_at)}</span><span class="k">${t('th.joined')}</span><span class="v">${fmtDate(x.created_at)}</span></div>
+    <div class="sectiontitle">${t('drawer.edit')}</div>
+    <div class="formgrid">
+      <div class="field"><label>${t('f.name')}</label><input id="mdEName" value="${esc(x.name)}"></div>
+      <div class="field"><label>${t('ob.plan')}</label><select id="mdEPlan">${['seed', 'athar', 'ibdaa', 'chains'].map(p => `<option value="${p}" ${x.plan === p ? 'selected' : ''}>${planName(p)}</option>`).join('')}</select></div>
+      <div class="field"><label>${t('f.status')}</label><select id="mdEStatus">${['trial', 'active', 'suspended'].map(s => `<option value="${s}" ${x.status === s ? 'selected' : ''}>${merchantStatus(s)[0]}</option>`).join('')}</select></div>
+      <div class="field"><label>${t('md.trialEnds')}</label><input type="date" id="mdETrial" value="${x.trial_ends_at ? String(x.trial_ends_at).slice(0, 10) : ''}"></div>
+    </div>
+    <div class="field"><label>${t('md.notes')}</label><textarea id="mdENotes">${esc(x.provider_notes || '')}</textarea></div>
+    <button class="btn" id="mdSave">${t('drawer.saveChanges')}</button>`;
+  $('#mdSave').addEventListener('click', saveMerchant);
+  $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  $('#mdAccess').innerHTML = `<div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
+  $('#mdReissue').addEventListener('click', reissueCode);
+  $('#mdActions').innerHTML = `<button class="btn danger" id="mdSuspend">${x.status === 'suspended' ? t('md.reactivate') : t('md.suspend')}</button><div style="flex:1"></div><button class="btn ghost" id="mdCloseFt">${t('action.close')}</button>`;
+  $('#mdSuspend').addEventListener('click', toggleSuspend); $('#mdCloseFt').addEventListener('click', () => drawer('mDrawer', false));
+}
+async function reloadCurrent() { const r = await api('/api/provider/merchants?limit=200'); CURRENT = r.rows.find(x => x.id === CURRENT.id); renderMerchantDrawer(); }
+async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, provider_notes: $('#mdENotes').value || null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
+async function toggleSuspend() { const next = CURRENT.status === 'suspended' ? 'active' : 'suspended'; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { status: next } }); toast(next === 'suspended' ? t('toast.suspended') : t('toast.reactivated'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
+async function reissueCode() { try { const r = await api('/api/provider/merchants/' + CURRENT.id + '/access-code', { method: 'POST', body: {} }); $('#mdCode').innerHTML = `<div class="alert ok">${t('md.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`; } catch (e) { toast(e.message, 'bad'); } }
+async function loadMerchantCustomers() {
+  const r = await api('/api/provider/merchants/' + CURRENT.id + '/customers');
+  $('#mdCustomers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('f.name')}</th><th>${t('th.status')}</th><th>${t('th.tier')}</th><th>${t('th.stamps')}</th><th>${t('th.source')}</th></tr></thead><tbody>${r.rows.map(c => `<tr><td class="name">${esc(c.first_name)}</td><td>${statusBadge(c.status)}</td><td>${tierBadge(c.tier)}</td><td class="mono">${num(c.stamps_count)}</td><td class="mini">${esc(sourceLabel(c.source))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('md.noCustomers')}</div></td></tr>`}</tbody></table></div>`;
+}
+function bindOnboard() { $('#obForm').addEventListener('submit', submitOnboard); }
+async function submitOnboard(e) {
+  e.preventDefault(); $('#obResult').innerHTML = '';
+  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value || null, lat: Number($('#obLat').value), lng: Number($('#obLng').value), provider_notes: $('#obNotes').value || null } });
+    $('#obResult').innerHTML = `<div class="alert ok">${t('ob.created')}</div>
+      <div class="field"><label>${t('ob.code')}</label><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div></div>
+      <div class="field"><label>${t('ob.joinLink')}</label><div class="copybox"><code>${r.join_url}</code><button class="btn xs ghost" onclick="copyText('${r.join_url}')">${t('action.copy')}</button></div></div>`;
+    $('#obForm').reset(); toast(t('toast.onboarded'), 'ok');
+  } catch (err) { $('#obResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
+}
+init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });

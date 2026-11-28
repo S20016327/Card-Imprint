@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="بصمة ابداع">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A6B54"/>
+      <stop offset="1" stop-color="#0E4436"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#F7ECD6"/>
+  <g fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round" transform="translate(256 272)">
+    <circle r="206" stroke-dasharray="1010 285" transform="rotate(-58)"/>
+    <circle r="163" stroke-dasharray="760 264" transform="rotate(38)"/>
+    <circle r="120" stroke-dasharray="540 214" transform="rotate(-128)"/>
+    <circle r="78" stroke-dasharray="330 160" transform="rotate(72)"/>
+  </g>
+  <path d="M256 272 m-30 0 a30 30 0 1 0 60 0 a30 30 0 1 0 -60 0" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round" stroke-dasharray="150 60" transform="rotate(150 256 272)"/>
+  <path d="M300 150 C305 178 314 187 342 192 C314 197 305 206 300 234 C295 206 286 197 258 192 C286 187 295 178 300 150 Z" fill="#DAAD53"/>
+  <circle cx="250" cy="268" r="21" fill="#DAAD53"/>
+</svg>

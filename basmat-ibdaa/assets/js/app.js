@@ -1,0 +1,51 @@
+'use strict';
+/* تطبيق العميل المعزول — جوال + OTP، محفظة كروت عبر المتاجر. عربي افتراضيًا / إنجليزي بزر، أرقام لاتينية دائمًا */
+let PHONE = null, CARDS = [], CUR = null, WNAME = null, SCREEN = 'login';
+function show(s) { SCREEN = s; $$('.app-screen').forEach(x => x.classList.remove('active')); $('#screen-' + s).classList.add('active'); $('#appLogout').classList.toggle('hidden', s === 'login'); window.scrollTo(0, 0); }
+function onLangChange() { if (SCREEN === 'wallet') renderWallet(WNAME); else if (SCREEN === 'card' && CUR) renderCard(CUR); }
+async function boot() { applyLang(); bindLang(); try { const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); } catch { show('login'); } }
+$('#phoneForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#phoneAlert').innerHTML = ''; $('#phoneBtn').disabled = true;
+  try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { phone: $('#phone').value } }); PHONE = $('#phone').value; $('#otpPhone').textContent = PHONE; $('#phoneForm').classList.add('hidden'); $('#otpForm').classList.remove('hidden'); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } $$('.otp')[0].focus(); }
+  catch (err) { $('#phoneAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
+  $('#phoneBtn').disabled = false;
+});
+$$('.otp').forEach((inp, i, arr) => {
+  inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 1); if (inp.value && arr[i + 1]) arr[i + 1].focus(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value && arr[i - 1]) arr[i - 1].focus(); });
+  inp.addEventListener('paste', e => { const d = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (d.length) { e.preventDefault(); d.split('').forEach((ch, j) => { if (arr[j]) arr[j].value = ch; }); arr[Math.min(d.length, 5)].focus(); } });
+});
+$('#otpForm').addEventListener('submit', async e => {
+  e.preventDefault(); const code = $$('.otp').map(x => x.value).join(''); $('#otpAlert').innerHTML = '';
+  if (code.length < 6) { $('#otpAlert').innerHTML = '<div class="alert bad">' + t('a.sixDigits') + '</div>'; return; }
+  $('#otpBtn').disabled = true;
+  try { await api('/api/customer/otp/verify', { method: 'POST', body: { phone: PHONE, code } }); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); }
+  catch (err) { $('#otpAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
+  $('#otpBtn').disabled = false;
+});
+$('#resendBtn').addEventListener('click', async () => { try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { phone: PHONE } }); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } toast(t('a.newCodeSent'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
+function resetLogin() { $('#otpForm').classList.add('hidden'); $('#phoneForm').classList.remove('hidden'); $('#devHint').classList.add('hidden'); $('#phoneAlert').innerHTML = ''; $('#otpAlert').innerHTML = ''; $$('.otp').forEach(x => x.value = ''); $('#phone').value = ''; PHONE = null; }
+$('#changePhone').addEventListener('click', resetLogin);
+$('#appLogout').addEventListener('click', async () => { await api('/api/customer/logout', { method: 'POST', body: {} }); resetLogin(); show('login'); });
+$('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); });
+function renderWallet(name) {
+  WNAME = name;
+  $('#wGreet').textContent = t('a.hi') + ' ' + (name || '👋');
+  if (!CARDS.length) { $('#walletList').innerHTML = '<div class="empty-wallet"><div class="big">💳</div>' + t('a.noCards') + '</div>'; return; }
+  $('#walletList').innerHTML = CARDS.map(c => { const req = c.stamps_required || 8, cnt = Math.min(c.stamps_count || 0, req), pct = Math.round(cnt / req * 100); return '<button class="wcard" data-id="' + c.card_id + '"><div class="m">' + esc(c.merchant_name) + '</div><div class="sub">' + esc(c.branch_name || '') + (c.branch_city ? ' · ' + esc(c.branch_city) : '') + '</div><div class="row"><span class="cnt mono">' + cnt + '/' + req + '</span><div class="pbar"><i style="width:' + pct + '%"></i></div>' + tierBadge(c.tier) + '</div><div class="reward">' + esc(c.reward_text || '') + '</div></button>'; }).join('');
+  $$('#walletList .wcard').forEach(b => b.addEventListener('click', () => openCard(b.dataset.id)));
+}
+async function openCard(id) { try { const r = await api('/api/customer/card/' + id); CUR = r; renderCard(r); show('card'); } catch (err) { toast(err.message, 'bad'); } }
+function renderCard(r) {
+  const c = r.card, req = c.stamps_required || 8, cnt = c.stamps_count || 0;
+  const dots = [...Array(req)].map((_, i) => '<div class="stampdot ' + (i < cnt ? 'full' : '') + '">' + (i < cnt ? '✓' : '') + '</div>').join('');
+  const invited = c.customer_status === 'invited';
+  const tl = (r.timeline || []).map(x => '<li><span class="ic">' + (x.kind === 'stamp' ? '☕' : '🎁') + '</span><span>' + (x.kind === 'stamp' ? t('a.visitStamp') : t('a.redeem') + ' ' + esc(x.text || '')) + '</span><span class="at">' + rel(x.at) + '</span></li>').join('') || '<li class="muted">' + t('a.noActivity') + '</li>';
+  $('#cardDetail').innerHTML = '<div class="bigcard"><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">' + esc(c.merchant_name) + '</div><div class="sub">' + t('a.basmaCard') + ' ' + esc(c.first_name) + '</div></div></div><div class="stampgrid">' + dots + '</div><div class="msg">' + esc(c.reward_text || '') + '</div><div class="foot"><span>' + tierBadge(c.tier) + '</span><span class="mono">' + cnt + '/' + req + '</span></div></div>'
+    + (invited ? '<div class="app-panel" style="text-align:center"><p class="muted small">' + t('a.activateHint') + '</p><button class="btn block" id="cActivate">' + t('a.activate') + '</button></div>' : '<div class="alert ok" style="margin-top:14px">' + t('a.cardActive') + '</div>')
+    + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:10px">' + t('a.privacy') + '</div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="cLoc" ' + (c.location_consent ? 'checked' : '') + '><span>' + t('a.locConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cContact" ' + (c.contact_consent ? 'checked' : '') + '><span>' + t('a.contactConsent') + '</span></label><button class="btn ghost sm" id="cConsent">' + t('a.savePrefs') + '</button></div>'
+    + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px">' + t('a.activity') + '</div><ul class="timeline">' + tl + '</ul></div>';
+  $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
+  $('#cConsent').addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/consent', { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked } }); toast(t('a.prefsSaved'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
+}
+boot();

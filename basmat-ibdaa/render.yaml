@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: basmat-ibdaa-portal
+    runtime: node
+    rootDir: basmat-ibdaa
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: SUPABASE_URL
+        value: https://yxmetzdoxbqndecslhlu.supabase.co
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: PORTAL_SECRET
+        sync: false
+      - key: HASH_PEPPER
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ALLOW_DEV_OTP
+        value: '0'
+      - key: SESSION_VERSION_CACHE_MS
+        value: '0'

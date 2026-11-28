@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="c.title">كارت البصمة · بصمة ابداع</title>
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/portal.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="public-wrap">
+  <div class="public-card" style="width:min(560px,100%);position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5">EN</button>
+    <div class="bd">
+      <div id="cAlert"></div>
+      <div id="cLoading" class="skeleton" style="height:220px"></div>
+      <div id="cContent" class="hidden">
+        <div class="bigcard" id="cCard"></div>
+        <div id="cActivateBox" class="hidden" style="margin-top:16px">
+          <div class="alert ok" data-i18n="c.ready">كارتك جاهز! فعّله ليبدأ عدّ البصمات ☕</div>
+          <button class="btn block" id="cActivate" data-i18n="c.activate">تفعيل الكارت ✅</button>
+        </div>
+        <div id="cActiveBox" class="hidden successhero">
+          <div class="ic">✅</div><h3 data-i18n="c.saved">بصمتك عندنا محفوظة</h3>
+          <p class="small muted" data-i18n="c.savedSub">أظهر هذا الكارت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.</p>
+        </div>
+        <div class="consentbox">
+          <label class="check"><input type="checkbox" id="cLoc"><span data-i18n="c.loc">📍 تنبيه «بصمتك ناقصة ختم» قرب الفرع (اختياري)</span></label>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="cContact"><span data-i18n="c.contact">🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)</span></label>
+          <button class="btn ghost sm" id="cSaveConsent" style="margin-top:10px" data-i18n="a.savePrefs">حفظ التفضيلات</button>
+        </div>
+        <p class="small muted" style="text-align:center" data-i18n="c.demoNote">في النسخة التجريبية يُحفظ الكارت هنا؛ إصدار Apple/Google Wallet يأتي مع ربط المحفظة.</p>
+      </div>
+    </div>
+    <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/shared.js?v=6"></script>
+<script>
+applyLang(); bindLang();
+const token = location.pathname.split('/').filter(Boolean).pop();
+let DATA = null;
+function render() {
+  const r = DATA; const req = r.card.stamps_required || 8; const c = Math.min(r.card.stamps_count || 0, req);
+  $('#cCard').innerHTML = `<div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(r.merchant.name)}</div><div class="sub">${t('a.basmaCard')} ${esc(r.customer.first_name)}</div></div></div>
+    <div class="stampgrid">${Array.from({ length: req }, (_, i) => `<div class="stampdot ${i < c ? 'full' : ''}">${i < c ? '☕' : ''}</div>`).join('')}</div>
+    <div class="msg">${esc(r.card.reward_text || '')}</div>
+    <div class="foot"><span>${tierBadge(r.card.tier)} · ${esc(r.branch?.name || '')}</span><span class="mono">${c}/${req}</span></div>`;
+  $('#cActivateBox').classList.toggle('hidden', r.activated);
+  $('#cActiveBox').classList.toggle('hidden', !r.activated);
+  $('#cLoc').checked = !!r.customer.location_consent; $('#cContact').checked = !!r.customer.contact_consent;
+}
+function onLangChange() { if (DATA) render(); }
+async function load() {
+  try { DATA = await api(`/api/public/card/${token}`); $('#cLoading').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
+  catch (e) { $('#cLoading').classList.add('hidden'); $('#cAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+$('#cActivate').addEventListener('click', async () => { try { await api(`/api/public/card/${token}/activate`, { method: 'POST', body: {} }); DATA.activated = true; render(); toast(t('c.activatedToast'), 'ok'); } catch (e) { toast(e.message, 'bad'); } });
+$('#cSaveConsent').addEventListener('click', async () => { try { await api(`/api/public/card/${token}/consent`, { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked } }); toast(t('c.prefsSaved'), 'ok'); } catch (e) { toast(e.message, 'bad'); } });
+load();
+</script>
+</body>
+</html>
