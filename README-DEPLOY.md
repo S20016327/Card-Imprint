@@ -51,6 +51,30 @@ git push -u origin main
 - تأكد أن الترحيلات `0001…0008` مطبّقة (مطبّقة حيًّا على `yxmetzdoxbqndecslhlu`).
 - مفتاح `service_role` يؤخذ من: Supabase → Project Settings → API.
 
+## 4.5) إرسال رمز الدخول عبر واتساب (OTP)
+الخادم يرسل الرمز عبر **واتساب أولًا** إن كان مُهيّأً، ثم يتراجع إلى SMS إن فشل، ولا يسرّب الرمز للمتصفح أبدًا. طريقتان:
+
+**الطريقة A — بوّابة واتساب عبر webhook (الأسهل إن لديك مزوّدًا):**
+```
+WHATSAPP_WEBHOOK_URL=https://your-gateway/send
+```
+يستقبل المزوّد `{phone, code, channel:'whatsapp'}` ويرسله للعميل على واتساب.
+
+**الطريقة B — Meta WhatsApp Cloud API (الرسمي):**
+1. أنشئ تطبيق Meta Business + WhatsApp Business Account ورقمًا.
+2. أنشئ **قالب مصادقة (AUTHENTICATION)** باسم مثل `otp_login` يحوي الرمز في النص وزر «نسخ الرمز»، واعتمده.
+3. اضبط:
+   ```
+   WHATSAPP_TOKEN=<access token>
+   WHATSAPP_PHONE_ID=<phone number id>
+   WHATSAPP_TEMPLATE=otp_login
+   WHATSAPP_LANG=ar
+   WHATSAPP_BUTTON=copy_code   # أو url أو none حسب قالبك
+   ```
+> ملاحظة: رسائل واتساب التي تبدأها الشركة تتطلب قالبًا معتمدًا من Meta. الرمز يُرسل عبر القالب فقط.
+
+**التحقق:** `POST /api/customer/otp/request` يجب أن يُعيد `delivery:"whatsapp"` (دون `dev_code`). استلم الرمز على واتساب ثم `POST /api/customer/otp/verify`.
+
 ## 5) التحقق بعد النشر
 ```bash
 curl https://<your-app>/api/health
