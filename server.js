@@ -25,6 +25,8 @@ if (!PEPPER) console.warn('[security] HASH_PEPPER is empty — set a strong secr
 const keyHash = s => crypto.createHmac('sha256', PEPPER).update(String(s)).digest('hex');
 /* P1-4: allowed browser origins for state-changing requests (CSRF defense-in-depth). */
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+/* Render يضبط RENDER_EXTERNAL_URL تلقائيًا إلى رابط الخدمة العام؛ نضيفه للأصول المسموحة حتى يعمل CSRF دون ضبط يدوي. */
+if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL.trim(); if (u && !ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); }
 /* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
 const PORTAL_SESSION_MS = 12 * 3600 * 1000;
 
