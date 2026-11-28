@@ -2,7 +2,8 @@
 /* شاشة الكاشير — تشغيلية فقط: بحث + ختم + استبدال. لا إعدادات ولا تصدير ولا إدارة. */
 let STAFF = null, SEL = null;
 async function init() {
-  STAFF = await requireAuth('staff');
+  await requireAuth('staff');
+  STAFF = await api('/api/staff/me'); /* يجلب اسم المتجر + تسمية الموظف (auth/me لا يعيد المتجر للكاشير) */
   applyLang(); bindLang(); bindMenu(); bindLogout(); bindTheme();
   $('#stMerchant').textContent = STAFF.merchant ? STAFF.merchant.name : '—';
   $('#stLabel').textContent = STAFF.label || t('staff.badge');
