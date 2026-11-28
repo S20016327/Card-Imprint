@@ -278,6 +278,25 @@ async function customerRow(mid, cid) {
   return rows && rows[0];
 }
 function linkUrl(req, token) { return `${baseUrl(req)}/card/${token}`; }
+/* منطق تشغيلي مشترك بين التاجر والكاشير (نفس الفحوص + نفس idempotency). الكاشير لا يملك أي منطق مختلف. */
+async function applyStamp(mid, b, req) {
+  const row = await customerRow(mid, b.customer_id);
+  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كارت لهذا العميل' } };
+  const dup = await existingIdempotent(mid, 'stamps', req, b);
+  if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
+  if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكارت غير نشط' } };
+  const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
+  return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) } };
+}
+async function applyRedemption(mid, b, req) {
+  const row = await customerRow(mid, b.customer_id);
+  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كارت' } };
+  const dup = await existingIdempotent(mid, 'redemptions', req, b);
+  if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
+  if (row.stamps_count < row.stamps_required) return { status: 400, body: { error: 'الأختام غير مكتملة' } };
+  const r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
+  return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) } };
+}
 async function createCardLink(mid, cid, branchId, channel = 'link') {
   const rows = await scoped(mid, 'card_links', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, customer_id: cid, branch_id: branchId || null, channel } });
   return rows[0];
@@ -502,22 +521,10 @@ async function api(req, res, u) {
     }
 
     if (p === '/api/merchant/stamps' && method === 'POST') {
-      guardCsrf(req); const b = await readBody(req); const row = await customerRow(mid, b.customer_id);
-      if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت لهذا العميل' });
-      const dup = await existingIdempotent(mid, 'stamps', req, b);
-      if (dup) return json(res, 200, { ok: true, duplicate: true, customer: await customerRow(mid, row.id) });
-      if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return json(res, 400, { error: 'الكارت غير نشط' });
-      const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
-      return json(res, r.duplicate ? 200 : 201, { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) });
+      guardCsrf(req); const b = await readBody(req); const r = await applyStamp(mid, b, req); return json(res, r.status, r.body);
     }
     if (p === '/api/merchant/redemptions' && method === 'POST') {
-      guardCsrf(req); const b = await readBody(req); const row = await customerRow(mid, b.customer_id);
-      if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت' });
-      const dup = await existingIdempotent(mid, 'redemptions', req, b);
-      if (dup) return json(res, 200, { ok: true, duplicate: true, customer: await customerRow(mid, row.id) });
-      if (row.stamps_count < row.stamps_required) return json(res, 400, { error: 'الأختام غير مكتملة' });
-      const r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
-      return json(res, r.duplicate ? 200 : 201, { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) });
+      guardCsrf(req); const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
     }
 
     if (p === '/api/merchant/settings' && method === 'GET') {
@@ -570,6 +577,43 @@ async function api(req, res, u) {
       const rows = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'الحملة غير موجودة' });
       return json(res, 200, { campaign: rows[0] });
+    }
+    /* ----- فريق المتجر (الكاشير/الموظفون) — ميزة team_roles (باقة سلاسل) ----- */
+    if (p.startsWith('/api/merchant/team')) await requireFeature(merchant, 'team_roles', 'أدوار الفريق متاحة في باقة سلاسل — تواصل مع مزود الخدمة للترقية');
+    if (p === '/api/merchant/team' && method === 'GET') {
+      const rows = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.staff&select=id,label,active,last_login_at,created_at&order=created_at.asc`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    if (p === '/api/merchant/team' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const label = String(b.label || '').trim();
+      if (!label) return json(res, 400, { error: 'اسم الموظف مطلوب' });
+      const code = 'basma-staff-' + crypto.randomBytes(16).toString('base64url');
+      const acc = (await one('portal_accounts', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, role: 'staff', label: label.slice(0, 80), access_code_hash: keyHash(code), hint_label: label.slice(0, 80) } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'staff_create', entity: 'portal_accounts', entity_id: acc.id, merchant_id: mid, details: { label } } }).catch(() => {});
+      return json(res, 201, { staff: { id: acc.id, label: acc.label, active: acc.active, created_at: acc.created_at }, access_code: code, login_url: `${baseUrl(req)}/staff-login.html` });
+    }
+    m = p.match(/^\/api\/merchant\/team\/([0-9a-f-]{36})$/);
+    if (m && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      if (b.label !== undefined) { const l = String(b.label).trim(); if (!l) return json(res, 400, { error: 'اسم الموظف مطلوب' }); patch.label = l.slice(0, 80); }
+      if (b.active !== undefined) patch.active = !!b.active;
+      const accs = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.staff&id=eq.${m[1]}&select=id,session_version`);
+      if (!accs.length) return json(res, 404, { error: 'الموظف غير موجود' });
+      if (patch.active === false) patch.session_version = (accs[0].session_version || 0) + 1; /* تعطيل = إبطال فوري للجلسات */
+      const rows = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.staff&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      accountCache.delete(m[1]);
+      return json(res, 200, { staff: { id: rows[0].id, label: rows[0].label, active: rows[0].active } });
+    }
+    m = p.match(/^\/api\/merchant\/team\/([0-9a-f-]{36})\/access-code$/);
+    if (m && method === 'POST') {
+      guardCsrf(req);
+      const accs = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.staff&id=eq.${m[1]}&select=id,session_version`);
+      if (!accs.length) return json(res, 404, { error: 'الموظف غير موجود' });
+      const code = 'basma-staff-' + crypto.randomBytes(16).toString('base64url');
+      await sb(`portal_accounts?id=eq.${accs[0].id}`, { method: 'PATCH', body: { access_code_hash: keyHash(code), active: true, session_version: (accs[0].session_version || 0) + 1 } });
+      accountCache.delete(m[1]);
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'staff_code_reissue', entity: 'portal_accounts', entity_id: m[1], merchant_id: mid, details: {} } }).catch(() => {});
+      return json(res, 200, { access_code: code });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -671,6 +715,38 @@ async function api(req, res, u) {
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'at.desc'); params.set('limit', String(limit));
       if (action) params.set('action', `eq.${action}`); if (mid) params.set('merchant_id', `eq.${mid}`);
       const rows = await one(`audit_log?${params}`); return json(res, 200, { rows });
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
+  /* ----- Staff / الكاشير (معزول: صلاحيات تشغيلية فقط — ختم/استبدال/بحث، لا إعدادات ولا تصدير) ----- */
+  if (p.startsWith('/api/staff/')) {
+    const s = await requireRole(req, 'staff'); const mid = s.merchant_id;
+    const merchant = await merchantOr404(mid);
+    if (merchant.status === 'suspended' || merchant.archived_at) return json(res, 403, { error: 'حساب المتجر موقوف' });
+    /* صلاحية الكاشير مشتقة من باقة التاجر: إن أُلغيت ميزة الفريق تُغلق واجهته فورًا */
+    await requireFeature(merchant, 'team_roles', 'أدوار الفريق لم تعد متاحة في باقة المتجر');
+    if (p === '/api/staff/me' && method === 'GET') return json(res, 200, { role: 'staff', label: s.label, merchant: publicMerchant(merchant) });
+    if (p === '/api/staff/overview' && method === 'GET') {
+      const rows = await one(`merchant_stats?id=eq.${mid}&select=stamps_today,redemptions_today,customers_total,cards_active`);
+      const x = rows && rows[0] || {};
+      return json(res, 200, { merchant: publicMerchant(merchant), stats: { stamps_today: x.stamps_today || 0, redemptions_today: x.redemptions_today || 0, customers_total: x.customers_total || 0, cards_active: x.cards_active || 0 } });
+    }
+    if (p === '/api/staff/customers' && method === 'GET') {
+      const q = cleanSearch(u.searchParams.get('search'));
+      if (!q) return json(res, 200, { rows: [] });
+      const params = new URLSearchParams(); params.set('merchant_id', `eq.${mid}`);
+      params.set('select', 'id,first_name,status,tier,stamps_count,stamps_required,reward_text,card_id,card_status,origin_branch_id');
+      params.set('or', searchOr(q)); params.set('order', 'last_visit_at.desc.nullslast'); params.set('limit', '20');
+      const rows = await scoped(mid, `customer_directory?${params}`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    if (p === '/api/staff/stamps' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); b.source = 'pos';
+      const r = await applyStamp(mid, b, req); return json(res, r.status, r.body);
+    }
+    if (p === '/api/staff/redemptions' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -813,6 +889,8 @@ function serveStatic(req, res, u) {
   if (pathname === '/') pathname = '/index.html';
   if (pathname === '/login') pathname = '/login.html';
   if (pathname === '/provider-login' || pathname === '/provider/login') pathname = '/provider-login.html';
+  if (pathname === '/staff-login' || pathname === '/staff/login') pathname = '/staff-login.html';
+  if (pathname === '/staff') pathname = '/staff.html';
   if (pathname === '/app' || pathname.startsWith('/app/')) pathname = '/app.html';
   if (pathname.startsWith('/join/')) pathname = '/join.html';
   if (pathname.startsWith('/card/')) pathname = '/card.html';

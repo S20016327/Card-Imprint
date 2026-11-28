@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title data-i18n="staff.title">شاشة الكاشير · بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/console.css?v=10">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{if(localStorage.getItem('basma_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+</head>
+<body>
+<header class="staff-top">
+  <div class="st-brand"><img src="/logo-mark.png" alt="بصمة ابداع"><div><div class="t" id="stMerchant">—</div><div class="s" id="stLabel">—</div></div></div>
+  <div class="spacer"></div>
+  <span class="badge gold" id="stToday"></span>
+  <button class="btn ghost" id="themeBtn" title="الوضع الليلي" aria-label="تبديل الوضع الليلي/النهاري">🌙</button>
+  <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
+  <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
+</header>
+<main class="staff-main">
+  <div class="search staff-search"><span class="ic">🔍</span><input id="stSearch" data-i18n-ph="staff.searchPh" placeholder="ابحث باسم العميل أو جواله…" autocomplete="off"></div>
+  <div id="stResults" class="staff-results"></div>
+  <div id="stCustomer"></div>
+</main>
+<div id="toast"></div>
+<script src="/assets/js/console.js?v=10"></script>
+<script src="/assets/js/staff.js?v=10"></script>
+</body>
+</html>

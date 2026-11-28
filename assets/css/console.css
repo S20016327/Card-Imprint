@@ -267,3 +267,33 @@ html[data-theme="dark"] .sidebar::after{filter:invert(72%) sepia(18%) saturate(5
 html[data-theme="dark"] .side-brand img{filter:brightness(0) invert(1)}
 html[data-theme="dark"] .copybox code{color:var(--gold)}
 html[data-theme="dark"] .feature .ic,html[data-theme="dark"] .activity .ic{color:var(--gold)}
+
+/* ===== فريق المتجر + شاشة الكاشير ===== */
+.teamform{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.staff-badge{display:block;width:max-content;background:var(--green);color:#fff;font-weight:700;font-size:11px;letter-spacing:1.5px;padding:5px 14px;border-radius:999px;margin:0 auto 14px}
+.staff-top{display:flex;gap:10px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:20;flex-wrap:wrap}
+.staff-top .spacer{flex:1}
+.st-brand{display:flex;gap:10px;align-items:center}
+.st-brand img{height:40px;width:auto}
+.st-brand .t{font-weight:800;font-family:var(--font-display);color:var(--green)}
+.st-brand .s{font-size:12px;color:var(--muted)}
+html[data-theme="dark"] .st-brand img{filter:brightness(0) invert(1)}
+.staff-main{max-width:660px;margin:0 auto;padding:20px 16px 60px}
+.staff-search input{font-size:16px;padding:14px 12px}
+.staff-results{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.staff-row{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-height:56px;font-weight:600;color:var(--text);width:100%;text-align:start}
+.staff-row:hover{border-color:var(--green)}
+.staff-row .nm{flex:1}
+.staff-row .cnt{color:var(--gold-deep);font-weight:700}
+.staff-card{margin-top:14px}
+.staff-cust-hd{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.avatar.big{width:52px;height:52px;font-size:20px}
+.staff-cust-hd .who{flex:1}
+.staff-cust-hd .n{font-weight:800;font-size:17px}
+.staff-cust-hd .badges{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
+.staff-progress .progress .bar{width:100%;height:10px}
+.staff-progress .progress{margin-bottom:8px}
+.staff-card .reward{text-align:center;color:var(--gold-deep);font-weight:700;margin:6px 0 16px}
+.staff-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.staff-big{min-height:64px;font-size:17px;font-weight:800;border-radius:16px}
+@media (max-width:480px){.staff-actions{grid-template-columns:1fr}}

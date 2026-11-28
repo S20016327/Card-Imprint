@@ -1,0 +1,54 @@
+'use strict';
+/* شاشة الكاشير — تشغيلية فقط: بحث + ختم + استبدال. لا إعدادات ولا تصدير ولا إدارة. */
+let STAFF = null, SEL = null;
+async function init() {
+  STAFF = await requireAuth('staff');
+  applyLang(); bindLang(); bindMenu(); bindLogout(); bindTheme();
+  $('#stMerchant').textContent = STAFF.merchant ? STAFF.merchant.name : '—';
+  $('#stLabel').textContent = STAFF.label || t('staff.badge');
+  $('#stSearch').addEventListener('input', debounce(doSearch, 300));
+  await loadToday();
+}
+function bindTheme() {
+  const btn = $('#themeBtn'); if (!btn) return;
+  const apply = th => { document.documentElement.setAttribute('data-theme', th); btn.textContent = th === 'dark' ? '☀️' : '🌙'; btn.title = th === 'dark' ? t('theme.toLight') : t('theme.toDark'); };
+  let cur = 'light'; try { cur = localStorage.getItem('basma_theme') || 'light'; } catch (e) {}
+  apply(cur);
+  btn.addEventListener('click', () => { cur = cur === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('basma_theme', cur); } catch (e) {} apply(cur); });
+}
+function onLangChange() { $('#stLabel').textContent = STAFF.label || t('staff.badge'); loadToday(); if (SEL) renderSel(); const q = $('#stSearch').value.trim(); if (q) doSearch(); }
+async function loadToday() { try { const r = await api('/api/staff/overview'); $('#stToday').textContent = t('staff.today', { n: num(r.stats.stamps_today) }); } catch (e) {} }
+async function doSearch() {
+  const q = $('#stSearch').value.trim(); const box = $('#stResults');
+  if (!q) { box.innerHTML = ''; return; }
+  const r = await api('/api/staff/customers?search=' + encodeURIComponent(q));
+  box.innerHTML = (r.rows || []).map(x => `<button class="staff-row" data-id="${x.id}"><span class="avatar">${initials(x.first_name)}</span><span class="nm">${esc(x.first_name)}</span>${tierBadge(x.tier)}<span class="mono cnt">${num(x.stamps_count)}/${num(x.stamps_required)}</span></button>`).join('') || `<div class="empty">${t('staff.none')}</div>`;
+  $$('.staff-row').forEach(b => b.addEventListener('click', () => selectCustomer(r.rows.find(x => x.id === b.dataset.id))));
+}
+function selectCustomer(x) { SEL = x; $('#stResults').innerHTML = ''; $('#stSearch').value = ''; renderSel(); }
+function renderSel() {
+  const x = SEL; if (!x) { $('#stCustomer').innerHTML = ''; return; }
+  const can = x.stamps_count >= x.stamps_required && x.card_status === 'active';
+  $('#stCustomer').innerHTML = `<div class="card staff-card">
+    <div class="bd">
+      <div class="staff-cust-hd"><span class="avatar big">${initials(x.first_name)}</span><div class="who"><div class="n">${esc(x.first_name)}</div><div class="badges">${tierBadge(x.tier)} ${statusBadge(x.status)}</div></div><button class="iconbtn" id="stClear" title="${t('action.close')}">✕</button></div>
+      <div class="staff-progress">${progress(x)}</div>
+      <div class="reward">${esc(x.reward_text || '')}</div>
+      <div class="staff-actions">
+        <button class="btn staff-big" id="stStamp">${t('staff.stamp')}</button>
+        <button class="btn gold staff-big" id="stRedeem" ${can ? '' : 'disabled'}>${t('staff.redeem')}</button>
+      </div>
+    </div></div>`;
+  $('#stClear').addEventListener('click', () => { SEL = null; renderSel(); });
+  $('#stStamp').addEventListener('click', () => act('stamps'));
+  $('#stRedeem').addEventListener('click', () => act('redemptions'));
+}
+async function act(kind) {
+  if (!SEL) return;
+  const btn = kind === 'stamps' ? $('#stStamp') : $('#stRedeem'); btn.disabled = true;
+  try {
+    const r = await api('/api/staff/' + kind, { method: 'POST', body: { customer_id: SEL.id, idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) ) } });
+    SEL = r.customer; renderSel(); toast(kind === 'stamps' ? t('toast.stamp') : t('toast.redeem'), 'ok'); loadToday();
+  } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+}
+init().catch(e => { if (e.status !== 401 && e.message !== 'role_mismatch') toast(e.message || t('toast.loadFail'), 'bad'); });

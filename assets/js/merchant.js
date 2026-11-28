@@ -50,7 +50,49 @@ async function showPage(page) {
   if (page === 'program') renderProgram();
   if (page === 'circle') renderCircle();
   if (page === 'campaigns') renderCampaigns();
+  if (page === 'team') await loadTeam();
   if (page === 'plan') renderPlan();
+}
+/* ----- فريق المتجر (ميزة team_roles — باقة سلاسل) ----- */
+let teamBound = false;
+async function loadTeam() {
+  const on = !!FEATURES.team_roles;
+  $('#teamGate').classList.toggle('hidden', on);
+  $('#teamBody').classList.toggle('hidden', !on);
+  if (!on) return;
+  if (!teamBound) {
+    teamBound = true;
+    $('#teamForm').addEventListener('submit', addStaff);
+    $('#teamRefresh').addEventListener('click', renderTeamList);
+  }
+  await renderTeamList();
+}
+async function renderTeamList() {
+  $('#teamList').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  const r = await api('/api/merchant/team');
+  const head = `<thead><tr><th>${t('team.name')}</th><th>${t('th.status')}</th><th>${t('team.lastLogin')}</th><th></th></tr></thead>`;
+  const rows = (r.rows || []).map(x => `<tr><td class="name">${esc(x.label)}</td><td>${x.active ? badge(t('mstatus.active'), 'ok') : badge(t('mstatus.suspended'), 'bad')}</td><td class="mini">${x.last_login_at ? fmtDateTime(x.last_login_at) : '—'}</td><td class="rowactions"><button class="btn xs ghost" data-reissue="${x.id}">${t('team.reissue')}</button><button class="btn xs ${x.active ? 'danger' : ''}" data-toggle="${x.id}" data-active="${x.active ? 1 : 0}">${x.active ? t('team.disable') : t('team.enable')}</button></td></tr>`).join('');
+  $('#teamList').innerHTML = `<table class="data" style="min-width:520px">${head}<tbody>${rows || `<tr><td colspan="4"><div class="empty">${t('team.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#teamList [data-toggle]').forEach(b => b.addEventListener('click', () => toggleStaff(b.dataset.toggle, b.dataset.active === '1')));
+  $$('#teamList [data-reissue]').forEach(b => b.addEventListener('click', () => reissueStaff(b.dataset.reissue)));
+}
+async function addStaff(e) {
+  e.preventDefault(); $('#teamResult').innerHTML = '';
+  try {
+    const r = await api('/api/merchant/team', { method: 'POST', body: { label: $('#teamName').value } });
+    $('#teamResult').innerHTML = `<div class="alert ok">${t('team.created')}</div><div class="copybox" style="margin-bottom:8px"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div><div class="mini">${t('team.loginAt')}: <code>${r.login_url}</code></div>`;
+    $('#teamForm').reset(); toast(t('team.created'), 'ok'); await renderTeamList();
+  } catch (err) { $('#teamResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
+}
+async function toggleStaff(id, active) {
+  try { await api('/api/merchant/team/' + id, { method: 'PATCH', body: { active: !active } }); toast(t('toast.saved'), 'ok'); await renderTeamList(); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+async function reissueStaff(id) {
+  try { const r = await api('/api/merchant/team/' + id + '/access-code', { method: 'POST', body: {} });
+    $('#teamResult').innerHTML = `<div class="alert ok">${t('team.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`;
+    toast(t('toast.saved'), 'ok');
+  } catch (e) { toast(e.message, 'bad'); }
 }
 function statCard(label, value, sub, icon, spark) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div>${spark ? sparkline(spark) : ''}</div>`; }
 async function loadOverview() {

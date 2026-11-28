@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=9">
+<link rel="stylesheet" href="/assets/css/console.css?v=10">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -23,6 +23,7 @@
       <a href="#program" data-page="program"><span class="ic">🎫</span> <span data-i18n="nav.program">برنامج الأختام</span></a>
       <a href="#circle" data-page="circle"><span class="ic">📍</span> <span data-i18n="nav.circle">الدائرة الذكية</span></a>
       <a href="#campaigns" data-page="campaigns"><span class="ic">🎉</span> <span data-i18n="nav.campaigns">المناسبات</span></a>
+      <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
       <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
     </nav>
     <div class="side-foot">
@@ -124,6 +125,18 @@
         <div id="campaignList"></div>
       </section>
 
+      <!-- TEAM -->
+      <section class="page" id="page-team">
+        <div id="teamGate" class="hidden"><div class="alert warn" data-i18n="team.gate">🔒 أدوار الفريق متاحة في باقة «سلاسل». رقِّ باقتك لتفعيلها.</div></div>
+        <div id="teamBody" class="hidden">
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="team.addTitle">إضافة موظف</h3><span class="sub" data-i18n="team.sub">صلاحيات تشغيلية فقط: ختم واستبدال وبحث — بلا إعدادات أو تصدير</span></div><div class="bd">
+            <form id="teamForm" class="teamform"><div class="field" style="flex:1"><label data-i18n="team.name">اسم الموظف *</label><input id="teamName" required></div><button class="btn" id="teamAddBtn" type="submit" data-i18n="team.add">+ إضافة</button></form>
+            <div id="teamResult" style="margin-top:12px"></div>
+          </div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="team.title">فريق المتجر</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="teamRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd"><div class="tablewrap" id="teamList"></div></div></div>
+        </div>
+      </section>
+
       <!-- PLAN -->
       <section class="page" id="page-plan">
         <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
@@ -170,7 +183,7 @@
 </div></div>
 
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=9"></script>
-<script src="/assets/js/merchant.js?v=9"></script>
+<script src="/assets/js/console.js?v=10"></script>
+<script src="/assets/js/merchant.js?v=10"></script>
 </body>
 </html>
