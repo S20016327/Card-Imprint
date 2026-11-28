@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/console.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand"><img src="/logo-mark.png" alt="بصمة ابداع"><div><div class="t" data-i18n="brand">بصمة ابداع</div><div class="s" data-i18n="brand.provider">لوحة المزود</div></div></div>
+    <div class="side-section" data-i18n="nav.platform">المنصة</div>
+    <nav class="side-nav">
+      <a href="#overview" data-page="overview" class="active"><span class="ic">◆</span> <span data-i18n="nav.overview">نظرة عامة</span></a>
+      <a href="#merchants" data-page="merchants"><span class="ic">🏬</span> <span data-i18n="nav.merchants">التجار</span></a>
+      <a href="#onboard" data-page="onboard"><span class="ic">＋</span> <span data-i18n="nav.onboard">تسجيل تاجر</span></a>
+    </nav>
+    <div class="side-foot"><div class="merchant" data-i18n="side.provider">مزود الخدمة</div><div data-i18n="side.platform">إدارة المنصة</div></div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="iconbtn menu-btn" id="menuBtn" aria-label="القائمة">☰</button>
+      <div><div class="crumb" data-i18n="crumb.provider">لوحة مزود الخدمة</div><h1 id="pageTitle">نظرة عامة</h1></div>
+      <div class="spacer"></div>
+      <div class="actions">
+        <button class="btn gold" id="goOnboard" data-i18n="action.onboard">+ تسجيل</button>
+        <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
+        <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
+      </div>
+    </header>
+    <div class="content">
+      <section class="page active" id="page-overview">
+        <div class="stats" id="pvStats"></div>
+        <div class="grid2">
+          <div class="card"><div class="hd"><h3 data-i18n="pv.plans">توزيع الباقات</h3></div><div class="bd" id="pvPlans"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="pv.totals">إجماليات المنصة</h3></div><div class="bd" id="pvTotals"></div></div>
+        </div>
+        <div class="card" style="margin-top:16px"><div class="hd"><h3 data-i18n="pv.merchantsTitle">التجار</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="pvRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd" id="pvMerchants"></div></div>
+      </section>
+      <section class="page" id="page-merchants">
+        <div class="toolbar">
+          <div class="search"><span class="ic">🔍</span><input type="text" id="mSearch" data-i18n-ph="pv.searchPh" placeholder="ابحث عن التجار…"></div>
+          <div class="filters">
+            <select id="mStatus"><option value="" data-i18n="cust.allStatuses">كل الحالات</option><option value="trial" data-i18n="mstatus.trial">تجريبي</option><option value="active" data-i18n="mstatus.active">نشط</option><option value="suspended" data-i18n="mstatus.suspended">موقوف</option></select>
+            <select id="mPlan"><option value="" data-i18n="pv.allPlans">كل الباقات</option><option value="seed" data-i18n="planName.seed">بذرة</option><option value="athar" data-i18n="planName.athar">أثر</option><option value="ibdaa" data-i18n="planName.ibdaa">إبداع</option><option value="chains" data-i18n="planName.chains">سلاسل</option></select>
+          </div>
+        </div>
+        <div class="tablewrap"><table class="data"><thead><tr><th data-i18n="th.merchant">التاجر</th><th data-i18n="th.plan">الباقة</th><th data-i18n="th.status">الحالة</th><th data-i18n="th.customers">العملاء</th><th data-i18n="th.activeCards">الكروت النشطة</th><th data-i18n="th.stampsToday">أختام اليوم</th><th data-i18n="th.linksActivated">روابط مفعّلة</th><th data-i18n="th.joined">تاريخ التسجيل</th><th></th></tr></thead><tbody id="mBody"></tbody></table></div>
+      </section>
+      <section class="page" id="page-onboard">
+        <div class="card"><div class="hd"><h3 data-i18n="ob.title">تسجيل تاجر جديد</h3><span class="sub" data-i18n="ob.sub">ينشئ التاجر وفرعًا وبرنامج ولاء ومناسبات ورمز دخول</span></div><div class="bd">
+          <form id="obForm">
+            <div class="formgrid">
+              <div class="field"><label data-i18n="ob.nameReq">اسم التاجر *</label><input type="text" id="obName" required></div>
+              <div class="field"><label data-i18n="ob.plan">الباقة</label><select id="obPlan"><option value="seed" data-i18n="planOpt.seed">بذرة — 0 ر.س</option><option value="athar" data-i18n="planOpt.athar">أثر — 149 ر.س</option><option value="ibdaa" selected data-i18n="planOpt.ibdaa">إبداع — 349 ر.س</option><option value="chains" data-i18n="planOpt.chains">سلاسل — 899+ ر.س</option></select></div>
+              <div class="field"><label data-i18n="ob.phone">الجوال</label><input type="tel" id="obPhone" dir="ltr"></div>
+              <div class="field"><label data-i18n="ob.reg">السجل التجاري</label><input type="text" id="obReg" dir="ltr"></div>
+              <div class="field"><label data-i18n="ob.branch">اسم الفرع</label><input type="text" id="obBranch" data-i18n-ph="ob.branchPh" placeholder="الفرع الرئيسي"></div>
+              <div class="field"><label data-i18n="ob.city">المدينة</label><input type="text" id="obCity" value="الدمام"></div>
+              <div class="field"><label data-i18n="ob.lat">خط العرض</label><input type="number" id="obLat" step="0.0001" value="26.4367" dir="ltr"></div>
+              <div class="field"><label data-i18n="ob.lng">خط الطول</label><input type="number" id="obLng" step="0.0001" value="50.1030" dir="ltr"></div>
+            </div>
+            <div class="field"><label data-i18n="ob.notes">ملاحظات المزود</label><textarea id="obNotes"></textarea></div>
+            <button class="btn" id="obSubmit" type="submit" data-i18n="ob.submit">إنشاء التاجر</button>
+          </form>
+          <div id="obResult" style="margin-top:14px"></div>
+        </div></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="mDrawer">
+  <div class="hd"><div class="avatar" id="mdAvatar">ت</div><h3 id="mdName">التاجر</h3><button class="btn ghost sm lang-toggle" title="English / العربية">EN</button><button class="iconbtn" id="mdClose">✕</button></div>
+  <div class="bd">
+    <div class="tabs" id="mdTabs"><button data-tab="details" class="active" data-i18n="md.details">التفاصيل</button><button data-tab="customers" data-i18n="md.customers">العملاء</button><button data-tab="access" data-i18n="md.access">رمز الدخول</button></div>
+    <div class="tabpane active" id="mdDetails"></div>
+    <div class="tabpane" id="mdCustomers"></div>
+    <div class="tabpane" id="mdAccess"></div>
+  </div>
+  <div class="ft" id="mdActions"></div>
+</aside>
+<div id="toast"></div>
+<script src="/assets/js/console.js?v=6"></script>
+<script src="/assets/js/provider.js?v=6"></script>
+</body>
+</html>

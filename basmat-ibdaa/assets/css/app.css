@@ -1,0 +1,44 @@
+/* بصمة ابداع · تطبيق العميل المعزول (موبايل أولًا، عربي افتراضي / إنجليزي بزر — اتجاه منطقي) — يعتمد على متغيرات portal.css */
+body{background:var(--cream)}
+.app-frame{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);position:relative;box-shadow:0 0 60px rgba(14,68,54,.10);padding-bottom:48px}
+.app-top{position:sticky;top:0;z-index:20;background:rgba(247,236,214,.95);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;align-items:center;gap:11px}
+.app-top img{height:42px;width:auto}
+.app-top .t{font-family:var(--font-display);font-weight:800;color:var(--green);font-size:16px;line-height:1.3}
+.app-top .s{font-size:11px;color:var(--gold-deep);font-weight:700}
+.app-top .spacer{flex:1}
+.app-top #langBtn{min-width:42px;font-weight:800}
+.app-screen{display:none;padding:20px 18px;animation:fade .25s ease}
+.app-screen.active{display:block}
+.app-hero{text-align:center;padding:18px 0 8px}
+.app-hero .ic{font-size:40px}
+.app-hero h2{font-size:21px;margin:8px 0 4px}
+.app-hero p{color:var(--muted);font-size:13.5px;margin:0}
+.app-panel{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:20px;margin-top:16px}
+.otp-row{display:flex;gap:8px;direction:ltr;justify-content:center;margin:14px 0}
+.otp-row input{width:44px;height:54px;text-align:center;font-size:22px;font-weight:700;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--green);outline:none}
+.otp-row input:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(19,86,67,.12)}
+.devhint{background:var(--warn-bg);border:1px dashed #F0DFA8;color:var(--warn);border-radius:12px;padding:9px 12px;font-size:12.5px;text-align:center;margin-top:12px}
+.devhint b{font-family:var(--font-display);letter-spacing:2px}
+.wallet-greet{padding:6px 2px 2px}
+.wallet-greet h2{font-size:20px}
+.wallet-greet p{color:var(--muted);font-size:13px;margin:2px 0 0}
+.wcard{display:block;width:100%;text-align:start;background:linear-gradient(155deg,var(--green-2),var(--dark) 80%);color:#fff;border:none;border-radius:20px;padding:18px;margin-top:14px;position:relative;overflow:hidden;box-shadow:var(--shadow);cursor:pointer}
+.wcard::before{content:'';position:absolute;inset-inline-start:-50px;top:-50px;width:180px;height:180px;background:var(--rings);background-size:contain;opacity:.15}
+.wcard>*{position:relative;z-index:1}
+.wcard .m{font-family:var(--font-display);font-weight:800;font-size:17px}
+.wcard .sub{color:#CFE3DB;font-size:12px;margin-top:2px}
+.wcard .row{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
+.wcard .pbar{flex:1;height:8px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;margin:0 12px}
+.wcard .pbar i{display:block;height:100%;background:var(--gold);border-radius:99px}
+.wcard .cnt{font-weight:800;font-size:14px}
+.wcard .reward{margin-top:12px;background:rgba(218,173,83,.16);border:1px solid rgba(218,173,83,.5);color:#F2D89A;border-radius:11px;padding:8px 10px;font-size:12.5px;text-align:center}
+.empty-wallet{text-align:center;padding:40px 16px;color:var(--muted)}
+.empty-wallet .big{font-size:42px;margin-bottom:10px}
+.backbtn{display:inline-flex;align-items:center;gap:6px;background:none;border:none;color:var(--green);font-weight:700;font-size:13.5px;padding:0;margin-bottom:12px}
+.timeline{list-style:none;margin:14px 0 0;padding:0}
+.timeline li{display:flex;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.timeline li:last-child{border:none}
+.timeline .ic{width:30px;height:30px;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;flex:none}
+.timeline .at{margin-inline-start:auto;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.app-foot{ text-align:center;font-size:11.5px;color:var(--muted);padding:18px}
+.app-badge{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:var(--dark);color:#F7ECD6;border:1px solid var(--gold);border-radius:999px;padding:6px 14px;font-size:11.5px;font-weight:700;z-index:50;box-shadow:var(--shadow-lg)}

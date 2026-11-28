@@ -1,0 +1,243 @@
+'use strict';
+/* Merchant Console — bilingual (AR default / EN toggle), Latin numbers */
+let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CAMPAIGNS = [], ANALYTICS = null;
+let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
+const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬' };
+const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
+
+async function init() {
+  ME = await requireAuth('merchant');
+  MERCHANT = ME.merchant; FEATURES = ME.features || {};
+  applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindAdd(); bindDrawer(); bindFilters();
+  $('#sideMerchant').textContent = MERCHANT.name;
+  await loadSettings();
+  await showPage('overview');
+}
+function onLangChange() {
+  $('#sideMeta').innerHTML = `${badge(planName(MERCHANT.plan), 'gold')} ${badge(merchantStatus(MERCHANT.status)[0], merchantStatus(MERCHANT.status)[1])}`;
+  $('#topPlan').innerHTML = badge(planName(MERCHANT.plan), 'gold');
+  showPage(currentPage);
+  if (current && $('#custDrawer').classList.contains('show')) renderDrawer();
+}
+function bindNav() {
+  $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
+  $('#ovRefresh').addEventListener('click', () => loadOverview());
+  $('#qaAdd').addEventListener('click', openAdd);
+  $('#qaJoin').addEventListener('click', () => { const b = BRANCHES[0]; if (b) copyText(`${location.origin}/join/${b.join_slug}`); });
+  $('#qaInactive').addEventListener('click', () => { $('#fStatus').value = 'inactive'; showPage('customers'); });
+  $('#qaReward').addEventListener('click', () => showPage('program'));
+  $('#exportBtn').addEventListener('click', exportCsv);
+}
+async function loadSettings() {
+  const s = await api('/api/merchant/settings');
+  BRANCHES = s.branches || []; PROGRAM = s.program; CAMPAIGNS = s.campaigns || []; FEATURES = s.features || {};
+  $('#sideMeta').innerHTML = `${badge(planName(MERCHANT.plan), 'gold')} ${badge(merchantStatus(MERCHANT.status)[0], merchantStatus(MERCHANT.status)[1])}`;
+  $('#topPlan').innerHTML = badge(planName(MERCHANT.plan), 'gold');
+  const opts = BRANCHES.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('#fBranch').innerHTML = `<option value="">${t('cust.allBranches')}</option>` + opts;
+  $('#aBranch').innerHTML = '<option value="">—</option>' + opts;
+}
+async function showPage(page) {
+  currentPage = page;
+  $$('.page').forEach(p => p.classList.remove('active'));
+  $('#page-' + page).classList.add('active');
+  $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
+  $('#pageTitle').textContent = t('nav.' + page);
+  try { history.replaceState(null, '', '#' + page); } catch {}
+  if (page === 'overview') await loadOverview();
+  if (page === 'customers') { custPage = 1; await loadCustomers(); }
+  if (page === 'links') await loadLinks();
+  if (page === 'program') renderProgram();
+  if (page === 'circle') renderCircle();
+  if (page === 'campaigns') renderCampaigns();
+  if (page === 'plan') renderPlan();
+}
+function statCard(label, value, sub, icon, spark) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div>${spark ? sparkline(spark) : ''}</div>`; }
+async function loadOverview() {
+  const [ov, an] = await Promise.all([api('/api/merchant/overview'), api('/api/merchant/analytics')]);
+  ANALYTICS = an; const st = ov.stats || {}; const spark = an.days.map(d => d.stamps);
+  $('#ovStats').innerHTML =
+    statCard(t('ov.customers'), st.customers_total, `${num(st.customers_active)} ${t('ov.active')}`, '👥') +
+    statCard(t('ov.activeCards'), st.cards_active, `${num(st.branches_total)} ${t('ov.branches')}`, '💳') +
+    statCard(t('ov.stampsToday'), st.stamps_today, `${num(st.stamps_total)} ${t('ov.total')}`, '☕', spark) +
+    statCard(t('ov.redeemedToday'), st.redemptions_today, t('ov.rewardsGiven'), '🎁') +
+    statCard(t('ov.linksActivated'), st.links_activated, `${num(st.links_sent)} ${t('ov.sent')}`, '🔗');
+  $('#ovChart').innerHTML = barsChart(an.days);
+  $('#ovTiers').innerHTML = donut(an.tiers);
+  $('#ovSources').innerHTML = hbars(an.sources, Object.fromEntries(Object.keys(an.sources || {}).map(k => [k, sourceLabel(k)])));
+  $('#ovStatuses').innerHTML = hbars(an.statuses, Object.fromEntries(Object.keys(an.statuses || {}).map(k => [k, t('status.' + k)])));
+  const icons = { stamp: '☕', redeem: '🎁', link: '🔗', circle: '📍' };
+  $('#ovActivity').innerHTML = (ov.activity || []).length ? ov.activity.map(a => `<li><span class="ic">${icons[a.kind] || '•'}</span><span class="t">${esc(a.text)}</span><span class="at">${rel(a.at)}</span></li>`).join('') : `<li class="mini">${t('ov.noActivity')}</li>`;
+  $('#ovBranchLinks').innerHTML = BRANCHES.map(b => `<div class="copybox" style="margin-bottom:8px"><code>${location.origin}/join/${b.join_slug}</code><button class="btn xs ghost" onclick="copyText('${location.origin}/join/${b.join_slug}')">${t('action.copy')}</button></div>`).join('') || `<div class="mini">${t('ov.noBranches')}</div>`;
+}
+function custParams() {
+  const p = new URLSearchParams();
+  if ($('#custSearch').value.trim()) p.set('search', $('#custSearch').value.trim());
+  for (const [id, key] of [['fStatus', 'status'], ['fTier', 'tier'], ['fBranch', 'branch'], ['fSource', 'source'], ['fSort', 'sort']]) if ($('#' + id).value) p.set(key, $('#' + id).value);
+  p.set('page', custPage); p.set('limit', custLimit); return p;
+}
+async function loadCustomers() {
+  $('#custBody').innerHTML = '<tr><td colspan="10"><div class="skeleton" style="height:40px"></div></td></tr>';
+  const r = await api('/api/merchant/customers?' + custParams()); custTotal = r.total;
+  $('#custCount').textContent = t('cust.count', { n: num(r.total) });
+  $('#custBody').innerHTML = r.rows.length ? r.rows.map(rowHtml).join('') : `<tr><td colspan="10"><div class="empty"><div class="big">🔍</div>${t('cust.none')}</div></td></tr>`;
+  $$('#custBody tr[data-id]').forEach(tr => tr.addEventListener('click', () => openCustomer(tr.dataset.id)));
+  const pages = Math.max(1, Math.ceil(r.total / custLimit));
+  $('#custPager').innerHTML = `<button class="btn ghost sm" ${custPage <= 1 ? 'disabled' : ''} id="pgPrev">${t('pager.prev')}</button><span class="info">${t('pager.page', { p: num(custPage), t: num(pages) })}</span><button class="btn ghost sm" ${custPage >= pages ? 'disabled' : ''} id="pgNext">${t('pager.next')}</button>`;
+  $('#pgPrev')?.addEventListener('click', () => { custPage--; loadCustomers(); });
+  $('#pgNext')?.addEventListener('click', () => { custPage++; loadCustomers(); });
+}
+function rowHtml(x) {
+  return `<tr data-id="${x.id}" style="cursor:pointer">
+    <td><div class="cellperson"><span class="avatar">${esc(initials(x.first_name))}</span><span class="name">${esc(x.first_name)}</span></div></td>
+    <td><div class="contact">${esc(x.phone || '—')}${x.email ? '<br>' + esc(x.email) : ''}</div></td>
+    <td>${statusBadge(x.status)}</td><td>${tierBadge(x.tier)}</td><td>${progress(x)}</td>
+    <td class="mini">${esc(sourceLabel(x.source))}</td><td class="mini">${esc(x.branch_name || '—')}</td><td class="mini">${rel(x.last_visit_at)}</td>
+    <td>${linkBadge(x)}</td><td class="rowactions"><button class="btn xs ghost">${t('action.open')}</button></td></tr>`;
+}
+function bindFilters() {
+  $('#custSearch').addEventListener('input', debounce(() => { custPage = 1; loadCustomers(); }, 350));
+  for (const id of ['fStatus', 'fTier', 'fBranch', 'fSource', 'fSort']) $('#' + id).addEventListener('change', () => { custPage = 1; loadCustomers(); });
+}
+async function exportCsv() {
+  const p = custParams(); p.set('limit', 5000);
+  /* P2-2: consented contacts only by default; the checkbox is the explicit PDPL override. */
+  if ($('#exportAll') && $('#exportAll').checked) p.set('include_all', '1');
+  const r = await fetch('/api/merchant/customers/export?' + p, { headers: { 'X-Basma-Lang': LANG, 'X-Basma-Client': 'portal' }, credentials: 'same-origin' });
+  if (!r.ok) { let msg = t('toast.loadFail'); try { const j = await r.json(); if (j && j.error) msg = locErr(j.error); } catch {} toast(msg, 'bad'); return; }
+  const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'basma-customers.csv'; document.body.appendChild(a); a.click(); a.remove();
+  toast(t('toast.csv'), 'ok');
+}
+function bindDrawer() {
+  $('#dClose').addEventListener('click', () => drawer('custDrawer', false));
+  $$('#dTabs button').forEach(b => b.addEventListener('click', () => { $$('#dTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#d' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); }));
+}
+async function openCustomer(id) { try { const r = await api('/api/merchant/customers/' + id); current = r.customer; renderDrawer(); drawer('custDrawer', true); } catch (e) { toast(e.message, 'bad'); } }
+function renderDrawer() {
+  const x = current;
+  $('#dAvatar').textContent = initials(x.first_name); $('#dName').textContent = x.first_name;
+  $('#dProfile').innerHTML = `
+    <div class="kv" style="margin-bottom:16px">
+      <span class="k">${t('th.status')}</span><span class="v">${statusBadge(x.status)}</span>
+      <span class="k">${t('th.tier')}</span><span class="v">${tierBadge(x.tier)}</span>
+      <span class="k">${t('th.source')}</span><span class="v">${esc(sourceLabel(x.source))}</span>
+      <span class="k">${t('th.branch')}</span><span class="v">${esc(x.branch_name || '—')}</span>
+      <span class="k">${t('drawer.lifetime')}</span><span class="v mono">${num(x.lifetime_stamps)}</span>
+      <span class="k">${t('drawer.joined')}</span><span class="v">${fmtDate(x.created_at)}</span>
+      <span class="k">${t('th.lastVisit')}</span><span class="v">${fmtDateTime(x.last_visit_at)}</span>
+      <span class="k">${t('drawer.consents')}</span><span class="v">${x.location_consent ? '📍' : ''} ${x.contact_consent ? '🎉' : ''} ${(!x.location_consent && !x.contact_consent) ? '—' : ''}</span>
+    </div>
+    <div class="sectiontitle">${t('drawer.edit')}</div>
+    <div class="formgrid">
+      <div class="field"><label>${t('f.name')}</label><input id="eName" value="${esc(x.first_name)}"></div>
+      <div class="field"><label>${t('f.phone')}</label><input id="ePhone" dir="ltr" value="${esc(x.phone || '')}"></div>
+      <div class="field"><label>${t('f.email')}</label><input id="eEmail" dir="ltr" value="${esc(x.email || '')}"></div>
+      <div class="field"><label>${t('f.favorite')}</label><input id="eFav" value="${esc(x.favorite_item || '')}"></div>
+    </div>
+    <div class="field"><label>${t('f.status')}</label><select id="eStatus">${['invited', 'active', 'inactive', 'blocked'].map(s => `<option value="${s}" ${x.status === s ? 'selected' : ''}>${t('status.' + s)}</option>`).join('')}</select></div>
+    <label class="check" style="margin-bottom:8px"><input type="checkbox" id="eLoc" ${x.location_consent ? 'checked' : ''}><span>${t('f.locConsent')}</span></label>
+    <label class="check" style="margin-bottom:12px"><input type="checkbox" id="eContact" ${x.contact_consent ? 'checked' : ''}><span>${t('f.contactConsent')}</span></label>
+    <button class="btn" id="dSaveProfile">${t('drawer.saveChanges')}</button>`;
+  $('#dSaveProfile').addEventListener('click', saveProfile);
+  const req = x.stamps_required || 8, cnt = x.stamps_count || 0;
+  const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < cnt ? 'full' : ''}">${i < cnt ? '✓' : ''}</div>`).join('');
+  $('#dCard').innerHTML = `
+    <div class="bigcard"><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(MERCHANT.name)}</div><div class="sub">${t('drawer.loyaltyCard')} · ${esc(x.first_name)}</div></div></div>
+      <div class="stampgrid">${dots}</div><div class="msg">${esc(x.reward_text || '')}</div>
+      <div class="foot"><span>${tierBadge(x.tier)}</span><span class="mono">${cnt}/${req}</span></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="dStamp" ${x.card_status !== 'active' ? 'disabled' : ''}>${t('drawer.addStamp')}</button><button class="btn gold" id="dRedeem" ${cnt < req ? 'disabled' : ''}>${t('drawer.redeem')}</button></div>
+    ${x.card_status !== 'active' ? `<div class="alert warn" style="margin-top:12px">${t('drawer.notActive')}</div>` : ''}`;
+  $('#dStamp').addEventListener('click', addStamp); $('#dRedeem').addEventListener('click', redeem);
+  const url = x.link_url || (x.link_token ? `${location.origin}/card/${x.link_token}` : null);
+  $('#dLinks').innerHTML = url ? `
+    <div class="copybox" style="margin-bottom:12px"><code>${url}</code><button class="btn xs ghost" onclick="copyText('${url}')">${t('action.copy')}</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <a class="btn ghost sm" href="${waLink(x.phone, shareMessage(MERCHANT.name, x.first_name, url))}" target="_blank">${t('drawer.whatsapp')}</a>
+      ${x.email ? `<a class="btn ghost sm" href="${mailLink(x.email, 'Your loyalty card', shareMessage(MERCHANT.name, x.first_name, url))}">${t('drawer.email')}</a>` : ''}
+      <button class="btn ghost sm" id="dMarkSent">${t('drawer.markSent')}</button><button class="btn danger sm" id="dRevoke">${t('drawer.revoke')}</button>
+    </div>
+    <div class="mini">${t('drawer.state')} ${linkBadge(x)}</div>
+    <button class="btn soft sm" id="dNewLink" style="margin-top:12px">${t('drawer.newLink')}</button>`
+    : `<div class="empty"><div class="big">🔗</div>${t('drawer.noLink')}<button class="btn" id="dNewLink" style="margin-top:12px">${t('drawer.createLink')}</button></div>`;
+  $('#dNewLink')?.addEventListener('click', newLink); $('#dMarkSent')?.addEventListener('click', () => linkAction('sent')); $('#dRevoke')?.addEventListener('click', () => linkAction('revoke'));
+  $('#dActions').innerHTML = `<button class="btn danger" id="dArchive">${t('drawer.archive')}</button><div style="flex:1"></div><button class="btn ghost" id="dCloseFt">${t('action.close')}</button>`;
+  $('#dArchive').addEventListener('click', archiveCustomer); $('#dCloseFt').addEventListener('click', () => drawer('custDrawer', false));
+}
+async function refreshCurrent() { try { const r = await api('/api/merchant/customers/' + current.id); current = r.customer; renderDrawer(); } catch {} }
+async function saveProfile() { try { await api('/api/merchant/customers/' + current.id, { method: 'PATCH', body: { first_name: $('#eName').value, phone: $('#ePhone').value || null, email: $('#eEmail').value || null, favorite_item: $('#eFav').value || null, status: $('#eStatus').value, location_consent: $('#eLoc').checked, contact_consent: $('#eContact').checked } }); toast(t('toast.saved'), 'ok'); await refreshCurrent(); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }
+let stampBusy = false, redeemBusy = false;
+/* P0-4 (wave 2): a fresh crypto.randomUUID() per button press, reused ONLY when retrying the same
+   unconfirmed operation (weak network). Scoped per customer so a pending key never leaks across
+   customers. The old count-based key could block a legitimate action when the count was unchanged. */
+let pendingStamp = null, pendingRedeem = null; // { cid, key }
+function idemKey() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'idem-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+async function addStamp() {
+  if (stampBusy || !current) return; stampBusy = true;
+  if (!pendingStamp || pendingStamp.cid !== current.id) pendingStamp = { cid: current.id, key: idemKey() };
+  try { const r = await api('/api/merchant/stamps', { method: 'POST', body: { customer_id: current.id, source: 'manual', idempotency_key: pendingStamp.key } }); pendingStamp = null; current = r.customer; renderDrawer(); toast(t('toast.stamp'), 'ok'); loadCustomers(); }
+  catch (e) { toast(e.message, 'bad'); } finally { stampBusy = false; }
+}
+async function redeem() {
+  if (redeemBusy || !current) return; redeemBusy = true;
+  if (!pendingRedeem || pendingRedeem.cid !== current.id) pendingRedeem = { cid: current.id, key: idemKey() };
+  try { const r = await api('/api/merchant/redemptions', { method: 'POST', body: { customer_id: current.id, idempotency_key: pendingRedeem.key } }); pendingRedeem = null; current = r.customer; renderDrawer(); toast(t('toast.redeem'), 'ok'); loadCustomers(); }
+  catch (e) { toast(e.message, 'bad'); } finally { redeemBusy = false; }
+}
+async function newLink() { try { await api('/api/merchant/customers/' + current.id + '/card-link', { method: 'POST', body: {} }); toast(t('toast.newLink'), 'ok'); await refreshCurrent(); } catch (e) { toast(e.message, 'bad'); } }
+async function linkAction(action) { if (!current.link_id) return; try { await api('/api/merchant/card-links/' + current.link_id + '/' + action, { method: 'POST', body: {} }); toast(action === 'sent' ? t('toast.markSent') : t('toast.revoked'), 'ok'); await refreshCurrent(); } catch (e) { toast(e.message, 'bad'); } }
+async function archiveCustomer() { if (!confirm(t('drawer.archiveConfirm'))) return; try { await api('/api/merchant/customers/' + current.id, { method: 'DELETE' }); drawer('custDrawer', false); toast(t('toast.archived'), 'ok'); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }
+function bindAdd() { $('#addCustomerBtn').addEventListener('click', openAdd); $$('[data-close="addModal"]').forEach(b => b.addEventListener('click', () => modal('addModal', false))); $('#addSubmit').addEventListener('click', submitAdd); }
+function openAdd() { $('#addForm').reset(); $('#addResult').innerHTML = ''; modal('addModal', true); }
+async function submitAdd() {
+  $('#addResult').innerHTML = '';
+  try { const r = await api('/api/merchant/customers', { method: 'POST', body: { first_name: $('#aName').value, phone: $('#aPhone').value || null, email: $('#aEmail').value || null, origin_branch_id: $('#aBranch').value || null, source: $('#aSource').value, favorite_item: $('#aFav').value || null, location_consent: $('#aLoc').checked, contact_consent: $('#aContact').checked, allow_no_contact: $('#aNoContact').checked } });
+    $('#addResult').innerHTML = `<div class="alert ok">${t('add.created')}</div><div class="copybox"><code>${r.link_url}</code><button class="btn xs ghost" onclick="copyText('${r.link_url}')">${t('action.copy')}</button></div>`;
+    toast(t('toast.created'), 'ok'); loadCustomers();
+  } catch (e) { $('#addResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+async function loadLinks() {
+  $('#branchLinks').innerHTML = BRANCHES.map(b => `<div class="settingcard"><h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)} · ${b.join_enabled ? t('links.enabled') : t('links.disabled')}</div><div class="copybox"><code>${location.origin}/join/${b.join_slug}</code><button class="btn xs ghost" onclick="copyText('${location.origin}/join/${b.join_slug}')">${t('action.copy')}</button></div></div>`).join('');
+  const r = await api('/api/merchant/customers?limit=50&sort=created_desc');
+  $('#cardLinksTable').innerHTML = `<div class="tablewrap"><table class="data"><thead><tr><th>${t('th.customer')}</th><th>${t('th.cardLink')}</th><th>${t('th.sent')}</th><th>${t('th.opened')}</th><th>${t('th.activated')}</th><th></th></tr></thead><tbody>${r.rows.filter(x => x.link_id).map(x => `<tr><td class="name">${esc(x.first_name)}</td><td>${linkBadge(x)}</td><td class="mini">${fmtDateTime(x.link_sent_at)}</td><td class="mini">${fmtDateTime(x.link_opened_at)}</td><td class="mini">${fmtDateTime(x.link_activated_at)}</td><td class="rowactions"><button class="btn xs ghost" onclick="copyText('${location.origin}/card/${x.link_token}')">${t('action.copy')}</button></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty">${t('links.none')}</div></td></tr>`}</tbody></table></div>`;
+}
+function renderProgram() {
+  if (!PROGRAM) return;
+  $('#pName').value = PROGRAM.name; $('#pReward').value = PROGRAM.reward_text; $('#pStamps').value = PROGRAM.stamps_required; $('#pStampsVal').textContent = PROGRAM.stamps_required;
+  drawPreview();
+  $('#pStamps').oninput = () => { $('#pStampsVal').textContent = $('#pStamps').value; drawPreview(); };
+  $('#pReward').oninput = drawPreview;
+  $('#programForm').onsubmit = async e => { e.preventDefault(); try { const r = await api('/api/merchant/program', { method: 'PUT', body: { name: $('#pName').value, reward_text: $('#pReward').value, stamps_required: Number($('#pStamps').value) } }); PROGRAM = r.program; toast(t('toast.progSaved'), 'ok'); drawPreview(); } catch (err) { toast(err.message, 'bad'); } };
+}
+function drawPreview() {
+  const req = Number($('#pStamps').value), reward = $('#pReward').value;
+  const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < 3 ? 'full' : ''}">${i < 3 ? '✓' : ''}</div>`).join('');
+  $('#programPreview').innerHTML = `<div class="bigcard"><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(MERCHANT.name)}</div><div class="sub">${t('prog.loyaltyCard')}</div></div></div><div class="stampgrid">${dots}</div><div class="msg">${esc(reward)}</div><div class="foot"><span>${badge(t('tier.silver'), 'neutral')}</span><span class="mono">3/${req}</span></div></div>`;
+}
+function renderCircle() {
+  $('#circleBranches').innerHTML = BRANCHES.map(b => `<div class="settingcard" data-b="${b.id}">
+    <h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)} · lat ${b.lat}, lng ${b.lng}</div>
+    <div class="field"><label>${t('circle.radius')}</label><div class="range"><input type="range" class="cRadius" min="50" max="300" step="10" value="${b.radius_m}"><span class="val cRadiusVal">${b.radius_m} m</span></div></div>
+    <div class="field"><label>${t('circle.msg')}</label><textarea class="cMsg">${esc(b.circle_message)}</textarea></div>
+    <div class="formgrid">
+      <div class="field"><label>${t('circle.cap')}</label><select class="cCap">${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${b.weekly_cap === n ? 'selected' : ''}>${n} ${t('circle.capUnit')}</option>`).join('')}</select></div>
+      <div class="field"><label>${t('circle.quiet')}</label><label class="switch"><input type="checkbox" class="cQuiet" ${b.quiet_hours ? 'checked' : ''}><span class="track"></span></label></div>
+    </div>
+    <label class="check" style="margin-bottom:12px"><input type="checkbox" class="cJoin" ${b.join_enabled ? 'checked' : ''}><span>${t('circle.join')}</span></label>
+    <button class="btn cSave">${t('circle.save')}</button></div>`).join('');
+  $$('#circleBranches .settingcard').forEach(card => {
+    const b = BRANCHES.find(x => x.id === card.dataset.b);
+    card.querySelector('.cRadius').oninput = e => card.querySelector('.cRadiusVal').textContent = e.target.value + ' m';
+    card.querySelector('.cSave').addEventListener('click', async () => { try { await api('/api/merchant/branches/' + b.id, { method: 'PUT', body: { radius_m: Number(card.querySelector('.cRadius').value), circle_message: card.querySelector('.cMsg').value, weekly_cap: Number(card.querySelector('.cCap').value), quiet_hours: card.querySelector('.cQuiet').checked, join_enabled: card.querySelector('.cJoin').checked } }); toast(t('toast.branchSaved'), 'ok'); await loadSettings(); } catch (e) { toast(e.message, 'bad'); } });
+  });
+}
+function renderCampaigns() {
+  const gated = !FEATURES.campaigns;
+  $('#campaignGate').innerHTML = gated ? `<div class="alert warn" style="margin-bottom:16px">${t('camp.gate')}</div>` : '';
+  $('#campaignList').innerHTML = CAMPAIGNS.map(c => `<div class="settingcard" data-c="${c.id}"><div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><h4>${t('camp.' + c.kind)}</h4><div class="sub">${t('camp.' + c.kind + 'D')}</div></div><label class="switch"><input type="checkbox" class="cActive" ${c.active ? 'checked' : ''} ${gated ? 'disabled' : ''}><span class="track"></span></label></div><div class="field" style="margin-top:12px"><label>${t('camp.tpl')}</label><textarea class="cTpl" ${gated ? 'disabled' : ''}>${esc(c.message_template)}</textarea><span class="hint">${t('camp.tplHint')}</span></div><button class="btn cSave" ${gated ? 'disabled' : ''}>${t('action.save')}</button></div>`).join('');
+  $$('#campaignList .settingcard').forEach(card => { const c = CAMPAIGNS.find(x => x.id === card.dataset.c); card.querySelector('.cSave').addEventListener('click', async () => { try { await api('/api/merchant/campaigns/' + c.id, { method: 'PUT', body: { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value } }); toast(t('toast.campSaved'), 'ok'); } catch (e) { toast(e.message, 'bad'); } }); });
+}
+function renderPlan() {
+  $('#planCard').innerHTML = `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1"><div class="sectiontitle">${t('plan.current')}</div><div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${planName(MERCHANT.plan)} <span class="mono" style="font-size:16px;color:var(--gold-deep)">${PLAN_PRICE[MERCHANT.plan] || ''}${t('plan.perMo')}</span></div><div class="mini">${t('plan.status')} ${merchantStatus(MERCHANT.status)[0]}${MERCHANT.status === 'trial' ? ' · ' + t('plan.trial') : ''}</div></div><button class="btn gold" onclick="toast(t('plan.upgradeToast'),'ok')">${t('plan.upgrade')}</button></div>`;
+  $('#featureGrid').innerHTML = Object.keys(FEAT_ICON).map(k => { const on = !!FEATURES[k]; return `<div class="feature ${on ? '' : 'locked'}"><span class="ic">${FEAT_ICON[k]}</span><div><div class="t">${t('feat.' + k)}</div><div class="d">${t('feat.' + k + 'D')}</div></div><span class="lock">${on ? '✅' : '🔒'}</span></div>`; }).join('');
+}
+init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });

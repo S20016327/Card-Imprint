@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/console.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand"><img src="/logo-mark.png" alt="بصمة ابداع"><div><div class="t" data-i18n="brand">بصمة ابداع</div><div class="s" data-i18n="brand.merchant">بوابة التاجر</div></div></div>
+    <div class="side-section" data-i18n="nav.daily">العمل اليومي</div>
+    <nav class="side-nav">
+      <a href="#overview" data-page="overview" class="active"><span class="ic">◆</span> <span data-i18n="nav.overview">نظرة عامة</span></a>
+      <a href="#customers" data-page="customers"><span class="ic">👥</span> <span data-i18n="nav.customers">العملاء</span></a>
+      <a href="#links" data-page="links"><span class="ic">🔗</span> <span data-i18n="nav.links">روابط الكروت</span></a>
+    </nav>
+    <div class="side-section" data-i18n="nav.setup">إعداد الولاء</div>
+    <nav class="side-nav">
+      <a href="#program" data-page="program"><span class="ic">🎫</span> <span data-i18n="nav.program">برنامج الأختام</span></a>
+      <a href="#circle" data-page="circle"><span class="ic">📍</span> <span data-i18n="nav.circle">الدائرة الذكية</span></a>
+      <a href="#campaigns" data-page="campaigns"><span class="ic">🎉</span> <span data-i18n="nav.campaigns">المناسبات</span></a>
+      <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="merchant" id="sideMerchant">—</div>
+      <div id="sideMeta">—</div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="iconbtn menu-btn" id="menuBtn" aria-label="القائمة">☰</button>
+      <div><div class="crumb" data-i18n="crumb.merchant">بوابة التاجر</div><h1 id="pageTitle">نظرة عامة</h1></div>
+      <div class="spacer"></div>
+      <div class="actions">
+        <span id="topPlan"></span>
+        <button class="btn gold" id="addCustomerBtn" data-i18n="action.addCustomer">+ إضافة عميل</button>
+        <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
+        <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
+      </div>
+    </header>
+    <div class="content">
+
+      <!-- OVERVIEW -->
+      <section class="page active" id="page-overview">
+        <div class="stats" id="ovStats"></div>
+        <div class="grid2">
+          <div class="card chartcard"><div class="hd"><h3 data-i18n="ov.activity">النشاط</h3><span class="sub" data-i18n="ov.last14">آخر 14 يومًا</span></div><div class="bd" id="ovChart"><div class="skeleton" style="height:170px"></div></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="ov.tiers">مستويات العملاء</h3></div><div class="bd" id="ovTiers"><div class="skeleton" style="height:150px"></div></div></div>
+        </div>
+        <div class="grid2" style="margin-top:16px">
+          <div class="card"><div class="hd"><h3 data-i18n="ov.recent">آخر النشاط</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="ovRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd"><ul class="activity" id="ovActivity"></ul></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="ov.quick">إجراءات سريعة</h3></div><div class="bd">
+            <div style="display:flex;flex-direction:column;gap:9px">
+              <button class="btn block" id="qaAdd" data-i18n="ov.qaAdd">+ إضافة عميل يدويًا</button>
+              <button class="btn ghost block" id="qaJoin" data-i18n="ov.qaJoin">🔗 نسخ رابط التسجيل الذاتي</button>
+              <button class="btn ghost block" id="qaInactive" data-i18n="ov.qaInactive">📋 عرض العملاء غير النشطين</button>
+              <button class="btn ghost block" id="qaReward" data-i18n="ov.qaReward">🎫 تعديل مكافأة الأختام</button>
+            </div>
+            <div class="divider" data-i18n="ov.branchLinks">روابط تسجيل الفروع</div>
+            <div id="ovBranchLinks"></div>
+          </div></div>
+        </div>
+        <div class="grid2" style="margin-top:16px">
+          <div class="card"><div class="hd"><h3 data-i18n="ov.sources">مصادر الاستحواذ</h3></div><div class="bd" id="ovSources"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="ov.status">حالات العملاء</h3></div><div class="bd" id="ovStatuses"></div></div>
+        </div>
+      </section>
+
+      <!-- CUSTOMERS -->
+      <section class="page" id="page-customers">
+        <div class="toolbar">
+          <div class="search"><span class="ic">🔍</span><input type="text" id="custSearch" data-i18n-ph="cust.searchPh" placeholder="ابحث بالاسم أو الجوال أو البريد…"></div>
+          <div class="filters">
+            <select id="fStatus"><option value="" data-i18n="cust.allStatuses">كل الحالات</option><option value="active" data-i18n="status.active">نشط</option><option value="invited" data-i18n="status.invited">مدعو</option><option value="inactive" data-i18n="status.inactive">غير نشط</option><option value="blocked" data-i18n="status.blocked">محظور</option></select>
+            <select id="fTier"><option value="" data-i18n="cust.allTiers">كل المستويات</option><option value="فضية" data-i18n="tier.silver">فضية</option><option value="ذهبية" data-i18n="tier.gold">ذهبية</option><option value="بلاتينية" data-i18n="tier.platinum">بلاتينية</option></select>
+            <select id="fBranch"><option value="" data-i18n="cust.allBranches">كل الفروع</option></select>
+            <select id="fSource"><option value="" data-i18n="cust.allSources">كل المصادر</option><option value="manual" data-i18n="source.manual">يدوي</option><option value="self_signup" data-i18n="source.self_signup">تسجيل ذاتي</option><option value="qr" data-i18n="source.qr">QR</option><option value="nfc" data-i18n="source.nfc">NFC</option><option value="pos" data-i18n="source.pos">كاشير</option></select>
+            <select id="fSort"><option value="created_desc" data-i18n="cust.sortNewest">الأحدث</option><option value="name_asc" data-i18n="cust.sortName">الاسم أ–ي</option><option value="visits_desc" data-i18n="cust.sortVisit">آخر زيارة</option><option value="stamps_desc" data-i18n="cust.sortStamps">الأكثر أختامًا</option></select>
+          </div>
+          <label class="mini" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="exportAll"> <span data-i18n="export.all">تضمين غير الموافقِين على التواصل</span></label>
+          <button class="btn ghost" id="exportBtn" data-i18n="action.export">⬇ تصدير CSV</button>
+        </div>
+        <div class="resultline"><span id="custCount">—</span><span class="mini" data-i18n="cust.hint">اضغط على صف لفتح ملف العميل</span></div>
+        <div class="tablewrap"><table class="data"><thead><tr>
+          <th data-i18n="th.customer">العميل</th><th data-i18n="th.contact">التواصل</th><th data-i18n="th.status">الحالة</th><th data-i18n="th.tier">المستوى</th><th data-i18n="th.stamps">الأختام</th><th data-i18n="th.source">المصدر</th><th data-i18n="th.branch">الفرع</th><th data-i18n="th.lastVisit">آخر زيارة</th><th data-i18n="th.cardLink">رابط الكارت</th><th></th>
+        </tr></thead><tbody id="custBody"></tbody></table></div>
+        <div class="pager" id="custPager"></div>
+      </section>
+
+      <!-- LINKS -->
+      <section class="page" id="page-links">
+        <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="links.branchTitle">روابط تسجيل الفروع</h3><span class="sub" data-i18n="links.branchSub">ضعها على الطاولات أو الكاشير — يسجّل العملاء أنفسهم</span></div><div class="bd" id="branchLinks"></div></div>
+        <div class="card"><div class="hd"><h3 data-i18n="links.recentTitle">أحدث روابط الكروت</h3><span class="sub" data-i18n="links.recentSub">تتبّع الإرسال والفتح والتفعيل</span></div><div class="bd" id="cardLinksTable"></div></div>
+      </section>
+
+      <!-- PROGRAM -->
+      <section class="page" id="page-program">
+        <div class="grid2">
+          <div class="card"><div class="hd"><h3 data-i18n="prog.title">برنامج الولاء</h3></div><div class="bd">
+            <form id="programForm">
+              <div class="field"><label data-i18n="prog.name">اسم البرنامج</label><input type="text" id="pName" maxlength="60"></div>
+              <div class="field"><label data-i18n="prog.reward">نص المكافأة</label><input type="text" id="pReward" maxlength="80"><span class="hint" data-i18n="prog.rewardHint">يظهر على الكارت عند اكتمال الأختام</span></div>
+              <div class="field"><label data-i18n="prog.stamps">عدد الأختام المطلوب</label><div class="range"><input type="range" id="pStamps" min="3" max="20" value="8"><span class="val mono" id="pStampsVal">8</span></div></div>
+              <button class="btn" id="programSave" type="submit" data-i18n="prog.save">حفظ البرنامج</button>
+            </form>
+          </div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="prog.preview">معاينة الكارت</h3></div><div class="bd" id="programPreview"></div></div>
+        </div>
+      </section>
+
+      <!-- CIRCLE -->
+      <section class="page" id="page-circle">
+        <div class="alert warn" style="margin-bottom:16px" data-i18n="circle.note">📍 الدائرة الذكية تنبّه العميل مرة واحدة عند مروره قرب الفرع — بموافقته فقط، دون تتبّع مستمر. ساعات الهدوء 22:00–08:00، ورسالة واحدة أسبوعيًا كحد أقصى (PDPL).</div>
+        <div id="circleBranches"></div>
+      </section>
+
+      <!-- CAMPAIGNS -->
+      <section class="page" id="page-campaigns">
+        <div id="campaignGate"></div>
+        <div id="campaignList"></div>
+      </section>
+
+      <!-- PLAN -->
+      <section class="page" id="page-plan">
+        <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
+        <div class="card"><div class="hd"><h3 data-i18n="plan.features">مزايا باقتك</h3></div><div class="bd"><div class="featuregrid" id="featureGrid"></div></div></div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- Customer drawer -->
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="custDrawer">
+  <div class="hd"><div class="avatar" id="dAvatar">؟</div><h3 id="dName">العميل</h3><button class="btn ghost sm lang-toggle" title="English / العربية">EN</button><button class="iconbtn" id="dClose">✕</button></div>
+  <div class="bd">
+    <div class="tabs" id="dTabs"><button data-tab="profile" class="active" data-i18n="drawer.profile">الملف</button><button data-tab="card" data-i18n="drawer.card">الكارت</button><button data-tab="links" data-i18n="drawer.link">رابط الكارت</button></div>
+    <div class="tabpane active" id="dProfile"></div>
+    <div class="tabpane" id="dCard"></div>
+    <div class="tabpane" id="dLinks"></div>
+  </div>
+  <div class="ft" id="dActions"></div>
+</aside>
+
+<!-- Add customer modal -->
+<div class="modal" id="addModal"><div class="box">
+  <div class="hd"><h3 data-i18n="add.title">إضافة عميل</h3><button class="iconbtn" data-close="addModal">✕</button></div>
+  <div class="bd">
+    <form id="addForm">
+      <div class="formgrid">
+        <div class="field"><label data-i18n="add.nameReq">الاسم *</label><input type="text" id="aName" maxlength="80" required></div>
+        <div class="field"><label data-i18n="f.phone">الجوال</label><input type="tel" id="aPhone" placeholder="05xxxxxxxx" dir="ltr"></div>
+        <div class="field"><label data-i18n="f.email">البريد</label><input type="email" id="aEmail" dir="ltr"></div>
+        <div class="field"><label data-i18n="add.branch">الفرع</label><select id="aBranch"></select></div>
+        <div class="field"><label data-i18n="add.source">المصدر</label><select id="aSource"><option value="manual" data-i18n="source.manual">يدوي</option><option value="pos" data-i18n="source.pos">كاشير</option><option value="qr" data-i18n="source.qr">QR</option><option value="nfc" data-i18n="source.nfc">NFC</option><option value="import" data-i18n="source.import">استيراد</option></select></div>
+        <div class="field"><label data-i18n="f.favorite">المفضّل</label><input type="text" id="aFav" maxlength="60" data-i18n-ph="add.favPh" placeholder="مثال: V60"></div>
+      </div>
+      <label class="check" style="margin-bottom:8px"><input type="checkbox" id="aLoc"><span data-i18n="add.loc">موافقة الموقع (الدائرة الذكية)</span></label>
+      <label class="check" style="margin-bottom:8px"><input type="checkbox" id="aContact"><span data-i18n="add.contact">موافقة التواصل (المناسبات)</span></label>
+      <label class="check"><input type="checkbox" id="aNoContact"><span data-i18n="add.noContact">إضافة بدون جوال أو بريد</span></label>
+    </form>
+    <div id="addResult" style="margin-top:12px"></div>
+  </div>
+  <div class="ft"><button class="btn ghost" data-close="addModal" data-i18n="action.cancel">إلغاء</button><button class="btn" id="addSubmit" data-i18n="add.submit">إنشاء والحصول على الرابط</button></div>
+</div></div>
+
+<div id="toast"></div>
+<script src="/assets/js/console.js?v=6"></script>
+<script src="/assets/js/merchant.js?v=6"></script>
+</body>
+</html>

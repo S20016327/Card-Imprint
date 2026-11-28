@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="login.title">دخول البوابة · بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/console.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card" style="position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:14px;inset-inline-end:14px">EN</button>
+    <div class="login-logo"><img src="/logo-mark.png" alt="بصمة ابداع"></div>
+    <h1 data-i18n="login.title">دخول البوابة</h1>
+    <div class="sub" data-i18n="login.sub">بوابة التاجر ومزود الخدمة</div>
+    <div class="login-tabs">
+      <button type="button" data-role="merchant" class="active" data-i18n="login.merchant">تاجر</button>
+      <button type="button" data-role="provider" data-i18n="login.provider">مزود</button>
+    </div>
+    <div id="loginAlert" class="alert hidden"></div>
+    <form id="loginForm">
+      <div class="field"><label data-i18n="login.code">رمز الدخول</label><input type="password" id="code" autocomplete="off" placeholder="basma-…" dir="ltr" required></div>
+      <button class="btn block" id="loginBtn" type="submit" data-i18n="login.signin">دخول</button>
+    </form>
+    <div class="login-note" data-i18n="login.note">🔒 الرموز مخزّنة كبصمة SHA-256 فقط. فقدت رمزك؟ اطلب من مزودك إعادة إصداره.</div>
+    <div class="divider" data-i18n="login.or">أو</div>
+    <div class="login-foot"><span data-i18n="login.customer">أنت عميل؟</span> <a href="/app" data-i18n="login.openWallet">افتح محفظة كروتك ←</a></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/console.js?v=6"></script>
+<script>
+applyLang(); bindLang();
+let role = 'merchant';
+$$('.login-tabs button').forEach(b => b.addEventListener('click', () => { role = b.dataset.role; $$('.login-tabs button').forEach(x => x.classList.toggle('active', x === b)); $('#code').focus(); }));
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); const al = $('#loginAlert'); al.className = 'alert hidden'; $('#loginBtn').disabled = true;
+  try { const r = await api('/api/auth/login', { method: 'POST', body: { code: $('#code').value.trim() } }); al.className = 'alert ok'; al.textContent = t('login.redirecting'); setTimeout(() => location.href = r.role === 'provider' ? '/provider.html' : '/merchant.html', 350); }
+  catch (err) { al.className = 'alert bad'; al.textContent = err.message; $('#loginBtn').disabled = false; }
+});
+api('/api/auth/me').then(r => { location.href = r.role === 'provider' ? '/provider.html' : '/merchant.html'; }).catch(() => {});
+</script>
+</body>
+</html>

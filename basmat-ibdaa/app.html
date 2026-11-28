@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>محفظة بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/portal.css?v=6">
+<link rel="stylesheet" href="/assets/css/app.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="app-frame">
+  <header class="app-top">
+    <img src="/logo-mark.png" alt="بصمة ابداع">
+    <div><div class="t" data-i18n="brand">بصمة ابداع</div><div class="s" data-i18n="a.walletSub">محفظة كروتك</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية">EN</button>
+    <button class="btn ghost sm hidden" id="appLogout" data-i18n="a.signout">خروج</button>
+  </header>
+
+  <!-- LOGIN -->
+  <section class="app-screen active" id="screen-login">
+    <div class="app-hero"><div class="ic">🔐</div><h2 data-i18n="a.welcome">أهلًا بك</h2><p data-i18n="a.loginSub">ادخل بجوالك لتصل إلى كروت الولاء الخاصة بك</p></div>
+    <div class="app-panel">
+      <div id="phoneAlert"></div>
+      <form id="phoneForm">
+        <div class="field"><label data-i18n="a.phone">رقم الجوال</label><input type="tel" id="phone" dir="ltr" placeholder="05xxxxxxxx" autocomplete="tel" required></div>
+        <button class="btn block" id="phoneBtn" type="submit" data-i18n="a.sendCode">إرسال الرمز</button>
+      </form>
+      <form id="otpForm" class="hidden">
+        <p class="muted small" style="text-align:center"><span data-i18n="a.enterCode">أدخل الرمز المرسل إلى</span> <b id="otpPhone" dir="ltr"></b></p>
+        <div class="otp-row" id="otpRow">
+          <input class="otp" inputmode="numeric" maxlength="1" dir="ltr"><input class="otp" inputmode="numeric" maxlength="1" dir="ltr"><input class="otp" inputmode="numeric" maxlength="1" dir="ltr"><input class="otp" inputmode="numeric" maxlength="1" dir="ltr"><input class="otp" inputmode="numeric" maxlength="1" dir="ltr"><input class="otp" inputmode="numeric" maxlength="1" dir="ltr">
+        </div>
+        <div id="otpAlert"></div>
+        <div class="devhint hidden" id="devHint"></div>
+        <button class="btn block" id="otpBtn" type="submit" data-i18n="a.confirm">تأكيد والدخول</button>
+        <div style="text-align:center;margin-top:12px"><button type="button" class="linkbtn" id="resendBtn" data-i18n="a.resend">إعادة إرسال الرمز</button> · <button type="button" class="linkbtn" id="changePhone" data-i18n="a.changePhone">تغيير الرقم</button></div>
+      </form>
+    </div>
+    <p class="muted small" style="text-align:center;margin-top:16px" data-i18n="a.otpNote">🔒 رمز لمرة واحدة صالح لمدة 10 دقائق. لا نطلب كلمة مرور.</p>
+  </section>
+
+  <!-- WALLET -->
+  <section class="app-screen" id="screen-wallet">
+    <div class="wallet-greet"><h2 id="wGreet">أهلًا 👋</h2><p data-i18n="a.walletSub2">كروت الولاء الخاصة بك عبر المتاجر</p></div>
+    <div id="walletList"></div>
+  </section>
+
+  <!-- CARD -->
+  <section class="app-screen" id="screen-card">
+    <button class="backbtn" id="cardBack" data-i18n="a.back">→ رجوع للمحفظة</button>
+    <div id="cardDetail"></div>
+  </section>
+
+  <div class="app-foot" data-i18n="a.foot">بصمة ابداع · كل زيارة تترك بصمة ☕</div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/shared.js?v=6"></script>
+<script src="/assets/js/app.js?v=6"></script>
+</body>
+</html>
