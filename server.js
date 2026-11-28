@@ -333,6 +333,9 @@ async function insertIdempotent(mid, table, body, req) {
 
 /* ---------------- API ---------------- */
 const loginAttempts = new Map();
+const posRate = new Map();   /* حد طلبات POS لكل مفتاح: 240/دقيقة */
+const posBadIp = new Map();  /* حد المفاتيح الخاطئة لكل IP: 30/دقيقة (ضد تخمين المفاتيح) */
+const posUsedAt = new Map(); /* آخر استخدام لكل مفتاح — كتابة مخنوقة مرة/60 ثانية */
 async function api(req, res, u) {
   const p = u.pathname;
   const method = req.method;
@@ -615,6 +618,40 @@ async function api(req, res, u) {
       await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'staff_code_reissue', entity: 'portal_accounts', entity_id: m[1], merchant_id: mid, details: {} } }).catch(() => {});
       return json(res, 200, { access_code: code });
     }
+    /* ----- مفاتيح API + تكامل POS — ميزة api_access (باقة سلاسل) ----- */
+    if (p.startsWith('/api/merchant/api-keys')) await requireFeature(merchant, 'api_access', 'مفاتيح API متاحة في باقة سلاسل — تواصل مع مزود الخدمة للترقية');
+    if (p === '/api/merchant/api-keys' && method === 'GET') {
+      const rows = await scoped(mid, `merchant_api_keys?merchant_id=eq.${mid}&select=id,label,key_prefix,active,created_at,last_used_at&order=created_at.asc`);
+      return json(res, 200, { rows: rows || [], pos_base: `${baseUrl(req)}/api/pos` });
+    }
+    if (p === '/api/merchant/api-keys' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const label = String(b.label || '').trim();
+      if (!label) return json(res, 400, { error: 'اسم المفتاح مطلوب (مثال: كاشير الفرع الرئيسي)' });
+      const existing = await scoped(mid, `merchant_api_keys?merchant_id=eq.${mid}&select=id`);
+      if ((existing || []).length >= 10) return json(res, 403, { error: 'الحد الأقصى 10 مفاتيح لكل متجر — احذف مفتاحًا قديمًا أولًا' });
+      const code = 'basma-api-' + crypto.randomBytes(24).toString('base64url');
+      const row = (await one('merchant_api_keys', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, label: label.slice(0, 80), key_hash: keyHash(code), key_prefix: code.slice(0, 12) } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'api_key_create', entity: 'merchant_api_keys', entity_id: row.id, merchant_id: mid, details: { label, key_prefix: row.key_prefix } } }).catch(() => {});
+      return json(res, 201, { key: { id: row.id, label: row.label, key_prefix: row.key_prefix, active: row.active, created_at: row.created_at }, api_key: code });
+    }
+    m = p.match(/^\/api\/merchant\/api-keys\/([0-9a-f-]{36})$/);
+    if (m && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      if (b.label !== undefined) { const l = String(b.label).trim(); if (!l) return json(res, 400, { error: 'اسم المفتاح مطلوب' }); patch.label = l.slice(0, 80); }
+      if (b.active !== undefined) patch.active = !!b.active;
+      const rows = await scoped(mid, `merchant_api_keys?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows.length) return json(res, 404, { error: 'المفتاح غير موجود' });
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: patch.active === false ? 'api_key_revoke' : 'api_key_update', entity: 'merchant_api_keys', entity_id: m[1], merchant_id: mid, details: { active: rows[0].active } } }).catch(() => {});
+      return json(res, 200, { key: { id: rows[0].id, label: rows[0].label, active: rows[0].active } });
+    }
+    if (m && method === 'DELETE') {
+      guardCsrf(req);
+      const rows = await scoped(mid, `merchant_api_keys?merchant_id=eq.${mid}&id=eq.${m[1]}&select=id`);
+      if (!rows.length) return json(res, 404, { error: 'المفتاح غير موجود' });
+      await scopedSb(mid, `merchant_api_keys?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'DELETE' });
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'api_key_delete', entity: 'merchant_api_keys', entity_id: m[1], merchant_id: mid, details: {} } }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -747,6 +784,51 @@ async function api(req, res, u) {
     }
     if (p === '/api/staff/redemptions' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
+  /* ----- POS / تكامل نقاط البيع — مصادقة بمفتاح API (Authorization: Bearer basma-api-…) -----
+     لا كوكي ولا guardCsrf هنا: ترويسة Bearer لا يرسلها المتصفح تلقائيًا ⇒ لا سطح CSRF.
+     الصلاحيات تشغيلية فقط (ختم/استبدال/قراءة عملاء) ومقيّدة بمتجر المفتاح، بنفس منطق الكاشير. */
+  if (p.startsWith('/api/pos/')) {
+    const auth = String(req.headers.authorization || '');
+    const km = auth.match(/^Bearer\s+(basma-api-[A-Za-z0-9_-]{20,64})\s*$/);
+    if (!km) return json(res, 401, { error: 'مفتاح API مطلوب — Authorization: Bearer basma-api-…' });
+    const ip = clientIp(req); const now = Date.now();
+    const bad = posBadIp.get(ip) || { n: 0, reset: now + 60000 };
+    if (now > bad.reset) { bad.n = 0; bad.reset = now + 60000; }
+    if (bad.n >= 30) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+    const keys = await one(`merchant_api_keys?key_hash=eq.${keyHash(km[1])}&active=eq.true&select=*`);
+    const k = keys && keys[0];
+    if (!k) { bad.n++; posBadIp.set(ip, bad); return json(res, 401, { error: 'مفتاح API غير صالح أو مُلغى' }); }
+    const rec = posRate.get(k.id) || { n: 0, reset: now + 60000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 60000; }
+    if (rec.n >= 240) return json(res, 429, { error: 'تجاوزت حد الطلبات لهذا المفتاح (240/دقيقة)' });
+    rec.n++; posRate.set(k.id, rec);
+    const mid = k.merchant_id;
+    const merchant = await merchantOr404(mid);
+    if (merchant.status === 'suspended' || merchant.archived_at) return json(res, 403, { error: 'حساب المتجر موقوف' });
+    await requireFeature(merchant, 'api_access', 'وصول API لم يعد متاحًا في باقة المتجر');
+    await requireFeature(merchant, 'pos_integrations', 'تكامل POS لم يعد متاحًا في باقة المتجر');
+    const last = posUsedAt.get(k.id) || 0;
+    if (now - last > 60000) { posUsedAt.set(k.id, now); sb(`merchant_api_keys?id=eq.${k.id}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { last_used_at: new Date(now).toISOString() } }).catch(() => {}); }
+    if (p === '/api/pos/me' && method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), key: { id: k.id, label: k.label, key_prefix: k.key_prefix } });
+    if (p === '/api/pos/customers' && method === 'GET') {
+      const q = cleanSearch(u.searchParams.get('search'));
+      if (!q) return json(res, 200, { rows: [] });
+      const params = new URLSearchParams(); params.set('merchant_id', `eq.${mid}`);
+      params.set('select', 'id,first_name,status,tier,stamps_count,stamps_required,reward_text,card_id,card_status,origin_branch_id');
+      params.set('or', searchOr(q)); params.set('order', 'last_visit_at.desc.nullslast'); params.set('limit', '20');
+      const rows = await scoped(mid, `customer_directory?${params}`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    if (p === '/api/pos/stamps' && method === 'POST') {
+      const b = await readBody(req); b.source = 'pos';
+      const r = await applyStamp(mid, b, req); return json(res, r.status, r.body);
+    }
+    if (p === '/api/pos/redemptions' && method === 'POST') {
+      const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
     }
     return json(res, 404, { error: 'not_found' });
   }

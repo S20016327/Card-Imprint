@@ -297,3 +297,6 @@ html[data-theme="dark"] .st-brand img{filter:brightness(0) invert(1)}
 .staff-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .staff-big{min-height:64px;font-size:17px;font-weight:800;border-radius:16px}
 @media (max-width:480px){.staff-actions{grid-template-columns:1fr}}
+/* كتلة كود دليل الربط (POS) */
+.codeblock{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:12.5px;line-height:1.7;overflow-x:auto;white-space:pre;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0}
+html[data-theme="dark"] .codeblock{background:#0d1f1e;color:#d8e6e4}

@@ -51,6 +51,7 @@ async function showPage(page) {
   if (page === 'circle') renderCircle();
   if (page === 'campaigns') renderCampaigns();
   if (page === 'team') await loadTeam();
+  if (page === 'api') await loadApi();
   if (page === 'plan') renderPlan();
 }
 /* ----- فريق المتجر (ميزة team_roles — باقة سلاسل) ----- */
@@ -93,6 +94,52 @@ async function reissueStaff(id) {
     $('#teamResult').innerHTML = `<div class="alert ok">${t('team.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`;
     toast(t('toast.saved'), 'ok');
   } catch (e) { toast(e.message, 'bad'); }
+}
+/* ----- مفاتيح API + تكامل POS (ميزة api_access — باقة سلاسل) ----- */
+let apiBound = false, POS_BASE = '';
+async function loadApi() {
+  const on = !!FEATURES.api_access;
+  $('#apiGate').classList.toggle('hidden', on);
+  $('#apiBody').classList.toggle('hidden', !on);
+  if (!on) return;
+  if (!apiBound) {
+    apiBound = true;
+    $('#apiForm').addEventListener('submit', addApiKey);
+    $('#apiRefresh').addEventListener('click', renderApiKeys);
+  }
+  await renderApiKeys();
+}
+function apiDocsText() {
+  const b = POS_BASE || '/api/pos';
+  return `GET  ${b}/me\nGET  ${b}/customers?search=05xxxxxxxx\nPOST ${b}/stamps       {"customer_id":"<uuid>","idempotency_key":"<uuid>"}\nPOST ${b}/redemptions  {"customer_id":"<uuid>"}\n\ncurl -X POST ${b}/stamps \\\n  -H "Authorization: Bearer basma-api-..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"customer_id":"...","idempotency_key":"..."}'`;
+}
+async function renderApiKeys() {
+  $('#apiList').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  const r = await api('/api/merchant/api-keys');
+  POS_BASE = r.pos_base || '';
+  $('#apiDocs').textContent = apiDocsText();
+  const head = `<thead><tr><th>${t('api.colName')}</th><th>${t('api.colPrefix')}</th><th>${t('th.status')}</th><th>${t('api.lastUsed')}</th><th></th></tr></thead>`;
+  const rows = (r.rows || []).map(x => `<tr><td class="name">${esc(x.label)}</td><td><code>${esc(x.key_prefix)}…</code></td><td>${x.active ? badge(t('mstatus.active'), 'ok') : badge(t('api.revoked'), 'bad')}</td><td class="mini">${x.last_used_at ? fmtDateTime(x.last_used_at) : '—'}</td><td class="rowactions"><button class="btn xs ${x.active ? 'danger' : ''}" data-apitoggle="${x.id}" data-active="${x.active ? 1 : 0}">${x.active ? t('api.revoke') : t('api.enable')}</button><button class="btn xs ghost" data-apidel="${x.id}">${t('api.delete')}</button></td></tr>`).join('');
+  $('#apiList').innerHTML = `<table class="data" style="min-width:640px">${head}<tbody>${rows || `<tr><td colspan="5"><div class="empty">${t('api.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#apiList [data-apitoggle]').forEach(b => b.addEventListener('click', () => toggleApiKey(b.dataset.apitoggle, b.dataset.active === '1')));
+  $$('#apiList [data-apidel]').forEach(b => b.addEventListener('click', () => deleteApiKey(b.dataset.apidel)));
+}
+async function addApiKey(e) {
+  e.preventDefault(); $('#apiResult').innerHTML = '';
+  try {
+    const r = await api('/api/merchant/api-keys', { method: 'POST', body: { label: $('#apiName').value } });
+    $('#apiResult').innerHTML = `<div class="alert ok">${t('api.created')}</div><div class="copybox" style="margin-bottom:8px"><code>${r.api_key}</code><button class="btn xs ghost" onclick="copyText('${r.api_key}')">${t('action.copy')}</button></div><div class="mini">${t('api.onceWarning')}</div>`;
+    $('#apiForm').reset(); toast(t('api.created'), 'ok'); await renderApiKeys();
+  } catch (err) { $('#apiResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
+}
+async function toggleApiKey(id, active) {
+  try { await api('/api/merchant/api-keys/' + id, { method: 'PATCH', body: { active: !active } }); toast(t('toast.saved'), 'ok'); await renderApiKeys(); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+async function deleteApiKey(id) {
+  if (!confirm(t('api.deleteConfirm'))) return;
+  try { await api('/api/merchant/api-keys/' + id, { method: 'DELETE' }); toast(t('toast.saved'), 'ok'); await renderApiKeys(); }
+  catch (e) { toast(e.message, 'bad'); }
 }
 function statCard(label, value, sub, icon, spark) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div>${spark ? sparkline(spark) : ''}</div>`; }
 async function loadOverview() {

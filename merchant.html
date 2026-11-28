@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=12">
+<link rel="stylesheet" href="/assets/css/console.css?v=13">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -24,6 +24,7 @@
       <a href="#circle" data-page="circle"><span class="ic">📍</span> <span data-i18n="nav.circle">الدائرة الذكية</span></a>
       <a href="#campaigns" data-page="campaigns"><span class="ic">🎉</span> <span data-i18n="nav.campaigns">المناسبات</span></a>
       <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
+      <a href="#api" data-page="api"><span class="ic">🔌</span> <span data-i18n="nav.api">التكامل</span></a>
       <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
     </nav>
     <div class="side-foot">
@@ -137,6 +138,22 @@
         </div>
       </section>
 
+      <!-- API + POS -->
+      <section class="page" id="page-api">
+        <div id="apiGate" class="hidden"><div class="alert warn" data-i18n="api.gate">🔒 مفاتيح API وتكامل POS متاحة في باقة «سلاسل». رقِّ باقتك لتفعيلها.</div></div>
+        <div id="apiBody" class="hidden">
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="api.addTitle">إنشاء مفتاح API</h3><span class="sub" data-i18n="api.sub">لربط نظام نقاط البيع (POS): ختم واستبدال وقراءة العملاء — المفتاح يُعرض مرة واحدة فقط</span></div><div class="bd">
+            <form id="apiForm" class="teamform"><div class="field" style="flex:1"><label data-i18n="api.name">اسم المفتاح *</label><input id="apiName" required data-i18n-ph="api.namePh" placeholder="مثال: كاشير الفرع الرئيسي"></div><button class="btn" id="apiAddBtn" type="submit" data-i18n="api.add">+ إنشاء مفتاح</button></form>
+            <div id="apiResult" style="margin-top:12px"></div>
+          </div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="api.title">مفاتيح المتجر</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="apiRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd"><div class="tablewrap" id="apiList"></div></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="api.docsTitle">دليل الربط السريع (POS)</h3></div><div class="bd">
+            <p class="mini" data-i18n="api.docsSub">أرسل المفتاح في ترويسة Authorization مع كل طلب. كل العمليات مقيّدة بمتجرك، وتقبل Idempotency-Key لمنع تكرار الختم.</p>
+            <pre class="codeblock" id="apiDocs" dir="ltr"></pre>
+          </div></div>
+        </div>
+      </section>
+
       <!-- PLAN -->
       <section class="page" id="page-plan">
         <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
@@ -183,7 +200,7 @@
 </div></div>
 
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=12"></script>
-<script src="/assets/js/merchant.js?v=12"></script>
+<script src="/assets/js/console.js?v=13"></script>
+<script src="/assets/js/merchant.js?v=13"></script>
 </body>
 </html>
