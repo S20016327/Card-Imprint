@@ -770,6 +770,8 @@ async function api(req, res, u) {
 function serveStatic(req, res, u) {
   let pathname = decodeURIComponent(u.pathname);
   if (pathname === '/') pathname = '/index.html';
+  if (pathname === '/login') pathname = '/login.html';
+  if (pathname === '/provider-login' || pathname === '/provider/login') pathname = '/provider-login.html';
   if (pathname === '/app' || pathname.startsWith('/app/')) pathname = '/app.html';
   if (pathname.startsWith('/join/')) pathname = '/join.html';
   if (pathname.startsWith('/card/')) pathname = '/card.html';

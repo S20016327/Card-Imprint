@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title data-i18n="plogin.title">دخول المزوّد · بصمة ابداع</title>
+<link rel="icon" href="/logo-icon.png">
+<link rel="stylesheet" href="/assets/css/console.css?v=8">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="login-wrap provider">
+  <div class="login-card" style="position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:14px;inset-inline-end:14px">EN</button>
+    <div class="login-logo"><img src="/logo-mark-white.png" alt="بصمة ابداع"></div>
+    <span class="provider-badge" data-i18n="plogin.badge">مزوّد الخدمة</span>
+    <h1 data-i18n="plogin.h1">لوحة مزوّد الخدمة</h1>
+    <div class="sub" data-i18n="plogin.sub">سلطة إدارة المنصّة والتجار</div>
+    <div id="loginAlert" class="alert hidden"></div>
+    <form id="loginForm">
+      <div class="field"><label data-i18n="login.code">رمز الدخول</label><input type="password" id="code" autocomplete="off" placeholder="basma-provider-…" dir="ltr" required></div>
+      <button class="btn gold block" id="loginBtn" type="submit" data-i18n="login.signin">دخول</button>
+    </form>
+    <div class="login-note" data-i18n="plogin.note">🔒 دخول خاص بإدارة المنصّة. الرموز مخزّنة كبصمة SHA-256 فقط.</div>
+    <div class="divider" data-i18n="login.or">أو</div>
+    <div class="login-foot"><a href="/login.html" data-i18n="plogin.backMerchant">← دخول التاجر</a></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/console.js?v=8"></script>
+<script>
+applyLang(); bindLang();
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); const al = $('#loginAlert'); al.className = 'alert hidden'; $('#loginBtn').disabled = true;
+  try { const r = await api('/api/auth/login', { method: 'POST', body: { code: $('#code').value.trim() } }); al.className = 'alert ok'; al.textContent = t('login.redirecting'); setTimeout(() => location.href = r.role === 'provider' ? '/provider.html' : '/merchant.html', 350); }
+  catch (err) { al.className = 'alert bad'; al.textContent = err.message; $('#loginBtn').disabled = false; }
+});
+api('/api/auth/me').then(r => { location.href = r.role === 'provider' ? '/provider.html' : '/merchant.html'; }).catch(() => {});
+</script>
+</body>
+</html>

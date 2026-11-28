@@ -73,6 +73,19 @@ textarea{min-height:88px;resize:vertical}
 .login-tabs button{flex:1;border:none;background:transparent;border-radius:999px;padding:8px;font-weight:600;color:var(--muted)}
 .login-tabs button.active{background:var(--green);color:#fff}
 .login-note{margin-top:16px;font-size:12px;color:var(--muted);text-align:center}
+/* صفحة دخول المزوّد — هوية داكنة/ذهبية مستقلّة عن دخول التاجر */
+.login-wrap.provider{background:radial-gradient(1200px 600px at 80% -10%,rgba(218,173,83,.22),transparent 60%),radial-gradient(900px 500px at 10% 110%,rgba(19,86,67,.40),transparent 55%),var(--ink)}
+.login-wrap.provider .login-card{background:#0F2A22;border-color:#1D3B32}
+.login-wrap.provider .login-card h1{color:#fff}
+.login-wrap.provider .login-card .sub{color:#9DBBB0}
+.login-wrap.provider .login-note{color:#9DBBB0}
+.login-wrap.provider .field label{color:#CFE3DB}
+.login-wrap.provider input{background:#0B211B;border-color:#27493E;color:#EAF3EF}
+.login-wrap.provider input::placeholder{color:#5E7A70}
+.login-wrap.provider .divider{color:#9DBBB0}
+.login-wrap.provider .login-foot{color:#9DBBB0}
+.login-wrap.provider a{color:var(--gold)}
+.provider-badge{display:block;width:max-content;background:var(--gold);color:#3D2F0E;font-weight:700;font-size:11px;letter-spacing:1.5px;padding:5px 14px;border-radius:999px;margin:0 auto 14px}
 .alert{border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px;border:1px solid}
 .alert.bad{background:var(--bad-bg);border-color:#F2C4C0;color:var(--bad)} .alert.ok{background:var(--ok-bg);border-color:#BFE3CD;color:var(--ok)} .alert.warn{background:var(--warn-bg);border-color:#F0DFA8;color:var(--warn)}
 
