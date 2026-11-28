@@ -52,7 +52,24 @@ git push -u origin main
 - مفتاح `service_role` يؤخذ من: Supabase → Project Settings → API.
 
 ## 4.5) إرسال رمز الدخول عبر واتساب (OTP)
-الخادم يرسل الرمز عبر **واتساب أولًا** إن كان مُهيّأً، ثم يتراجع إلى SMS إن فشل، ولا يسرّب الرمز للمتصفح أبدًا. طريقتان:
+الخادم يرسل الرمز عبر **واتساب أولًا** إن كان مُهيّأً، ثم يتراجع إلى SMS إن فشل، ولا يسرّب الرمز للمتصفح أبدًا.
+
+**الطريقة 0 — بوّابة ذاتية مجانية (WAHA / Evolution API) — 0 تكلفة/رسالة:**
+الأنسب للمجاني. شغّل بوّابة على خادمك واربط رقم واتساب مخصّص عبر QR:
+```bash
+# WAHA (مثال Docker)
+docker run -d --name waha -p 3000:3000 devlikeapro/waha
+# افتح http://<server>:3000 → ابدأ جلسة default → امسح QR من واتساب الرقم المخصّص
+```
+ثم اضبط في بيئة الخادم:
+```
+WHATSAPP_GATEWAY_URL=http://<server>:3000
+WHATSAPP_GATEWAY=waha            # أو evolution
+WHATSAPP_GATEWAY_KEY=<api key إن وُجد>
+WHATSAPP_GATEWAY_SESSION=default
+```
+لـ Evolution API: `WHATSAPP_GATEWAY=evolution` و`WHATSAPP_GATEWAY_SESSION=<اسم النسخة>`.
+> ⚠️ **تنبيه:** البوّابات الذاتية غير رسمية وتخالف شروط واتساب → **خطر حظر الرقم**. استخدم رقمًا مخصّصًا، ورسائل لعملاء موافقين (OTP)، وأبقِ SMS احتياطًا (`SMS_WEBHOOK_URL`). للإنتاج الآمن استخدم الطريقة B الرسمية.
 
 **الطريقة A — بوّابة واتساب عبر webhook (الأسهل إن لديك مزوّدًا):**
 ```
