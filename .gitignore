@@ -1,0 +1,23 @@
+# ---- dependencies / runtime ----
+node_modules/
+*.log
+npm-debug.log*
+
+# ---- secrets: NEVER commit ----
+*.env
+.env
+.env.*
+رموز-الدخول-الجديدة.md
+# (لا تستخدم أنماطًا فضفاضة مثل *secret* كي لا تستبعد ترحيلات شرعية مثل 0002_p0_secret_hygiene.sql)
+
+# ---- local build artifacts ----
+*.zip
+coverage/
+dist/
+build/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

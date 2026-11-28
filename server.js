@@ -1,0 +1,716 @@
+'use strict';
+/* بصمة ابداع — خادم البوابة (تاجر / مزود / تسجيل ذاتي / كارت العميل)
+   لا يضع مفتاح Supabase السري في المتصفح؛ كل النداءات الحساسة تمر من هنا. */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { URL } = require('url');
+
+const ROOT = __dirname;
+const PORT = Number(process.env.PORT || 8010);
+const HOST = process.env.HOST || '0.0.0.0';
+const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
+const SECRET = process.env.PORTAL_SECRET || '';
+if (!SB_URL || !SB_KEY || !SECRET) {
+  console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_KEY / PORTAL_SECRET');
+  process.exit(1);
+}
+/* P0-1: dev OTP is opt-in AND never in production. Production without an SMS sender ⇒ 503, never leak the code. */
+const DEV_OTP = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_OTP === '1';
+/* P1-3: HMAC-SHA256 with a secret pepper for OTP / access-code hashes (lookup-friendly, unlike bcrypt). */
+const PEPPER = process.env.HASH_PEPPER || '';
+if (!PEPPER) console.warn('[security] HASH_PEPPER is empty — set a strong secret in production.');
+const keyHash = s => crypto.createHmac('sha256', PEPPER).update(String(s)).digest('hex');
+/* P1-4: allowed browser origins for state-changing requests (CSRF defense-in-depth). */
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+/* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
+const PORTAL_SESSION_MS = 12 * 3600 * 1000;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.sql': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'
+};
+const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const b64u = b => Buffer.from(b).toString('base64url');
+const sign = payload => b64u(JSON.stringify(payload)) + '.' + crypto.createHmac('sha256', SECRET).update(b64u(JSON.stringify(payload))).digest('base64url');
+function verify(token) {
+  if (!token || !token.includes('.')) return null;
+  const [p, sig] = token.split('.');
+  const expect = crypto.createHmac('sha256', SECRET).update(p).digest('base64url');
+  /* P0-3: timingSafeEqual throws RangeError on length mismatch — guard first so a forged cookie ⇒ 401, not 500. */
+  const a = Buffer.from(sig || ''), b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try { const data = JSON.parse(Buffer.from(p, 'base64url').toString()); return data.exp > Date.now() ? data : null; } catch { return null; }
+}
+function baseUrl(req) {
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+function json(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch { reject(new Error('invalid_json')); } });
+    req.on('error', reject);
+  });
+}
+async function sb(pathname, { method = 'GET', body, prefer, headers = {} } = {}) {
+  const h = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json', ...headers };
+  if (prefer) h.Prefer = prefer;
+  const r = await fetch(`${SB_URL}/rest/v1/${pathname}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) { const err = new Error((data && data.message) || r.statusText); err.status = r.status; err.details = data; throw err; }
+  return { data, headers: r.headers };
+}
+const one = async (pathname, opts) => (await sb(pathname, opts)).data;
+/* Lightweight DB reachability probe (short timeout) for /api/health and polite maintenance errors. */
+async function dbPing() {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/plan_features?select=plan&limit=1`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` }, signal: ctl.signal });
+    return r.ok;
+  } catch { return false; } finally { clearTimeout(to); }
+}
+function cookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
+  return null;
+}
+function session(req) { return verify(cookie(req, 'basma_portal')); }
+function setSession(res, req, payload) {
+  const token = sign({ ...payload, exp: Date.now() + PORTAL_SESSION_MS });
+  const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `basma_portal=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(PORTAL_SESSION_MS / 1000)}${secure}`);
+}
+function clearSession(res) { res.setHeader('Set-Cookie', 'basma_portal=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); }
+/* P1-4: Origin/Referer allow-list (when configured) in addition to the custom-header guard. */
+function guardCsrf(req) {
+  if (req.method === 'GET') return;
+  if (ALLOWED_ORIGINS.length) {
+    const raw = req.headers.origin || req.headers.referer || '';
+    let origin = '';
+    try { origin = raw ? new URL(raw).origin : ''; } catch { origin = ''; }
+    const ok = origin
+      ? ALLOWED_ORIGINS.some(o => { try { return new URL(o).origin === origin; } catch { return o === origin; } })
+      : req.headers['x-basma-client'] === 'portal'; /* non-browser clients may use the custom header */
+    if (!ok) { const e = new Error('csrf'); e.status = 403; throw e; }
+  }
+  if (req.headers['x-basma-client'] !== 'portal') { const e = new Error('csrf'); e.status = 403; throw e; }
+}
+/* P1-6: verify the account is active and its session_version matches the token (60s cache). */
+const accountCache = new Map();
+const SESSION_VERSION_CACHE_MS = Number(process.env.SESSION_VERSION_CACHE_MS || 60000);
+async function accountState(id) {
+  const now = Date.now();
+  const hit = accountCache.get(id);
+  if (hit && now - hit.at < SESSION_VERSION_CACHE_MS) return hit;
+  const rows = await one(`portal_accounts?id=eq.${id}&select=active,session_version`);
+  const a = rows && rows[0];
+  const st = { active: !!(a && a.active), v: a ? a.session_version : -1, at: now };
+  accountCache.set(id, st);
+  return st;
+}
+async function requireRole(req, role) {
+  const s = session(req);
+  if (!s || (role && s.role !== role)) { const e = new Error('unauthorized'); e.status = 401; throw e; }
+  const st = await accountState(s.sub);
+  if (!st.active || (s.v || 0) !== st.v) { const e = new Error('unauthorized'); e.status = 401; throw e; }
+  return s;
+}
+/* P0-5: scope guard — every merchant query must carry its merchant_id (or be a merchants/merchant_stats
+   lookup by id, or a write whose body is bound to mid). Forgetting the tenant filter throws instead of leaking. */
+function scopeError() { const e = new Error('scope_guard'); e.status = 500; return e; }
+function assertScope(mid, pathname, opts = {}) {
+  if (!mid) throw scopeError();
+  const method = (opts.method || 'GET').toUpperCase();
+  if (method === 'POST') {
+    const b = opts.body;
+    const ok = Array.isArray(b) ? b.every(x => x && x.merchant_id === mid) : (b && b.merchant_id === mid);
+    if (!ok) throw scopeError();
+    return;
+  }
+  const byMerchant = pathname.includes(`merchant_id=eq.${mid}`);
+  const byId = /^(merchants|merchant_stats)\?/.test(pathname) && pathname.includes(`id=eq.${mid}`);
+  if (!byMerchant && !byId) throw scopeError();
+}
+const scoped = (mid, pathname, opts) => { assertScope(mid, pathname, opts); return one(pathname, opts); };
+const scopedSb = (mid, pathname, opts) => { assertScope(mid, pathname, opts); return sb(pathname, opts); };
+/* ----- اللغة: البوابة الداخلية ترسل X-Basma-Lang: en فتعود النصوص بالإنجليزية ----- */
+const langOf = req => (req.headers['x-basma-lang'] === 'en' ? 'en' : 'ar');
+const T = (req, ar, en) => (langOf(req) === 'en' ? en : ar);
+const TIER_EN = { 'فضية': 'Silver', 'ذهبية': 'Gold', 'بلاتينية': 'Platinum' };
+/* ----- جلسة العميل المعزولة (كوكي مستقل عن البوابة) ----- */
+function customerSession(req) { return verify(cookie(req, 'basma_customer')); }
+function setCustomerSession(res, req, phone) {
+  const token = sign({ sub: phone, role: 'customer', exp: Date.now() + 30 * 864e5 });
+  const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `basma_customer=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${secure}`);
+}
+function clearCustomerSession(res) { res.setHeader('Set-Cookie', 'basma_customer=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); }
+function requireCustomer(req) { const s = customerSession(req); if (!s || s.role !== 'customer') { const e = new Error('unauthorized'); e.status = 401; throw e; } return s; }
+const otpCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+async function sendSms(phone, code) {
+  const r = await fetch(process.env.SMS_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, code }) });
+  if (!r.ok) throw new Error('sms_send_failed');
+}
+function normPhone(v) {
+  if (!v) return null;
+  let p = String(v).replace(/[\s\-().]/g, '');
+  if (p.startsWith('00')) p = '+' + p.slice(2);
+  if (p.startsWith('05')) p = '+966' + p.slice(1);
+  else if (p.startsWith('966')) p = '+' + p;
+  else if (p.startsWith('5') && p.length === 9) p = '+966' + p;
+  if (!p.startsWith('+')) p = '+' + p;
+  if (!/^\+[1-9]\d{7,14}$/.test(p)) { const e = new Error('رقم الجوال غير صالح'); e.status = 400; throw e; }
+  return p;
+}
+function normEmail(v) { if (!v) return null; const e = String(v).trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { const err = new Error('البريد غير صالح'); err.status = 400; throw err; } return e; }
+function cleanSearch(q) { return String(q || '').replace(/[(),*\\]/g, '').trim().slice(0, 80); }
+function searchOr(q) {
+  const conds = [`first_name.ilike.*${q}*`, `phone.ilike.*${q}*`, `email.ilike.*${q}*`];
+  const digits = q.replace(/\D/g, '');
+  if (digits.length >= 7) { let local = digits; if (local.startsWith('966')) local = local.slice(3); if (local.startsWith('0')) local = local.slice(1); if (local !== digits) conds.push(`phone.ilike.*${local}*`); }
+  return `(${conds.join(',')})`;
+}
+function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status }; }
+async function featuresFor(plan) {
+  const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
+  const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled; return out;
+}
+async function merchantOr404(mid) {
+  const rows = await scoped(mid, `merchants?id=eq.${mid}&select=*`);
+  if (!rows || !rows.length) { const e = new Error('merchant_not_found'); e.status = 404; throw e; }
+  return rows[0];
+}
+async function customerRow(mid, cid) {
+  const rows = await scoped(mid, `customer_directory?merchant_id=eq.${mid}&id=eq.${cid}&select=*`);
+  return rows && rows[0];
+}
+function linkUrl(req, token) { return `${baseUrl(req)}/card/${token}`; }
+async function createCardLink(mid, cid, branchId, channel = 'link') {
+  const rows = await scoped(mid, 'card_links', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, customer_id: cid, branch_id: branchId || null, channel } });
+  return rows[0];
+}
+async function logActivity(mid, kind, text) {
+  // نشاط خفيف يُشتق من الجداول؛ لا نخزّن سجلًا منفصلًا في هذه النسخة.
+  return null;
+}
+/* P0-4: look up an already-applied operation by its idempotency key (before preconditions,
+   so a retry still returns the original success even after the card state has changed). */
+async function existingIdempotent(mid, table, req, body) {
+  const raw = String(req.headers['idempotency-key'] || body.idempotency_key || '').trim().slice(0, 200);
+  if (!raw) return null;
+  const key = `${mid}:${raw}`;
+  const ex = await scoped(mid, `${table}?merchant_id=eq.${mid}&idempotency_key=eq.${encodeURIComponent(key)}&select=*`);
+  return (ex && ex.length) ? ex[0] : null;
+}
+/* P0-4: idempotent insert. Key is namespaced per merchant to avoid cross-tenant collisions.
+   On unique-violation (23505) we return the existing row instead of double-applying. */
+async function insertIdempotent(mid, table, body, req) {
+  const raw = String(req.headers['idempotency-key'] || body.idempotency_key || '').trim().slice(0, 200);
+  const key = raw ? `${mid}:${raw}` : null;
+  try {
+    const rows = await scoped(mid, table, { method: 'POST', prefer: 'return=representation', body: { ...body, idempotency_key: key } });
+    return { row: rows[0], duplicate: false };
+  } catch (e) {
+    if (key && e.details && e.details.code === '23505') {
+      const ex = await scoped(mid, `${table}?merchant_id=eq.${mid}&idempotency_key=eq.${encodeURIComponent(key)}&select=*`);
+      if (ex && ex.length) return { row: ex[0], duplicate: true };
+    }
+    throw e;
+  }
+}
+
+/* ---------------- API ---------------- */
+const loginAttempts = new Map();
+async function api(req, res, u) {
+  const p = u.pathname;
+  const method = req.method;
+  if (p === '/api/health') {
+    const up = await dbPing();
+    return json(res, up ? 200 : 503, { ok: up, service: 'basma-portal', db: up ? 'up' : 'down', maintenance: !up });
+  }
+
+  if (p === '/api/auth/login' && method === 'POST') {
+    guardCsrf(req);
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now(); const rec = loginAttempts.get(ip) || { n: 0, reset: now + 9e5 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 9e5; }
+    if (rec.n >= 12) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+    rec.n++; loginAttempts.set(ip, rec);
+    const body = await readBody(req);
+    const code = String(body.code || '').trim();
+    if (code.length < 8) return json(res, 400, { error: 'أدخل رمز الدخول' });
+    const rows = await one(`portal_accounts?access_code_hash=eq.${keyHash(code)}&active=eq.true&select=*`);
+    const acc = rows && rows[0];
+    if (!acc) return json(res, 401, { error: 'رمز الدخول غير صحيح' });
+    let merchant = null;
+    if (acc.role === 'merchant') {
+      merchant = await merchantOr404(acc.merchant_id);
+      if (merchant.status === 'suspended') return json(res, 403, { error: 'حساب التاجر موقوف، تواصل مع المزود' });
+    }
+    await sb(`portal_accounts?id=eq.${acc.id}`, { method: 'PATCH', body: { last_login_at: new Date().toISOString() } });
+    accountCache.delete(acc.id);
+    setSession(res, req, { sub: acc.id, role: acc.role, merchant_id: acc.merchant_id, label: acc.label, v: acc.session_version || 0 });
+    return json(res, 200, { role: acc.role, merchant: merchant ? publicMerchant(merchant) : null, label: acc.label });
+  }
+  if (p === '/api/auth/logout' && method === 'POST') { guardCsrf(req); clearSession(res); return json(res, 200, { ok: true }); }
+  if (p === '/api/auth/me' && method === 'GET') {
+    const s = await requireRole(req, null);
+    let merchant = null, features = {};
+    if (s.role === 'merchant') { merchant = await merchantOr404(s.merchant_id); features = await featuresFor(merchant.plan); }
+    return json(res, 200, { role: s.role, label: s.label, merchant: merchant ? publicMerchant(merchant) : null, features });
+  }
+
+  /* ----- Merchant ----- */
+  if (p.startsWith('/api/merchant/')) {
+    const s = await requireRole(req, 'merchant'); const mid = s.merchant_id;
+    const merchant = await merchantOr404(mid);
+    if (merchant.status === 'suspended') return json(res, 403, { error: 'الحساب موقوف' });
+
+    if (p === '/api/merchant/overview' && method === 'GET') {
+      const [statsR, branches, programs, campaigns, features] = await Promise.all([
+        scoped(mid, `merchant_stats?id=eq.${mid}&select=*`),
+        scoped(mid, `branches?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        scoped(mid, `campaigns?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        featuresFor(merchant.plan)
+      ]);
+      const [stamps, reds, links, circles] = await Promise.all([
+        scoped(mid, `stamps?merchant_id=eq.${mid}&select=id,created_at,source,card_id&order=created_at.desc&limit=8`),
+        scoped(mid, `redemptions?merchant_id=eq.${mid}&select=id,created_at,reward_text,card_id&order=created_at.desc&limit=8`),
+        scoped(mid, `card_links?merchant_id=eq.${mid}&select=id,created_at,channel,sent_at,opened_at,activated_at,customer_id&order=created_at.desc&limit=8`),
+        scoped(mid, `circle_events?merchant_id=eq.${mid}&select=id,created_at,event_type,card_id&order=created_at.desc&limit=8`)
+      ]);
+      const activity = [
+        ...(stamps || []).map(x => ({ at: x.created_at, kind: 'stamp', text: T(req, 'ختم زيارة جديد', 'New visit stamp') })),
+        ...(reds || []).map(x => ({ at: x.created_at, kind: 'redeem', text: T(req, `استبدال مكافأة: ${x.reward_text}`, `Reward redeemed: ${x.reward_text}`) })),
+        ...(links || []).map(x => ({ at: x.activated_at || x.opened_at || x.sent_at || x.created_at, kind: 'link', text: x.activated_at ? T(req, 'تفعيل كارت عبر رابط', 'Card activated via link') : x.opened_at ? T(req, 'فتح رابط الكارت', 'Card link opened') : x.sent_at ? T(req, 'إرسال رابط كارت', 'Card link sent') : T(req, 'إنشاء رابط كارت', 'Card link created') })),
+        ...(circles || []).map(x => ({ at: x.created_at, kind: 'circle', text: T(req, 'حدث الدائرة الذكية', 'Smart circle event') }))
+      ].filter(x => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
+      return json(res, 200, { merchant: publicMerchant(merchant), stats: statsR[0] || {}, branches, program: programs[0] || null, campaigns, features, activity });
+    }
+
+    if (p === '/api/merchant/analytics' && method === 'GET') {
+      const since = new Date(Date.now() - 14 * 864e5).toISOString();
+      const [stamps, reds, custs] = await Promise.all([
+        scoped(mid, `stamps?merchant_id=eq.${mid}&created_at=gte.${since}&select=created_at`),
+        scoped(mid, `redemptions?merchant_id=eq.${mid}&created_at=gte.${since}&select=created_at`),
+        scoped(mid, `customer_directory?merchant_id=eq.${mid}&select=tier,source,status`)
+      ]);
+      const days = [...Array(14)].map((_, i) => ({ date: new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10), stamps: 0, redemptions: 0 }));
+      const idx = Object.fromEntries(days.map((d, i) => [d.date, i]));
+      for (const s of stamps || []) { const k = String(s.created_at).slice(0, 10); if (k in idx) days[idx[k]].stamps++; }
+      for (const r of reds || []) { const k = String(r.created_at).slice(0, 10); if (k in idx) days[idx[k]].redemptions++; }
+      const tiers = { Silver: 0, Gold: 0, Platinum: 0 }, sources = {}, statuses = {};
+      for (const c of custs || []) { tiers[TIER_EN[c.tier] || 'Silver']++; sources[c.source] = (sources[c.source] || 0) + 1; statuses[c.status] = (statuses[c.status] || 0) + 1; }
+      return json(res, 200, { days, tiers, sources, statuses });
+    }
+
+    if (p === '/api/merchant/customers' && method === 'GET') {
+      const q = cleanSearch(u.searchParams.get('search'));
+      const status = u.searchParams.get('status'); const tier = u.searchParams.get('tier');
+      const branch = u.searchParams.get('branch'); const source = u.searchParams.get('source');
+      const sort = u.searchParams.get('sort') || 'created_desc';
+      const limit = Math.min(100, Math.max(5, Number(u.searchParams.get('limit') || 20)));
+      const page = Math.max(1, Number(u.searchParams.get('page') || 1));
+      const params = new URLSearchParams(); params.set('merchant_id', `eq.${mid}`); params.set('select', '*');
+      if (status) params.set('status', `eq.${status}`);
+      if (tier) params.set('tier', `eq.${tier}`);
+      if (branch) params.set('origin_branch_id', `eq.${branch}`);
+      if (source) params.set('source', `eq.${source}`);
+      if (q) params.set('or', searchOr(q));
+      const order = { created_desc: 'created_at.desc', name_asc: 'first_name.asc', visits_desc: 'last_visit_at.desc.nullslast', stamps_desc: 'stamps_count.desc' }[sort] || 'created_at.desc';
+      params.set('order', order); params.set('limit', String(limit)); params.set('offset', String((page - 1) * limit));
+      const r = await scopedSb(mid, `customer_directory?${params}`, { prefer: 'count=exact' });
+      const range = r.headers.get('content-range') || ''; const total = Number(range.split('/')[1] || (r.data || []).length);
+      const rows = (r.data || []).map(x => ({ ...x, link_url: x.link_token ? linkUrl(req, x.link_token) : null }));
+      return json(res, 200, { rows, total, page, limit });
+    }
+
+    if (p === '/api/merchant/customers/export' && method === 'GET') {
+      /* P2-2 (PDPL): consented contacts only by default; explicit override; audited; ≤3 exports / 24h. */
+      const includeAll = u.searchParams.get('include_all') === '1';
+      const allowed = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `export:${mid}`, p_max: 3, p_window: '24 hours' } });
+      if (allowed === false) return json(res, 429, { error: T(req, 'بلغت الحد اليومي للتصدير (3). حاول غدًا.', 'Daily export limit reached (3). Try again tomorrow.') });
+      const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status');
+      const params = new URLSearchParams(); params.set('merchant_id', `eq.${mid}`); params.set('select', 'first_name,phone,email,status,tier,stamps_count,lifetime_stamps,source,branch_name,last_visit_at,created_at'); params.set('order', 'created_at.desc'); params.set('limit', '5000');
+      if (!includeAll) params.set('contact_consent', 'eq.true');
+      if (status) params.set('status', `eq.${status}`); if (q) params.set('or', searchOr(q));
+      const rows = await scoped(mid, `customer_directory?${params}`);
+      await one('audit_log', { method: 'POST', body: { actor: s.sub, action: 'customers_export', entity: 'customers', merchant_id: mid, details: { rows: (rows || []).length, include_all: includeAll, lang: langOf(req) } } });
+      const en = langOf(req) === 'en';
+      const head = en ? ['Name', 'Phone', 'Email', 'Status', 'Tier', 'Stamps', 'Lifetime', 'Source', 'Branch', 'Last visit', 'Joined'] : ['الاسم', 'الجوال', 'البريد', 'الحالة', 'المستوى', 'الأختام', 'السجل الدائم', 'المصدر', 'الفرع', 'آخر زيارة', 'تاريخ التسجيل'];
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = '\uFEFF' + [head.join(','), ...(rows || []).map(r => [r.first_name, r.phone, r.email, r.status, en ? (TIER_EN[r.tier] || r.tier) : r.tier, r.stamps_count, r.lifetime_stamps, r.source, r.branch_name, r.last_visit_at, r.created_at].map(esc).join(','))].join('\n');
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="basma-customers.csv"', 'Cache-Control': 'no-store' });
+      return res.end(csv);
+    }
+
+    if (p === '/api/merchant/customers' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const first_name = String(b.first_name || '').trim().slice(0, 80);
+      if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
+      const phone = normPhone(b.phone); const email = normEmail(b.email);
+      if (!phone && !email && !b.allow_no_contact) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا، أو فعّل الإضافة بدون وسيلة تواصل' });
+      const phone_hash = phone ? sha256(`${mid}:${phone}`) : null;
+      if (phone_hash) { const ex = await scoped(mid, `customers?merchant_id=eq.${mid}&phone_hash=eq.${phone_hash}&select=id`); if (ex && ex.length) return json(res, 409, { error: 'العميل موجود بهذا الجوال', customer_id: ex[0].id }); }
+      if (email) { const ex = await scoped(mid, `customers?merchant_id=eq.${mid}&email=ilike.${encodeURIComponent(email)}&select=id`); if (ex && ex.length) return json(res, 409, { error: 'العميل موجود بهذا البريد', customer_id: ex[0].id }); }
+      const programs = await scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=id&order=created_at.asc&limit=1`);
+      if (!programs.length) return json(res, 400, { error: 'لا يوجد برنامج ولاء' });
+      const origin_branch_id = b.origin_branch_id || null;
+      const cust = (await scoped(mid, 'customers', { method: 'POST', prefer: 'return=representation', body: {
+        merchant_id: mid, first_name, phone, email, phone_hash, origin_branch_id,
+        favorite_item: b.favorite_item || null, birthday: b.birthday || null,
+        location_consent: !!b.location_consent, contact_consent: !!b.contact_consent, push_consent: !!b.location_consent,
+        source: b.source || 'manual', status: 'invited'
+      } }))[0];
+      await scoped(mid, 'wallet_cards', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, program_id: programs[0].id, customer_id: cust.id, origin_branch_id } });
+      const link = await createCardLink(mid, cust.id, origin_branch_id, b.channel || 'link');
+      const row = await customerRow(mid, cust.id);
+      return json(res, 201, { customer: { ...row, link_url: linkUrl(req, link.token) }, link_url: linkUrl(req, link.token) });
+    }
+
+    let m = p.match(/^\/api\/merchant\/customers\/([0-9a-f-]{36})$/);
+    if (m && method === 'GET') {
+      const row = await customerRow(mid, m[1]); if (!row) return json(res, 404, { error: 'العميل غير موجود' });
+      return json(res, 200, { customer: { ...row, link_url: row.link_token ? linkUrl(req, row.link_token) : null } });
+    }
+    if (m && (method === 'PATCH' || method === 'DELETE')) {
+      guardCsrf(req); const cid = m[1]; const existing = await customerRow(mid, cid); if (!existing) return json(res, 404, { error: 'العميل غير موجود' });
+      const b = method === 'DELETE' ? { status: 'deleted' } : await readBody(req);
+      const patch = {};
+      for (const k of ['first_name', 'favorite_item', 'birthday', 'status', 'source', 'origin_branch_id']) if (b[k] !== undefined) patch[k] = b[k] || null;
+      if (b.first_name !== undefined) patch.first_name = String(b.first_name).trim().slice(0, 80);
+      if (b.phone !== undefined) { const ph = normPhone(b.phone); patch.phone = ph; patch.phone_hash = ph ? sha256(`${mid}:${ph}`) : null; }
+      if (b.email !== undefined) patch.email = normEmail(b.email);
+      for (const k of ['location_consent', 'contact_consent', 'push_consent']) if (b[k] !== undefined) patch[k] = !!b[k];
+      if (patch.status === 'deleted') {
+        await scopedSb(mid, `card_links?merchant_id=eq.${mid}&customer_id=eq.${cid}&status=eq.active`, { method: 'PATCH', body: { status: 'revoked' } });
+        await scopedSb(mid, `wallet_cards?merchant_id=eq.${mid}&customer_id=eq.${cid}`, { method: 'PATCH', body: { status: 'deleted' } });
+      }
+      await scopedSb(mid, `customers?merchant_id=eq.${mid}&id=eq.${cid}`, { method: 'PATCH', body: patch });
+      return json(res, 200, { customer: await customerRow(mid, cid) });
+    }
+
+    m = p.match(/^\/api\/merchant\/customers\/([0-9a-f-]{36})\/card-link$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); const cid = m[1]; const row = await customerRow(mid, cid); if (!row) return json(res, 404, { error: 'العميل غير موجود' });
+      await scopedSb(mid, `card_links?merchant_id=eq.${mid}&customer_id=eq.${cid}&status=eq.active`, { method: 'PATCH', body: { status: 'revoked' } });
+      const link = await createCardLink(mid, cid, row.origin_branch_id, 'link');
+      return json(res, 201, { link_url: linkUrl(req, link.token), link });
+    }
+    m = p.match(/^\/api\/merchant\/card-links\/([0-9a-f-]{36})\/(sent|revoke)$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); const id = m[1]; const action = m[2]; const b = await readBody(req).catch(() => ({}));
+      const links = await scoped(mid, `card_links?merchant_id=eq.${mid}&id=eq.${id}&select=*`); if (!links.length) return json(res, 404, { error: 'الرابط غير موجود' });
+      const patch = action === 'sent' ? { sent_at: new Date().toISOString(), channel: b.channel || 'link' } : { status: 'revoked' };
+      const updated = await scoped(mid, `card_links?merchant_id=eq.${mid}&id=eq.${id}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      return json(res, 200, { link: updated[0], link_url: updated[0].status === 'active' ? linkUrl(req, updated[0].token) : null });
+    }
+
+    if (p === '/api/merchant/stamps' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const row = await customerRow(mid, b.customer_id);
+      if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت لهذا العميل' });
+      const dup = await existingIdempotent(mid, 'stamps', req, b);
+      if (dup) return json(res, 200, { ok: true, duplicate: true, customer: await customerRow(mid, row.id) });
+      if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return json(res, 400, { error: 'الكارت غير نشط' });
+      const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
+      return json(res, r.duplicate ? 200 : 201, { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) });
+    }
+    if (p === '/api/merchant/redemptions' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const row = await customerRow(mid, b.customer_id);
+      if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت' });
+      const dup = await existingIdempotent(mid, 'redemptions', req, b);
+      if (dup) return json(res, 200, { ok: true, duplicate: true, customer: await customerRow(mid, row.id) });
+      if (row.stamps_count < row.stamps_required) return json(res, 400, { error: 'الأختام غير مكتملة' });
+      const r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
+      return json(res, r.duplicate ? 200 : 201, { ok: true, duplicate: r.duplicate, customer: await customerRow(mid, row.id) });
+    }
+
+    if (p === '/api/merchant/settings' && method === 'GET') {
+      const [branches, programs, campaigns, features] = await Promise.all([
+        scoped(mid, `branches?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        scoped(mid, `campaigns?merchant_id=eq.${mid}&select=*&order=created_at.asc`),
+        featuresFor(merchant.plan)
+      ]);
+      return json(res, 200, { merchant: publicMerchant(merchant), branches, program: programs[0] || null, campaigns, features });
+    }
+    m = p.match(/^\/api\/merchant\/branches\/([0-9a-f-]{36})$/);
+    if (m && method === 'PUT') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      for (const k of ['name', 'city', 'circle_message', 'join_slug']) if (b[k] !== undefined) patch[k] = String(b[k]).trim();
+      for (const k of ['lat', 'lng', 'radius_m', 'weekly_cap']) if (b[k] !== undefined) patch[k] = Number(b[k]);
+      for (const k of ['quiet_hours', 'join_enabled', 'active']) if (b[k] !== undefined) patch[k] = !!b[k];
+      if (patch.radius_m !== undefined && (patch.radius_m < 50 || patch.radius_m > 300)) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
+      if (patch.join_slug !== undefined && !/^[a-z0-9-]{4,40}$/.test(patch.join_slug)) return json(res, 400, { error: 'الرابط المخصص: أحرف إنجليزية صغيرة وأرقام وشرطات فقط' });
+      const rows = await scoped(mid, `branches?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows.length) return json(res, 404, { error: 'الفرع غير موجود' });
+      return json(res, 200, { branch: rows[0], join_url: `${baseUrl(req)}/join/${rows[0].join_slug}` });
+    }
+    if (p === '/api/merchant/program' && method === 'PUT') {
+      guardCsrf(req); const b = await readBody(req); const programs = await scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=id&order=created_at.asc&limit=1`);
+      if (!programs.length) return json(res, 404, { error: 'لا يوجد برنامج' });
+      const patch = {}; if (b.name !== undefined) patch.name = String(b.name).trim(); if (b.reward_text !== undefined) patch.reward_text = String(b.reward_text).trim();
+      if (b.stamps_required !== undefined) { const n = Number(b.stamps_required); if (n < 3 || n > 20) return json(res, 400, { error: 'عدد الأختام بين 3 و20' }); patch.stamps_required = n; }
+      const rows = await scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&id=eq.${programs[0].id}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      return json(res, 200, { program: rows[0] });
+    }
+    m = p.match(/^\/api\/merchant\/campaigns\/([0-9a-f-]{36})$/);
+    if (m && method === 'PUT') {
+      guardCsrf(req); const features = await featuresFor(merchant.plan); if (!features.campaigns) return json(res, 403, { error: 'المناسبات التلقائية متاحة في باقة إبداع فأعلى' });
+      const b = await readBody(req); const patch = {}; if (b.active !== undefined) patch.active = !!b.active; if (b.message_template !== undefined) patch.message_template = String(b.message_template);
+      const rows = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows.length) return json(res, 404, { error: 'الحملة غير موجودة' });
+      return json(res, 200, { campaign: rows[0] });
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
+  /* ----- Provider ----- */
+  if (p.startsWith('/api/provider/')) {
+    await requireRole(req, 'provider');
+    if (p === '/api/provider/overview' && method === 'GET') {
+      const merchants = await one('merchant_stats?select=*&order=created_at.desc');
+      const totals = { merchants: merchants.length, active: merchants.filter(x => x.status === 'active').length, trial: merchants.filter(x => x.status === 'trial').length, suspended: merchants.filter(x => x.status === 'suspended').length,
+        customers: merchants.reduce((a, x) => a + Number(x.customers_total || 0), 0), cards: merchants.reduce((a, x) => a + Number(x.cards_active || 0), 0),
+        stamps_today: merchants.reduce((a, x) => a + Number(x.stamps_today || 0), 0), links_activated: merchants.reduce((a, x) => a + Number(x.links_activated || 0), 0) };
+      const plans = {}; for (const x of merchants) plans[x.plan] = (plans[x.plan] || 0) + 1;
+      return json(res, 200, { totals, plans, merchants });
+    }
+    if (p === '/api/provider/merchants' && method === 'GET') {
+      const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status'); const plan = u.searchParams.get('plan');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
+      if (status) params.set('status', `eq.${status}`); if (plan) params.set('plan', `eq.${plan}`); if (q) params.set('name', `ilike.*${q}*`);
+      const rows = await one(`merchant_stats?${params}`); return json(res, 200, { rows });
+    }
+    if (p === '/api/provider/merchants' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم التاجر مطلوب' });
+      const plan = ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan) ? b.plan : 'seed';
+      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
+      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: b.city || 'الدمام', lat: Number(b.lat || 26.4367), lng: Number(b.lng || 50.1030), radius_m: 120 } }))[0];
+      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كارت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
+      await one('campaigns', { method: 'POST', body: [
+        { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
+        { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
+        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false }
+      ] });
+      const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
+      await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: name, access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : name } });
+      return json(res, 201, { merchant, branch, access_code: code, join_url: `${baseUrl(req)}/join/${branch.join_slug}` });
+    }
+    let m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})$/);
+    if (m && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      for (const k of ['name', 'phone', 'commercial_reg', 'provider_notes']) if (b[k] !== undefined) patch[k] = b[k] || null;
+      if (b.plan !== undefined && ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan)) patch.plan = b.plan;
+      if (b.status !== undefined && ['trial', 'active', 'suspended'].includes(b.status)) patch.status = b.status;
+      if (b.trial_ends_at !== undefined) patch.trial_ends_at = b.trial_ends_at || null;
+      const rows = await one(`merchants?id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows.length) return json(res, 404, { error: 'التاجر غير موجود' });
+      return json(res, 200, { merchant: rows[0] });
+    }
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/access-code$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); const mid = m[1]; const b = await readBody(req).catch(() => ({})); await merchantOr404(mid);
+      const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
+      const accs = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.merchant&select=id,session_version`);
+      if (accs.length) {
+        /* P1-6: reissuing the code also revokes every existing session for this account. */
+        await sb(`portal_accounts?id=eq.${accs[0].id}`, { method: 'PATCH', body: { access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : undefined, active: true, session_version: (accs[0].session_version || 0) + 1 } });
+        accountCache.delete(accs[0].id);
+      } else {
+        await one('portal_accounts', { method: 'POST', body: { merchant_id: mid, role: 'merchant', label: 'التاجر', access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : 'التاجر' } });
+      }
+      return json(res, 200, { access_code: code });
+    }
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/customers$/);
+    if (m && method === 'GET') {
+      const rows = await one(`customer_directory?merchant_id=eq.${m[1]}&select=first_name,status,tier,stamps_count,source,branch_name,last_visit_at&order=created_at.desc&limit=50`);
+      return json(res, 200, { rows });
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
+  /* ----- Customer app (معزول: جوال + OTP، كوكي basma_customer) ----- */
+  if (p.startsWith('/api/customer/')) {
+    if (p === '/api/customer/otp/request' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const phone = normPhone(b.phone);
+      /* P1-1: durable, atomic throttle — phone 5/15min and ip 10/hour (survives restarts & replicas). */
+      const phoneOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `phone:${phone}`, p_max: 5, p_window: '15 minutes' } });
+      if (phoneOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+      const ipOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `ip:${clientIp(req)}`, p_max: 10, p_window: '1 hour' } });
+      if (ipOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+      /* P0-1: never leak the code. Production without a configured sender ⇒ 503. */
+      if (!DEV_OTP && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
+      const code = otpCode(); const now = Date.now();
+      /* P1-2: invalidate any prior unconsumed codes for this phone before issuing a new one. */
+      await sb(`customer_otps?phone=eq.${encodeURIComponent(phone)}&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
+      await one('customer_otps', { method: 'POST', body: { phone, code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
+      const out = { ok: true, expires_in: 600 };
+      if (DEV_OTP) { out.dev_code = code; out.delivery = 'dev'; }
+      else { try { await sendSms(phone, code); out.delivery = 'sms'; } catch { return json(res, 503, { error: 'تعذر إرسال الرمز، حاول لاحقًا' }); } }
+      return json(res, 200, out);
+    }
+    if (p === '/api/customer/otp/verify' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const phone = normPhone(b.phone); const code = String(b.code || '').trim();
+      if (!/^\d{6}$/.test(code)) return json(res, 400, { error: 'أدخل الرمز المكوّن من 6 أرقام' });
+      const rows = await one(`customer_otps?phone=eq.${encodeURIComponent(phone)}&consumed_at=is.null&order=created_at.desc&limit=1&select=*`);
+      const otp = rows && rows[0]; if (!otp) return json(res, 400, { error: 'اطلب رمزًا أولًا' });
+      if (new Date(otp.expires_at) < new Date()) return json(res, 400, { error: 'انتهت صلاحية الرمز، اطلب رمزًا جديدًا' });
+      if (otp.attempts >= 5) return json(res, 429, { error: 'محاولات كثيرة، اطلب رمزًا جديدًا' });
+      if (otp.code_hash !== keyHash(code)) { await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { attempts: otp.attempts + 1 } }); return json(res, 401, { error: 'الرمز غير صحيح' }); }
+      await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { consumed_at: new Date().toISOString() } });
+      setCustomerSession(res, req, phone);
+      return json(res, 200, { ok: true, phone });
+    }
+    if (p === '/api/customer/logout' && method === 'POST') { guardCsrf(req); clearCustomerSession(res); return json(res, 200, { ok: true }); }
+    if ((p === '/api/customer/me' || p === '/api/customer/cards') && method === 'GET') {
+      const s = requireCustomer(req);
+      const cards = await one(`customer_wallet?phone=eq.${encodeURIComponent(s.sub)}&select=*&order=card_updated_at.desc`);
+      return json(res, 200, { phone: s.sub, name: (cards[0] && cards[0].first_name) || null, cards });
+    }
+    let m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/(consent|activate)$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); const s = requireCustomer(req);
+      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=customer_id,card_id`);
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const b = await readBody(req);
+      if (m[2] === 'consent') {
+        await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+      } else {
+        const now = new Date().toISOString();
+        await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: { status: 'active', activated_at: now } });
+        await sb(`wallet_cards?id=eq.${card.card_id}`, { method: 'PATCH', body: { status: 'active' } });
+      }
+      return json(res, 200, { ok: true });
+    }
+    m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})$/);
+    if (m && method === 'GET') {
+      const s = requireCustomer(req);
+      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=*`);
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const [stamps, reds] = await Promise.all([
+        one(`stamps?card_id=eq.${card.card_id}&select=created_at,source&order=created_at.desc&limit=60`),
+        one(`redemptions?card_id=eq.${card.card_id}&select=created_at,reward_text&order=created_at.desc&limit=30`)
+      ]);
+      const timeline = [...(stamps || []).map(x => ({ at: x.created_at, kind: 'stamp', source: x.source })), ...(reds || []).map(x => ({ at: x.created_at, kind: 'redeem', text: x.reward_text }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      return json(res, 200, { card, timeline });
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
+  /* ----- Public join / card ----- */
+  let m = p.match(/^\/api\/public\/join\/([a-z0-9-]{4,40})$/);
+  if (m) {
+    const slug = m[1];
+    const branches = await one(`branches?join_slug=eq.${slug}&join_enabled=eq.true&active=eq.true&select=*`);
+    const branch = branches && branches[0]; if (!branch) return json(res, 404, { error: 'رابط التسجيل غير متاح' });
+    const merchant = await merchantOr404(branch.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
+    const programs = await one(`loyalty_programs?merchant_id=eq.${merchant.id}&select=*&order=created_at.asc&limit=1`);
+    const program = programs[0] || null;
+    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, circle_message: branch.circle_message }, program });
+    if (method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
+      const phone = normPhone(b.phone); const email = normEmail(b.email);
+      if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا لاستلام الكارت' });
+      const phone_hash = phone ? sha256(`${merchant.id}:${phone}`) : null;
+      let cust = null;
+      if (phone_hash) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&phone_hash=eq.${phone_hash}&select=*`); cust = ex && ex[0]; }
+      if (!cust && email) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&email=ilike.${encodeURIComponent(email)}&select=*`); cust = ex && ex[0]; }
+      if (!cust) {
+        cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, first_name, phone, email, phone_hash, origin_branch_id: branch.id, location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent, source: 'self_signup', status: 'invited' } }))[0];
+        await one('wallet_cards', { method: 'POST', body: { merchant_id: merchant.id, program_id: program.id, customer_id: cust.id, origin_branch_id: branch.id } });
+      } else {
+        await sb(`customers?id=eq.${cust.id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+        const cards = await one(`wallet_cards?customer_id=eq.${cust.id}&select=id`); if (!cards.length) await one('wallet_cards', { method: 'POST', body: { merchant_id: merchant.id, program_id: program.id, customer_id: cust.id, origin_branch_id: branch.id } });
+      }
+      await sb(`card_links?customer_id=eq.${cust.id}&status=eq.active`, { method: 'PATCH', body: { status: 'revoked' } });
+      const link = await createCardLink(merchant.id, cust.id, branch.id, 'self_signup');
+      return json(res, 201, { redirect: `/card/${link.token}`, link_url: linkUrl(req, link.token) });
+    }
+  }
+  m = p.match(/^\/api\/public\/card\/([a-f0-9]{32})(?:\/(activate|consent))?$/);
+  if (m) {
+    const token = m[1]; const action = m[2];
+    const links = await one(`card_links?token=eq.${token}&select=*`); const link = links && links[0];
+    if (!link) return json(res, 404, { error: 'الرابط غير موجود' });
+    if (link.status !== 'active' || new Date(link.expires_at) < new Date()) {
+      if (link.status === 'active') await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { status: 'expired' } });
+      const msg = link.status === 'revoked' ? 'تم إلغاء هذا الرابط — اطلب رابطًا جديدًا من المتجر' : 'انتهت صلاحية الرابط، اطلب رابطًا جديدًا';
+      return json(res, 410, { error: msg });
+    }
+    const merchant = await merchantOr404(link.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
+    const row = await customerRow(link.merchant_id, link.customer_id); if (!row || row.status === 'deleted' || row.status === 'blocked') return json(res, 404, { error: 'الكارت غير متاح' });
+    if (method === 'GET') {
+      if (!link.opened_at) await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { opened_at: new Date().toISOString() } });
+      const branchId = link.branch_id || row.origin_branch_id;
+      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=name,city,circle_message`) : [];
+      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps }, branch: branches[0] || null, activated: !!link.activated_at });
+    }
+    if (method === 'POST' && action === 'activate') {
+      guardCsrf(req); const now = new Date().toISOString();
+      await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { activated_at: now } });
+      await sb(`customers?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'active', activated_at: now } });
+      await sb(`wallet_cards?customer_id=eq.${row.id}`, { method: 'PATCH', body: { status: 'active' } });
+      return json(res, 200, { ok: true });
+    }
+    if (method === 'POST' && action === 'consent') {
+      guardCsrf(req); const b = await readBody(req);
+      await sb(`customers?id=eq.${row.id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+      return json(res, 200, { ok: true });
+    }
+  }
+  return json(res, 404, { error: 'not_found' });
+}
+
+/* ---------------- Static ---------------- */
+function serveStatic(req, res, u) {
+  let pathname = decodeURIComponent(u.pathname);
+  if (pathname === '/') pathname = '/index.html';
+  if (pathname === '/app' || pathname.startsWith('/app/')) pathname = '/app.html';
+  if (pathname.startsWith('/join/')) pathname = '/join.html';
+  if (pathname.startsWith('/card/')) pathname = '/card.html';
+  const safe = path.normalize(path.join(ROOT, pathname));
+  if (!safe.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
+  fs.stat(safe, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
+    const ext = path.extname(safe).toLowerCase();
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' };
+    res.writeHead(200, headers); fs.createReadStream(safe).pipe(res);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://local');
+  try {
+    if (u.pathname.startsWith('/api/')) return await api(req, res, u);
+    return serveStatic(req, res, u);
+  } catch (e) {
+    const code = e.status || 500;
+    /* P1-5: never leak internal / PostgREST detail to the client. Log server-side with a correlation ref. */
+    if (code >= 500 || e.details) {
+      const ref = crypto.randomUUID();
+      console.error(`[error ref=${ref}]`, e && e.stack || e);
+      /* If the database is unreachable, answer with a polite maintenance 503 (not a raw 500). */
+      if (!(await dbPing())) return json(res, 503, { error: T(req, 'الخدمة تحت الصيانة المؤقتة، نعود قريبًا', 'Service under temporary maintenance, back soon'), maintenance: true, ref });
+      return json(res, code >= 500 ? code : 500, { error: T(req, 'حدث خطأ غير متوقع', 'Unexpected error'), ref });
+    }
+    return json(res, code, { error: e.message || 'خطأ غير متوقع' });
+  }
+});
+server.listen(PORT, HOST, () => console.log(`Basma portal on http://${HOST}:${PORT}`));

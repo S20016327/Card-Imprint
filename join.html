@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="j.title">سجّل واحصل على كارتك · بصمة ابداع</title>
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/portal.css?v=6">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+</head>
+<body>
+<div class="public-wrap">
+  <div class="public-card" style="position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">EN</button>
+    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة ابداع"><h1 id="jMerchant">…</h1><p id="jBranch"></p></div>
+    <div class="bd">
+      <div id="jAlert"></div>
+      <div id="jLoading" class="skeleton" style="height:120px"></div>
+      <form id="jForm" class="hidden">
+        <p style="margin-top:0"><span data-i18n="j.intro">سجّل بصمتك واحصل على كارت الولاء فورًا —</span> <b id="jReward"></b></p>
+        <div class="field"><label data-i18n="j.name">اسمك *</label><input type="text" id="jName" required data-i18n-ph="j.namePh" placeholder="مثال: سارة"></div>
+        <div class="formgrid">
+          <div class="field"><label data-i18n="j.phone">الجوال</label><input type="tel" id="jPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
+          <div class="field"><label data-i18n="j.email">البريد</label><input type="email" id="jEmail" dir="ltr" placeholder="name@example.com"></div>
+        </div>
+        <div class="consentbox">
+          <label class="check"><input type="checkbox" id="jLoc"><span data-i18n="j.loc">📍 فعّل تنبيه «بصمتك ناقصة ختم» عندما أكون قريبًا من الفرع (اختياري — يعمل من شاشة القفل، وبموافقتك فقط)</span></label>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="jContact" checked><span data-i18n="j.contact">🎉 أوافق على استقبال عروض المناسبات (بحد أقصى رسالة أسبوعيًا، ولا شيء ليلًا)</span></label>
+          <p class="small muted" style="margin:10px 0 0" data-i18n="j.pdpl">بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.</p>
+        </div>
+        <button class="btn block" type="submit" id="jSubmit" data-i18n="j.submit">إنشاء كارت البصمة 🎫</button>
+      </form>
+    </div>
+    <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/shared.js?v=6"></script>
+<script>
+applyLang(); bindLang();
+const slug = location.pathname.split('/').filter(Boolean).pop();
+let JOIN = null;
+function renderJoin() {
+  if (!JOIN) return;
+  $('#jMerchant').textContent = JOIN.merchant.name;
+  $('#jBranch').textContent = `${JOIN.branch.name} · ${JOIN.branch.city}`;
+  $('#jReward').textContent = `${t('j.stamps', { n: JOIN.program?.stamps_required || 8 })} ${JOIN.program?.reward_text || t('j.rewardFallback')}`;
+}
+function onLangChange() { renderJoin(); }
+async function load() {
+  try {
+    JOIN = await api(`/api/public/join/${slug}`);
+    renderJoin();
+    $('#jLoading').classList.add('hidden'); $('#jForm').classList.remove('hidden');
+  } catch (e) { $('#jLoading').classList.add('hidden'); $('#jAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+$('#jForm').addEventListener('submit', async e => {
+  e.preventDefault(); const btn = $('#jSubmit'); btn.disabled = true; btn.textContent = t('j.creating'); $('#jAlert').innerHTML = '';
+  try {
+    const r = await api(`/api/public/join/${slug}`, { method: 'POST', body: { first_name: $('#jName').value, phone: $('#jPhone').value || null, email: $('#jEmail').value || null, location_consent: $('#jLoc').checked, contact_consent: $('#jContact').checked } });
+    location.href = r.redirect;
+  } catch (err) { $('#jAlert').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; btn.disabled = false; btn.textContent = t('j.submit'); }
+});
+load();
+</script>
+</body>
+</html>

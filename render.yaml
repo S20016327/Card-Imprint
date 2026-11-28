@@ -1,0 +1,28 @@
+# Render Blueprint — بوابة بصمة إبداع
+# اربط المستودع في Render ثم طبّق هذا الملف (Blueprint)، وأضف القيم السرّية في اللوحة.
+services:
+  - type: web
+    name: basmat-ibdaa-portal
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false        # تُضبط يدويًا في اللوحة (سرّي)
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: PORTAL_SECRET
+        sync: false
+      - key: HASH_PEPPER
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false        # مثال: https://<your-app>.onrender.com
+      - key: ALLOW_DEV_OTP
+        value: "0"
+      - key: HOST
+        value: 0.0.0.0
+      - key: SESSION_VERSION_CACHE_MS
+        value: "0"
+      # PORT يضبطه Render تلقائيًا — لا تحدّده هنا.
