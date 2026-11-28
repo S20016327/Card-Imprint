@@ -509,7 +509,7 @@ seedLink(ahmad,'activated'); seedLink(noura,'opened'); seedLink(khaled,'sent'); 
 
 let custSession = null; const OTPS = {}; const IDEM = new Set();
 const TIER_EN = {'فضية':'Silver','ذهبية':'Gold','بلاتينية':'Platinum'};
-const CODES = {'basma-provider-091eb4b53b':{role:'provider',label:'مزود الخدمة'}, 'basma-merchant-97a93fb23f':{role:'merchant',merchant_id:'m1',label:'كافيه الموج'}};
+const CODES = {'demo-provider-000000':{role:'provider',label:'مزود الخدمة'}, 'demo-merchant-000000':{role:'merchant',merchant_id:'m1',label:'كافيه الموج'}};
 const merchant = id => DB.merchants.find(m=>m.id===(id||'m1'));
 const pubMerchant = m => ({id:m.id,name:m.name,plan:m.plan,status:m.status});
 const branchName = id => (DB.branches.find(b=>b.id===id)||{}).name || null;
