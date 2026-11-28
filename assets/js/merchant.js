@@ -70,7 +70,7 @@ async function loadTeam() {
 async function renderTeamList() {
   $('#teamList').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   const r = await api('/api/merchant/team');
-  const head = `<thead><tr><th>${t('team.name')}</th><th>${t('th.status')}</th><th>${t('team.lastLogin')}</th><th></th></tr></thead>`;
+  const head = `<thead><tr><th>${t('team.colName')}</th><th>${t('th.status')}</th><th>${t('team.lastLogin')}</th><th></th></tr></thead>`;
   const rows = (r.rows || []).map(x => `<tr><td class="name">${esc(x.label)}</td><td>${x.active ? badge(t('mstatus.active'), 'ok') : badge(t('mstatus.suspended'), 'bad')}</td><td class="mini">${x.last_login_at ? fmtDateTime(x.last_login_at) : '—'}</td><td class="rowactions"><button class="btn xs ghost" data-reissue="${x.id}">${t('team.reissue')}</button><button class="btn xs ${x.active ? 'danger' : ''}" data-toggle="${x.id}" data-active="${x.active ? 1 : 0}">${x.active ? t('team.disable') : t('team.enable')}</button></td></tr>`).join('');
   $('#teamList').innerHTML = `<table class="data" style="min-width:520px">${head}<tbody>${rows || `<tr><td colspan="4"><div class="empty">${t('team.none')}</div></td></tr>`}</tbody></table>`;
   $$('#teamList [data-toggle]').forEach(b => b.addEventListener('click', () => toggleStaff(b.dataset.toggle, b.dataset.active === '1')));
