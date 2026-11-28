@@ -114,3 +114,23 @@ curl https://<your-app>/api/health
 | 403 على POST | Origin غير مسموح | أضف رابط موقعك إلى `ALLOWED_ORIGINS` |
 | 401 على الدخول | رمز/جلسة | تحقّق من `PORTAL_SECRET` ورموز الدخول |
 | المنفذ | الاستضافة تضبط PORT | لا تحدّد PORT يدويًا؛ الخادم يقرأه من البيئة |
+
+## 6) مفاتيح API + تكامل POS (الدفعة 4 — ترحيل `0011`)
+
+ميزة `api_access` (باقة سلاسل) تتيح للتاجر إصدار مفاتيح API لربط نظام نقاط البيع.
+- **إدارة المفاتيح** من لوحة التاجر ← «التكامل»: إنشاء/إلغاء/حذف. المفتاح الخام يُعرض **مرة واحدة** عند الإنشاء؛ يُخزَّن `HMAC‑SHA256(key, HASH_PEPPER)` فقط (جدول `merchant_api_keys`، سياسة `server_only` بـ RLS — لا قراءة لـ `anon`).
+- **مصادقة POS:** ترويسة `Authorization: Bearer basma-api-…` (لا كوكي ولا CSRF — الترويسة لا يرسلها المتصفح تلقائيًا).
+- **نقاط النهاية** (مقيّدة بمتجر المفتاح، وبميزتي `api_access` + `pos_integrations`):
+  - `GET  /api/pos/me` — بيانات المتجر والمفتاح.
+  - `GET  /api/pos/customers?search=…` — بحث/قراءة العملاء.
+  - `POST /api/pos/stamps` — `{customer_id, idempotency_key?}` (ختم؛ `source=pos`).
+  - `POST /api/pos/redemptions` — `{customer_id}` (استبدال).
+- **الحدود:** 240 طلب/دقيقة لكل مفتاح، و30 مفتاحًا خاطئًا/دقيقة لكل IP، و10 مفاتيح كحد أقصى لكل متجر.
+- **الأمان:** تعطيل المفتاح أو حذفه أو أرشفة المتجر أو downgrade الباقة ⇒ رفض فوري (401/403). `Idempotency-Key` (ترويسة أو حقل) يمنع تكرار الختم.
+
+```bash
+curl -X POST https://<your-app>/api/pos/stamps \
+  -H "Authorization: Bearer basma-api-..." \
+  -H "Content-Type: application/json" \
+  -d '{"customer_id":"<uuid>","idempotency_key":"<uuid>"}'
+```
