@@ -343,7 +343,7 @@ async function api(req, res, u) {
 
   if (p === '/api/auth/login' && method === 'POST') {
     guardCsrf(req);
-    const ip = req.socket.remoteAddress || 'unknown';
+    const ip = clientIp(req); /* IP العميل الحقيقي خلف وكيل Render — لا نعامل كل المستخدمين كعنوان واحد */
     const now = Date.now(); const rec = loginAttempts.get(ip) || { n: 0, reset: now + 9e5 };
     if (now > rec.reset) { rec.n = 0; rec.reset = now + 9e5; }
     if (rec.n >= 12) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
