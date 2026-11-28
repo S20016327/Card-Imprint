@@ -119,7 +119,7 @@ function modal(id, show) { $('#' + id)?.classList.toggle('show', show); }
 function downloadCsv(path) { window.location.href = path; }
 function planName(p) { return t('planName.' + p); }
 function merchantStatus(s) { return [t('mstatus.' + s), { trial: 'warn', active: 'ok', suspended: 'bad' }[s] || 'neutral']; }
-function requireAuth(role) { return api('/api/auth/me').catch(e => { if (e.status === 401) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
+function requireAuth(role) { return api('/api/auth/me').then(me => { if (role && me.role !== role) { location.href = me.role === 'provider' ? '/provider.html' : me.role === 'merchant' ? '/merchant.html' : '/login.html'; throw new Error('role_mismatch'); } return me; }).catch(e => { if (e.status === 401) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
 function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = '/login.html'; }); }
 function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
 function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Basma Ibdaa.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }

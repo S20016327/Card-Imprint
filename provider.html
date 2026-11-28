@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=6">
+<link rel="stylesheet" href="/assets/css/console.css?v=7">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -17,6 +17,8 @@
       <a href="#overview" data-page="overview" class="active"><span class="ic">◆</span> <span data-i18n="nav.overview">نظرة عامة</span></a>
       <a href="#merchants" data-page="merchants"><span class="ic">🏬</span> <span data-i18n="nav.merchants">التجار</span></a>
       <a href="#onboard" data-page="onboard"><span class="ic">＋</span> <span data-i18n="nav.onboard">تسجيل تاجر</span></a>
+      <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
+      <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
     </nav>
     <div class="side-foot"><div class="merchant" data-i18n="side.provider">مزود الخدمة</div><div data-i18n="side.platform">إدارة المنصة</div></div>
   </aside>
@@ -69,6 +71,14 @@
           <div id="obResult" style="margin-top:14px"></div>
         </div></div>
       </section>
+      <section class="page" id="page-plans">
+        <div class="card"><div class="hd"><h3 data-i18n="plans.title">مصفوفة الباقات والمزايا</h3><span class="sub" data-i18n="plans.sub">تحكّم كامل بمزايا كل باقة — يُطبّق فورًا على كل التجار</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="plansRefresh" data-i18n="action.refresh">تحديث</button></div>
+        <div class="bd"><div class="tablewrap" id="plansMatrix"></div></div></div>
+      </section>
+      <section class="page" id="page-audit">
+        <div class="card"><div class="hd"><h3 data-i18n="audit.title">سجلّ تدقيق المنصّة</h3><span class="sub" data-i18n="audit.sub">كل إجراءات الإعداد والهوية عبر المنصّة</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="auditRefresh" data-i18n="action.refresh">تحديث</button></div>
+        <div class="bd"><div class="tablewrap" id="auditBody"></div></div></div>
+      </section>
     </div>
   </div>
 </div>
@@ -84,7 +94,7 @@
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=6"></script>
-<script src="/assets/js/provider.js?v=6"></script>
+<script src="/assets/js/console.js?v=7"></script>
+<script src="/assets/js/provider.js?v=7"></script>
 </body>
 </html>

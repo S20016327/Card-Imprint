@@ -27,6 +27,9 @@ const keyHash = s => crypto.createHmac('sha256', PEPPER).update(String(s)).diges
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 /* Render يضبط RENDER_EXTERNAL_URL تلقائيًا إلى رابط الخدمة العام؛ نضيفه للأصول المسموحة حتى يعمل CSRF دون ضبط يدوي. */
 if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL.trim(); if (u && !ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); }
+/* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
+const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
+const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches'];
 /* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
 const PORTAL_SESSION_MS = 12 * 3600 * 1000;
 
@@ -604,6 +607,29 @@ async function api(req, res, u) {
     if (m && method === 'GET') {
       const rows = await one(`customer_directory?merchant_id=eq.${m[1]}&select=first_name,status,tier,stamps_count,source,branch_name,last_visit_at&order=created_at.desc&limit=50`);
       return json(res, 200, { rows });
+    }
+    /* ----- سلطة المزوّد العليا: إدارة مصفوفة الباقات/المزايا + سجلّ تدقيق المنصّة ----- */
+    if (p === '/api/provider/plans' && method === 'GET') {
+      const rows = await one('plan_features?select=plan,feature_key,enabled&order=plan.asc,feature_key.asc');
+      const matrix = {}; for (const pl of PROVIDER_PLANS) matrix[pl] = {};
+      for (const r of rows || []) if (matrix[r.plan]) matrix[r.plan][r.feature_key] = r.enabled;
+      return json(res, 200, { plans: PROVIDER_PLANS, features: PROVIDER_FEATURES, matrix });
+    }
+    if (p === '/api/provider/plans' && method === 'PUT') {
+      guardCsrf(req); const b = await readBody(req);
+      const plan = String(b.plan || ''), key = String(b.feature_key || ''), enabled = !!b.enabled;
+      if (!PROVIDER_PLANS.includes(plan)) return json(res, 400, { error: 'باقة غير صالحة' });
+      if (!PROVIDER_FEATURES.includes(key)) return json(res, 400, { error: 'ميزة غير صالحة' });
+      await one('plan_features?on_conflict=plan,feature_key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation', body: { plan, feature_key: key, enabled } });
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'plan_feature_set', entity: 'plan_features', entity_id: plan + ':' + key, details: { plan, feature_key: key, enabled } } }).catch(() => {});
+      return json(res, 200, { ok: true, plan, feature_key: key, enabled });
+    }
+    if (p === '/api/provider/audit' && method === 'GET') {
+      const limit = Math.min(Number(u.searchParams.get('limit') || 100), 200);
+      const action = u.searchParams.get('action'), mid = u.searchParams.get('merchant_id');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'at.desc'); params.set('limit', String(limit));
+      if (action) params.set('action', `eq.${action}`); if (mid) params.set('merchant_id', `eq.${mid}`);
+      const rows = await one(`audit_log?${params}`); return json(res, 200, { rows });
     }
     return json(res, 404, { error: 'not_found' });
   }

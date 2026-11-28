@@ -7,6 +7,8 @@ function bindNav() {
   $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
   $('#goOnboard').addEventListener('click', () => showPage('onboard'));
   $('#pvRefresh').addEventListener('click', loadOverview);
+  $('#plansRefresh').addEventListener('click', loadPlans);
+  $('#auditRefresh').addEventListener('click', loadAudit);
 }
 async function showPage(page) {
   currentPage = page;
@@ -16,6 +18,31 @@ async function showPage(page) {
   try { history.replaceState(null, '', '#' + page); } catch {}
   if (page === 'overview') await loadOverview();
   if (page === 'merchants') await loadMerchants();
+  if (page === 'plans') await loadPlans();
+  if (page === 'audit') await loadAudit();
+}
+/* ----- سلطة المزوّد العليا: مصفوفة الباقات/المزايا + سجلّ التدقيق ----- */
+function featLabel(f) { const k = 'feat.' + f, s = t(k); return s === k ? f : s; }
+async function loadPlans() {
+  $('#plansMatrix').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  const r = await api('/api/provider/plans');
+  const head = `<thead><tr><th>${t('plans.feature')}</th>${r.plans.map(p => `<th style="text-align:center">${planName(p)}</th>`).join('')}</tr></thead>`;
+  const body = r.features.map(f => `<tr><td class="name">${featLabel(f)}</td>${r.plans.map(p => { const on = !!(r.matrix[p] && r.matrix[p][f]); return `<td style="text-align:center"><button class="btn xs ${on ? '' : 'ghost'} feat-toggle" data-plan="${p}" data-feat="${f}" data-on="${on ? 1 : 0}" aria-pressed="${on}" title="${featLabel(f)}">${on ? '✓' : '—'}</button></td>`; }).join('')}</tr>`).join('');
+  $('#plansMatrix').innerHTML = `<table class="data" style="min-width:560px">${head}<tbody>${body}</tbody></table>`;
+  $$('#plansMatrix .feat-toggle').forEach(b => b.addEventListener('click', () => toggleFeature(b)));
+}
+async function toggleFeature(btn) {
+  const plan = btn.dataset.plan, feat = btn.dataset.feat, next = btn.dataset.on !== '1';
+  btn.disabled = true;
+  try { await api('/api/provider/plans', { method: 'PUT', body: { plan, feature_key: feat, enabled: next } }); toast(t('plans.updated'), 'ok'); await loadPlans(); }
+  catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+}
+async function loadAudit() {
+  $('#auditBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  const r = await api('/api/provider/audit?limit=100');
+  const head = `<thead><tr><th>${t('audit.when')}</th><th>${t('audit.actor')}</th><th>${t('audit.action')}</th><th>${t('audit.entity')}</th></tr></thead>`;
+  const body = (r.rows || []).map(a => `<tr><td class="mini">${fmtDateTime(a.at)}</td><td>${esc(a.actor || '—')}</td><td class="name">${esc(a.action)}</td><td class="mini">${esc(a.entity)}${a.entity_id ? ' · ' + esc(String(a.entity_id).slice(0, 18)) : ''}</td></tr>`).join('');
+  $('#auditBody').innerHTML = `<table class="data" style="min-width:560px">${head}<tbody>${body || `<tr><td colspan="4"><div class="empty">${t('audit.none')}</div></td></tr>`}</tbody></table>`;
 }
 function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
 async function loadOverview() {
