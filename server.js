@@ -30,6 +30,8 @@ if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL
 /* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
 const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches'];
+/* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
+const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
 const PORTAL_SESSION_MS = 12 * 3600 * 1000;
 
@@ -255,6 +257,17 @@ async function featuresFor(plan) {
   const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
   const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled; return out;
 }
+/* فرض الميزة خادميًا (Defense in Depth): 403 برسالة عربية إن لم تكن مفعّلة لباقة التاجر. */
+async function requireFeature(merchant, key, msg) {
+  const f = await featuresFor(merchant.plan);
+  if (!f[key]) { const e = new Error(msg || 'هذه الميزة غير متاحة في باقتك الحالية'); e.status = 403; throw e; }
+  return f;
+}
+/* معرّفات التجار المؤرشفين — لتصفيتهم من قوائم المزوّد دون تعديل view المملوكة لـ Imprint. */
+async function archivedMerchantIds() {
+  const rows = await one('merchants?archived_at=not.is.null&select=id');
+  return new Set((rows || []).map(x => x.id));
+}
 async function merchantOr404(mid) {
   const rows = await scoped(mid, `merchants?id=eq.${mid}&select=*`);
   if (!rows || !rows.length) { const e = new Error('merchant_not_found'); e.status = 404; throw e; }
@@ -370,6 +383,7 @@ async function api(req, res, u) {
     }
 
     if (p === '/api/merchant/analytics' && method === 'GET') {
+      await requireFeature(merchant, 'basic_reports', 'التقارير والتحليلات متاحة في باقة أثر فأعلى');
       const since = new Date(Date.now() - 14 * 864e5).toISOString();
       const [stamps, reds, custs] = await Promise.all([
         scoped(mid, `stamps?merchant_id=eq.${mid}&created_at=gte.${since}&select=created_at`),
@@ -521,11 +535,25 @@ async function api(req, res, u) {
       for (const k of ['name', 'city', 'circle_message', 'join_slug']) if (b[k] !== undefined) patch[k] = String(b[k]).trim();
       for (const k of ['lat', 'lng', 'radius_m', 'weekly_cap']) if (b[k] !== undefined) patch[k] = Number(b[k]);
       for (const k of ['quiet_hours', 'join_enabled', 'active']) if (b[k] !== undefined) patch[k] = !!b[k];
+      if (['circle_message', 'weekly_cap', 'quiet_hours'].some(k => patch[k] !== undefined)) await requireFeature(merchant, 'circle_notifications', 'الدائرة الذكية متاحة في باقة أثر فأعلى');
       if (patch.radius_m !== undefined && (patch.radius_m < 50 || patch.radius_m > 300)) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
       if (patch.join_slug !== undefined && !/^[a-z0-9-]{4,40}$/.test(patch.join_slug)) return json(res, 400, { error: 'الرابط المخصص: أحرف إنجليزية صغيرة وأرقام وشرطات فقط' });
       const rows = await scoped(mid, `branches?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'الفرع غير موجود' });
       return json(res, 200, { branch: rows[0], join_url: `${baseUrl(req)}/join/${rows[0].join_slug}` });
+    }
+    if (p === '/api/merchant/branches' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم الفرع مطلوب' });
+      const existing = await scoped(mid, `branches?merchant_id=eq.${mid}&select=id`);
+      const cap = BRANCH_CAP[merchant.plan] ?? 1;
+      if ((existing || []).length >= cap) return json(res, 403, { error: `بلغت حد الفروع لباقتك (${cap}). رقِّ إلى باقة سلاسل لفروع غير محدودة` });
+      const city = String(b.city || 'الدمام').trim();
+      const lat = Number(b.lat ?? 26.4367), lng = Number(b.lng ?? 50.1030), radius = Number(b.radius_m ?? 120);
+      if (radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
+      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, lat, lng, radius_m: radius } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'branch_create', entity: 'branches', entity_id: row.id, merchant_id: mid, details: { name, city } } }).catch(() => {});
+      return json(res, 201, { branch: row, join_url: `${baseUrl(req)}/join/${row.join_slug}`, cap: cap === Infinity ? null : cap, used: (existing || []).length + 1 });
     }
     if (p === '/api/merchant/program' && method === 'PUT') {
       guardCsrf(req); const b = await readBody(req); const programs = await scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=id&order=created_at.asc&limit=1`);
@@ -537,7 +565,7 @@ async function api(req, res, u) {
     }
     m = p.match(/^\/api\/merchant\/campaigns\/([0-9a-f-]{36})$/);
     if (m && method === 'PUT') {
-      guardCsrf(req); const features = await featuresFor(merchant.plan); if (!features.campaigns) return json(res, 403, { error: 'المناسبات التلقائية متاحة في باقة إبداع فأعلى' });
+      guardCsrf(req); await requireFeature(merchant, 'campaigns', 'المناسبات التلقائية متاحة في باقة إبداع فأعلى');
       const b = await readBody(req); const patch = {}; if (b.active !== undefined) patch.active = !!b.active; if (b.message_template !== undefined) patch.message_template = String(b.message_template);
       const rows = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'الحملة غير موجودة' });
@@ -550,7 +578,8 @@ async function api(req, res, u) {
   if (p.startsWith('/api/provider/')) {
     await requireRole(req, 'provider');
     if (p === '/api/provider/overview' && method === 'GET') {
-      const merchants = await one('merchant_stats?select=*&order=created_at.desc');
+      const archivedIds = await archivedMerchantIds();
+      const merchants = (await one('merchant_stats?select=*&order=created_at.desc')).filter(x => !archivedIds.has(x.id));
       const totals = { merchants: merchants.length, active: merchants.filter(x => x.status === 'active').length, trial: merchants.filter(x => x.status === 'trial').length, suspended: merchants.filter(x => x.status === 'suspended').length,
         customers: merchants.reduce((a, x) => a + Number(x.customers_total || 0), 0), cards: merchants.reduce((a, x) => a + Number(x.cards_active || 0), 0),
         stamps_today: merchants.reduce((a, x) => a + Number(x.stamps_today || 0), 0), links_activated: merchants.reduce((a, x) => a + Number(x.links_activated || 0), 0) };
@@ -561,7 +590,9 @@ async function api(req, res, u) {
       const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status'); const plan = u.searchParams.get('plan');
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
       if (status) params.set('status', `eq.${status}`); if (plan) params.set('plan', `eq.${plan}`); if (q) params.set('name', `ilike.*${q}*`);
-      const rows = await one(`merchant_stats?${params}`); return json(res, 200, { rows });
+      let rows = await one(`merchant_stats?${params}`);
+      if (u.searchParams.get('include_archived') !== '1') { const archivedIds = await archivedMerchantIds(); rows = rows.filter(x => !archivedIds.has(x.id)); }
+      return json(res, 200, { rows });
     }
     if (p === '/api/provider/merchants' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم التاجر مطلوب' });
@@ -585,9 +616,19 @@ async function api(req, res, u) {
       if (b.plan !== undefined && ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan)) patch.plan = b.plan;
       if (b.status !== undefined && ['trial', 'active', 'suspended'].includes(b.status)) patch.status = b.status;
       if (b.trial_ends_at !== undefined) patch.trial_ends_at = b.trial_ends_at || null;
+      if (b.archived_at !== undefined) patch.archived_at = b.archived_at || null; /* استعادة: archived_at=null */
       const rows = await one(`merchants?id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'التاجر غير موجود' });
       return json(res, 200, { merchant: rows[0] });
+    }
+    if (m && method === 'DELETE') {
+      guardCsrf(req); const mid = m[1]; await merchantOr404(mid);
+      const rows = await one(`merchants?id=eq.${mid}`, { method: 'PATCH', prefer: 'return=representation', body: { archived_at: new Date().toISOString(), status: 'suspended' } });
+      /* أبطل كل جلسات التاجر فورًا عند الأرشفة */
+      const accs = await one(`portal_accounts?merchant_id=eq.${mid}&select=id,session_version`);
+      for (const a of accs || []) { await sb(`portal_accounts?id=eq.${a.id}`, { method: 'PATCH', body: { active: false, session_version: (a.session_version || 0) + 1 } }); accountCache.delete(a.id); }
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'merchant_archive', entity: 'merchants', entity_id: mid, merchant_id: mid, details: {} } }).catch(() => {});
+      return json(res, 200, { ok: true, archived: true, merchant: rows[0] });
     }
     m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/access-code$/);
     if (m && method === 'POST') {

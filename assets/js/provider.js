@@ -1,7 +1,14 @@
 'use strict';
 /* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
 let CURRENT = null, currentPage = 'overview';
-async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage('overview'); }
+async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage('overview'); }
+function bindTheme() {
+  const btn = $('#themeBtn'); if (!btn) return;
+  const apply = th => { document.documentElement.setAttribute('data-theme', th); btn.textContent = th === 'dark' ? '☀️' : '🌙'; btn.title = th === 'dark' ? t('theme.toLight') : t('theme.toDark'); };
+  let cur = 'light'; try { cur = localStorage.getItem('basma_theme') || 'light'; } catch (e) {}
+  apply(cur);
+  btn.addEventListener('click', () => { cur = cur === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('basma_theme', cur); } catch (e) {} apply(cur); });
+}
 function onLangChange() { showPage(currentPage); if (CURRENT && $('#mDrawer').classList.contains('show')) renderMerchantDrawer(); }
 function bindNav() {
   $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
@@ -87,12 +94,13 @@ function renderMerchantDrawer() {
   $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdAccess').innerHTML = `<div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
   $('#mdReissue').addEventListener('click', reissueCode);
-  $('#mdActions').innerHTML = `<button class="btn danger" id="mdSuspend">${x.status === 'suspended' ? t('md.reactivate') : t('md.suspend')}</button><div style="flex:1"></div><button class="btn ghost" id="mdCloseFt">${t('action.close')}</button>`;
-  $('#mdSuspend').addEventListener('click', toggleSuspend); $('#mdCloseFt').addEventListener('click', () => drawer('mDrawer', false));
+  $('#mdActions').innerHTML = `<button class="btn danger" id="mdSuspend">${x.status === 'suspended' ? t('md.reactivate') : t('md.suspend')}</button><button class="btn danger" id="mdArchive">${t('md.archive')}</button><div style="flex:1"></div><button class="btn ghost" id="mdCloseFt">${t('action.close')}</button>`;
+  $('#mdSuspend').addEventListener('click', toggleSuspend); $('#mdArchive').addEventListener('click', archiveMerchant); $('#mdCloseFt').addEventListener('click', () => drawer('mDrawer', false));
 }
 async function reloadCurrent() { const r = await api('/api/provider/merchants?limit=200'); CURRENT = r.rows.find(x => x.id === CURRENT.id); renderMerchantDrawer(); }
 async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, provider_notes: $('#mdENotes').value || null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
 async function toggleSuspend() { const next = CURRENT.status === 'suspended' ? 'active' : 'suspended'; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { status: next } }); toast(next === 'suspended' ? t('toast.suspended') : t('toast.reactivated'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
+async function archiveMerchant() { if (!confirm(t('md.archiveConfirm'))) return; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'DELETE' }); toast(t('toast.merchantArchived'), 'ok'); drawer('mDrawer', false); CURRENT = null; loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
 async function reissueCode() { try { const r = await api('/api/provider/merchants/' + CURRENT.id + '/access-code', { method: 'POST', body: {} }); $('#mdCode').innerHTML = `<div class="alert ok">${t('md.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`; } catch (e) { toast(e.message, 'bad'); } }
 async function loadMerchantCustomers() {
   const r = await api('/api/provider/merchants/' + CURRENT.id + '/customers');

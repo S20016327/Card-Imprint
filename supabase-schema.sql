@@ -28,7 +28,8 @@ create table if not exists public.merchants (
   status text default 'trial'::text not null,
   provider_notes text,
   trial_ends_at timestamptz default (now() + '14 days'::interval),
-  updated_at timestamptz default now() not null
+  updated_at timestamptz default now() not null,
+  archived_at timestamptz
 );
 
 create table if not exists public.branches (
