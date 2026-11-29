@@ -133,7 +133,7 @@ function buildCardData({ merchant, card, branch, origin }) {
       type: 'loyalty', subType: 'others',
       data: [{
         refId, createdAt: now, updatedAt: now, language: 'ar', attributes: attrs,
-        localization: [{ language: 'en', attributes: { title: String(merchant.name || 'Basma Ibdaa').slice(0, 32), providerName: 'Basma Ibdaa', subtitle1: ('Loyalty · ' + (card.first_name || '')).slice(0, 32) } }]
+        localization: [{ language: 'en', attributes: { title: String(merchant.name || 'Imprint Creative').slice(0, 32), providerName: 'Imprint Creative', subtitle1: ('Loyalty · ' + (card.first_name || '')).slice(0, 32) } }]
       }]
     }
   };

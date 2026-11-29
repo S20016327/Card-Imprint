@@ -1,5 +1,5 @@
 'use strict';
-/* Basma Ibdaa — customer pages core (app / join / card). Arabic default, English via toggle. Numbers always Latin (0-9). */
+/* Imprint Creative — customer pages core (app / join / card). Arabic default, English via toggle. Numbers always Latin (0-9). */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,24 +40,24 @@ const DICT = {
   'rel.now':'الآن','rel.m':'قبل {n} د','rel.h':'قبل {n} س','rel.d':'قبل {n} يوم'
  },
  en: {
-  'brand':'Basma Ibdaa','a.walletSub':'Your card wallet','a.signout':'Sign out',
+  'brand':'Imprint Creative','a.walletSub':'Your card wallet','a.signout':'Sign out',
   'a.welcome':'Welcome','a.loginSub':'Sign in with your phone to reach your loyalty cards','a.phone':'Phone number','a.sendCode':'Send code',
   'a.enterCode':'Enter the code sent to','a.confirm':'Verify & sign in','a.resend':'Resend code','a.changePhone':'Change number',
   'a.otpNote':'🔒 One-time code, valid for 10 minutes. No password needed.','a.devCode':'Demo code:','a.sixDigits':'Enter all 6 digits','a.newCodeSent':'New code sent',
   'a.hi':'Hi','a.walletSub2':'Your loyalty cards across stores','a.noCards':'No cards yet.<br>Ask your favorite store for a card link.',
-  'a.back':'← Back to wallet','a.basmaCard':'Basma card ·','a.activateHint':'Activate your card to start collecting stamps.','a.activate':'Activate card',
+  'a.back':'← Back to wallet','a.basmaCard':'Imprint card ·','a.activateHint':'Activate your card to start collecting stamps.','a.activate':'Activate card',
   'a.cardActive':'✅ Your card is active — show it on your next visit.','a.privacy':'Privacy preferences',
   'a.locConsent':'📍 Smart-circle nudge near the branch (optional)','a.contactConsent':'🎉 Occasion offers (max one message per week)',
   'a.savePrefs':'Save preferences','a.activity':'Activity','a.visitStamp':'Visit stamp','a.redeem':'Redeemed:','a.noActivity':'No activity yet.',
   'a.activated':'Activated ✅','a.prefsSaved':'Preferences saved','a.welcomeToast':'Welcome 👋',
-  'a.foot':'Basma Ibdaa · Every visit leaves a mark ☕',
+  'a.foot':'Imprint Creative · Every visit leaves a mark ☕',
   'j.title':'Sign up & get your card','j.intro':'Register your mark and get your loyalty card instantly —','j.stamps':'{n} stamps →','j.rewardFallback':'your reward',
   'j.name':'Your name *','j.namePh':'e.g. Sara','j.phone':'Phone','j.email':'Email',
   'j.loc':'📍 Enable the “your mark is one stamp away” nudge when I am near the branch (optional — works from the lock screen, only with your consent)',
   'j.contact':'🎉 I agree to receive occasion offers (at most one message per week, nothing at night)',
   'j.pdpl':'Your data is protected under the Personal Data Protection Law (PDPL) — you can withdraw consent or delete your data at any time.',
-  'j.submit':'Create my Basma card 🎫','j.creating':'Creating your card…','j.foot':'Basma Ibdaa · Every visit leaves a mark',
-  'c.title':'Basma card','c.ready':'Your card is ready! Activate it to start counting stamps ☕','c.activate':'Activate card ✅',
+  'j.submit':'Create my Imprint card 🎫','j.creating':'Creating your card…','j.foot':'Imprint Creative · Every visit leaves a mark',
+  'c.title':'Imprint card','c.ready':'Your card is ready! Activate it to start counting stamps ☕','c.activate':'Activate card ✅',
   'c.saved':'Your mark is saved with us','c.savedSub':'Show this card when you order — every visit adds a stamp, and when complete your reward is ready.',
   'c.loc':'📍 “One stamp away” nudge near the branch (optional)','c.contact':'🎉 Occasion offers (max one message per week)',
   'c.demoNote':'In this demo the card is saved here; Apple/Google Wallet passes arrive with the wallet integration.',
@@ -123,7 +123,7 @@ function roleHome(r) { return r === 'provider' ? '/provider.html' : r === 'staff
 function requireAuth(role) { const loginUrl = role === 'provider' ? '/provider-login.html' : role === 'staff' ? '/staff-login.html' : '/login.html'; return api('/api/auth/me').then(me => { if (role && me.role !== role) { location.href = roleHome(me.role); throw new Error('role_mismatch'); } return me; }).catch(e => { if (e.status === 401) { location.href = loginUrl + '?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
 function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = location.pathname.includes('provider') ? '/provider-login.html' : location.pathname.includes('staff') ? '/staff-login.html' : '/login.html'; }); }
 function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
-function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Basma Ibdaa.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
+function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
 
 /* ---- Health monitor (wave 2): poll /api/health every 60s; show an Arabic maintenance overlay if the DB/API is down. ---- */
 (function healthMonitor() {

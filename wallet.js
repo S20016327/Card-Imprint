@@ -84,7 +84,7 @@ function buildClass({ issuerId, merchant, origin }) {
       contentDescription: { defaultValue: { language: 'ar', value: 'شعار المتجر' } }
     },
     hexBackgroundColor: BRAND.green,
-    localizedIssuerName: { defaultValue: { language: 'ar', value: 'بصمة إبداع' }, translatedValues: [{ language: 'en', value: 'Basma Ibdaa' }] },
+    localizedIssuerName: { defaultValue: { language: 'ar', value: 'بصمة إبداع' }, translatedValues: [{ language: 'en', value: 'Imprint Creative' }] },
     localizedProgramName: { defaultValue: { language: 'ar', value: merchant.name || 'كارت البصمة' } },
     country: 'SA',
     allowMultipleUsersPerObject: false

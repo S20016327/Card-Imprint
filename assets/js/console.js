@@ -1,5 +1,5 @@
 'use strict';
-/* Basma Ibdaa — Bilingual Console core. Arabic default, English via toggle. Numbers always Latin (0-9). */
+/* Imprint Creative — Bilingual Console core. Arabic default, English via toggle. Numbers always Latin (0-9). */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,7 +99,7 @@ const DICT = {
   'rel.now':'الآن','rel.m':'{n} د','rel.h':'{n} س','rel.d':'{n} يوم'
  },
  en: {
-  'brand':'Basma Ibdaa','brand.merchant':'Merchant Console','brand.provider':'Provider Console',
+  'brand':'Imprint Creative','brand.merchant':'Merchant Console','brand.provider':'Provider Console',
   'nav.daily':'Daily','nav.overview':'Overview','nav.customers':'Customers','nav.links':'Card links','nav.setup':'Loyalty setup','nav.program':'Stamp program','nav.circle':'Smart circle','nav.campaigns':'Occasions','nav.plan':'Plan & billing','nav.team':'Team','nav.api':'Integrations','nav.platform':'Platform','nav.merchants':'Merchants','nav.onboard':'Onboard merchant','nav.plans':'Plans & permissions','nav.audit':'Platform audit','plans.title':'Plan & feature matrix','plans.sub':'Full control of each plan’s features — applied instantly to all merchants','plans.feature':'Feature','plans.updated':'Feature updated','audit.title':'Platform audit trail','audit.sub':'All configuration and identity actions across the platform','audit.when':'When','audit.actor':'Actor','audit.action':'Action','audit.entity':'Entity','audit.none':'No actions yet.',
   'crumb.merchant':'Merchant console','crumb.provider':'Provider console','side.provider':'Service provider','side.platform':'Platform administration',
   'action.signout':'Sign out','theme.toDark':'Dark mode','theme.toLight':'Light mode','action.addCustomer':'+ Add customer','action.onboard':'+ Onboard','action.refresh':'Refresh','action.copy':'Copy','action.save':'Save','action.cancel':'Cancel','action.close':'Close','action.open':'Open','action.export':'⬇ Export CSV','export.all':'Include contacts without marketing consent',
@@ -142,7 +142,7 @@ const DICT = {
   'md.branches':'Branches & location','md.branchesSub':'Fix a branch name, city or coordinates — customers see it immediately',
   'md.addBranch':'Add branch','md.branchSaved':'Branch saved','md.noBranches':'No branches for this merchant',
   'md.art':'Card design','md.artSub':'Uploaded by the provider, shown on every customer card of this store','md.artUpload':'Upload image',
-  'md.artReplace':'Replace image','md.artDelete':'Delete design','md.artNone':'No custom design — the default Basma card is used',
+  'md.artReplace':'Replace image','md.artDelete':'Delete design','md.artNone':'No custom design — the default Imprint card is used',
   'md.artGate':'🔒 Custom card design is available on paid plans (Athar/Ibdaa/Chains). Upgrade the merchant to enable it.',
   'md.artHint':'PNG, JPG or WebP · up to 1.5 MB · auto-compressed in the browser · preferred 1000×600',
   'md.artUploaded':'Card design uploaded ✅','md.artDeleted':'Design deleted','md.artTooBig':'Image too large — pick a smaller one',
@@ -214,7 +214,7 @@ function roleHome(r) { return r === 'provider' ? '/provider.html' : r === 'staff
 function requireAuth(role) { const loginUrl = role === 'provider' ? '/provider-login.html' : role === 'staff' ? '/staff-login.html' : '/login.html'; return api('/api/auth/me').then(me => { if (role && me.role !== role) { location.href = roleHome(me.role); throw new Error('role_mismatch'); } return me; }).catch(e => { if (e.status === 401) { location.href = loginUrl + '?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
 function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = location.pathname.includes('provider') ? '/provider-login.html' : location.pathname.includes('staff') ? '/staff-login.html' : '/login.html'; }); }
 function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
-function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Basma Ibdaa.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
+function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
 /* ---- SVG charts (bilingual labels, Latin numbers) ---- */
 function sparkline(values, color = '#135643') { const w = 78, h = 30, max = Math.max(1, ...values), n = values.length; const pts = values.map((v, i) => `${(i / (n - 1 || 1) * w).toFixed(1)},${(h - 3 - (v / max) * (h - 6)).toFixed(1)}`).join(' '); return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
 function barsChart(days) { const max = Math.max(1, ...days.map(d => d.stamps + d.redemptions)); const cols = days.map(d => { const sh = Math.round(d.stamps / max * 130), rh = Math.round(d.redemptions / max * 130); const lbl = new Date(d.date + 'T00:00:00').toLocaleDateString(dateLoc(), { weekday: 'short' }); return `<div class="col" title="${d.date}: ${d.stamps} / ${d.redemptions}"><div class="stack"><div class="seg s" style="height:${sh}px"></div><div class="seg r" style="height:${rh}px"></div></div><div class="xl">${lbl}</div></div>`; }).join(''); return `<div class="bars">${cols}</div><div class="legend"><span class="k"><span class="sw" style="background:var(--green)"></span>${t('chart.stamps')}</span><span class="k"><span class="sw" style="background:var(--gold)"></span>${t('chart.redemptions')}</span></div>`; }
