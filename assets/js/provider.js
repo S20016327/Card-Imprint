@@ -1,7 +1,7 @@
 'use strict';
 /* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
 let CURRENT = null, currentPage = 'overview';
-async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage('overview'); }
+async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
   const apply = th => { document.documentElement.setAttribute('data-theme', th); btn.textContent = th === 'dark' ? '☀️' : '🌙'; btn.title = th === 'dark' ? t('theme.toLight') : t('theme.toDark'); };
@@ -10,6 +10,11 @@ function bindTheme() {
   btn.addEventListener('click', () => { cur = cur === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('basma_theme', cur); } catch (e) {} apply(cur); });
 }
 function onLangChange() { showPage(currentPage); if (CURRENT && $('#mDrawer').classList.contains('show')) renderMerchantDrawer(); }
+/* تغيّر الهاش داخل نفس الصفحة يفتح الصفحة المطلوبة (روابط مباشرة + زر الرجوع). */
+window.addEventListener('hashchange', () => {
+  const h = String(location.hash || '').replace('#', '').trim();
+  if (PROVIDER_PAGES.includes(h) && h !== currentPage) showPage(h);
+});
 function bindNav() {
   $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
   $('#goOnboard').addEventListener('click', () => showPage('onboard'));
@@ -28,6 +33,44 @@ async function showPage(page) {
   if (page === 'plans') await loadPlans();
   if (page === 'audit') await loadAudit();
   if (page === 'onboard' && obPicker) obPicker.refresh();
+  if (page === 'wallets') await loadWallets();
+}
+/* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'plans', 'audit'];
+function initialPage() {
+  const h = String(location.hash || '').replace('#', '').trim();
+  return PROVIDER_PAGES.includes(h) ? h : 'overview';
+}
+/* ----- محافظ الجوال: حالة الربط + اختبار فعلي ----- */
+async function loadWallets() {
+  const box = $('#walGrid'); box.innerHTML = `<div class="empty">${t('toast.loadFail')}…</div>`;
+  let st;
+  try { st = await api('/api/provider/wallet/status'); } catch (e) { box.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const g = st.google;
+  box.innerHTML = `<div class="wal-card">
+      <h4>🟢 Google Wallet</h4>
+      <span class="st ${g.enabled ? 'on' : 'off'}">${g.enabled ? t('wal.on') : t('wal.off')}</span>
+      <div class="wal-kv"><b>${t('wal.issuer')}:</b> ${esc(g.issuer_id || '—')}<br>
+        <b>${t('wal.sa')}:</b> ${esc(g.service_account_email || '—')}<br>
+        ${g.missing_env && g.missing_env.length ? `<b>${t('wal.missing')}:</b> <span class="mono">${esc(g.missing_env.join(', '))}</span>` : ''}</div>
+      <div class="wal-note" style="margin-top:10px">${esc(g.demo_mode_note || '')}</div>
+    </div>
+    <div class="wal-card"><h4>💳 Apple Wallet</h4><span class="st off">${t('wal.off')}</span><div class="wal-kv">${esc(st.apple.requires)}</div></div>
+    <div class="wal-card"><h4>🔵 Samsung Wallet</h4><span class="st off">${t('wal.off')}</span><div class="wal-kv">${esc(st.samsung.requires)}</div></div>
+    <div class="wal-card"><h4>📲 ${t('wal.homeTitle')}</h4><span class="st on">${t('wal.on')}</span><div class="wal-kv">${t('wal.homeNote')}</div></div>`;
+  const vb = $('#walVerify'), rb = $('#walRefresh');
+  if (rb) rb.onclick = () => loadWallets();
+  if (vb) vb.onclick = async () => {
+    vb.disabled = true; $('#walResult').innerHTML = '';
+    try {
+      let mid = null;
+      try { const ms = await api('/api/provider/merchants?limit=1'); mid = (ms.rows && ms.rows[0] && ms.rows[0].id) || null; } catch {}
+      const r = await api('/api/provider/wallet/google/verify', { method: 'POST', body: { merchant_id: mid } });
+      $('#walResult').innerHTML = `<div class="alert ok">${t('wal.ok')}</div><div class="wal-pre">${esc(JSON.stringify(r, null, 1))}</div>`;
+    } catch (e) {
+      $('#walResult').innerHTML = `<div class="alert bad">${t('wal.fail')}: ${esc(e.message)}</div>` + (e.data ? `<div class="wal-pre">${esc(JSON.stringify(e.data, null, 1))}</div>` : '');
+    } finally { vb.disabled = false; }
+  };
 }
 /* ----- سلطة المزوّد العليا: مصفوفة الباقات/المزايا + سجلّ التدقيق ----- */
 function featLabel(f) { const k = 'feat.' + f, s = t(k); return s === k ? f : s; }

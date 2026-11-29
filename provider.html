@@ -7,6 +7,7 @@
 <link rel="icon" href="/logo-icon.png">
 <link rel="stylesheet" href="/assets/css/console.css?v=14">
 <link rel="stylesheet" href="/assets/css/geo.css?v=14">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=14">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{if(localStorage.getItem('basma_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 </head>
@@ -19,6 +20,7 @@
       <a href="#overview" data-page="overview" class="active"><span class="ic">◆</span> <span data-i18n="nav.overview">نظرة عامة</span></a>
       <a href="#merchants" data-page="merchants"><span class="ic">🏬</span> <span data-i18n="nav.merchants">التجار</span></a>
       <a href="#onboard" data-page="onboard"><span class="ic">＋</span> <span data-i18n="nav.onboard">تسجيل تاجر</span></a>
+      <a href="#wallets" data-page="wallets"><span class="ic">📲</span> <span data-i18n="nav.wallets">محافظ الجوال</span></a>
       <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
     </nav>
@@ -72,6 +74,30 @@
           </form>
           <div id="obResult" style="margin-top:14px"></div>
         </div></div>
+      </section>
+      <section class="page" id="page-wallets">
+        <div class="alert" style="margin-bottom:16px" data-i18n="wal.intro">📲 إصدار كارت الولاء إلى محفظة الجوال. Google Wallet مجاني ويحتاج حساب مُصدِر مرة واحدة، وApple/Samsung يحتاجان حسابًا وشهادة.</div>
+        <div class="wal-grid" id="walGrid"></div>
+        <div class="card" style="margin-top:16px">
+          <div class="hd"><h3 data-i18n="wal.setupTitle">خطوات تفعيل Google Wallet</h3><span class="sub" data-i18n="wal.setupSub">مرة واحدة فقط — بعدها كل كارت يُصدر بضغطة</span></div>
+          <div class="bd">
+            <ol class="wal-steps" style="font-size:13.5px">
+              <li data-i18n="wal.s1">أنشئ مشروعًا في Google Cloud وفعّل «Google Wallet API».</li>
+              <li data-i18n="wal.s2">أنشئ Service Account وحمّل مفتاح JSON.</li>
+              <li data-i18n="wal.s3">سجّل حساب مُصدِر في Google Pay &amp; Wallet Console وانسخ Issuer ID.</li>
+              <li data-i18n="wal.s4">أضف بريد حساب الخدمة كمستخدم Developer في نفس الكونسول.</li>
+              <li data-i18n="wal.s5">أضف بريدك الشخصي كمستخدم اختبار (الوضع التجريبي) ليُقبل الحفظ على جهازك.</li>
+              <li data-i18n="wal.s6">أضف المتغيّرين في Vercel ثم أعد النشر، واضغط «اختبار الربط» بالأسفل.</li>
+            </ol>
+            <div class="wal-pre" style="margin-top:12px">GOOGLE_WALLET_ISSUER_ID=3388000000XXXXXXXXX
+GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+              <button class="btn" id="walVerify" data-i18n="wal.verify">اختبار الربط</button>
+              <button class="btn ghost" id="walRefresh" data-i18n="action.refresh">تحديث</button>
+            </div>
+            <div id="walResult" style="margin-top:12px"></div>
+          </div>
+        </div>
       </section>
       <section class="page" id="page-plans">
         <div class="card"><div class="hd"><h3 data-i18n="plans.title">مصفوفة الباقات والمزايا</h3><span class="sub" data-i18n="plans.sub">تحكّم كامل بمزايا كل باقة — يُطبّق فورًا على كل التجار</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="plansRefresh" data-i18n="action.refresh">تحديث</button></div>

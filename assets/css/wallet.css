@@ -1,0 +1,41 @@
+/* بصمة إبداع · كارت المحفظة: QR + أزرار الإضافة + التثبيت على الشاشة الرئيسية */
+
+.wal-box{border:1px solid var(--line,#E6DCC6);border-radius:var(--radius,18px);background:var(--card,#fff);padding:16px;margin-top:16px}
+.wal-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:var(--green,#135643);margin-bottom:12px}
+.wal-qr{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px;border-radius:16px;background:#fff;border:1px dashed var(--line,#E6DCC6)}
+.wal-qr .qr{width:190px;height:190px;display:block}
+.wal-qr .qr svg,.wal-qr .qr img{width:100%;height:100%;display:block}
+.wal-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--muted,#64766D);direction:ltr;word-break:break-all;text-align:center}
+.wal-hint{font-size:12.5px;color:var(--muted,#64766D);text-align:center;line-height:1.7}
+
+.wal-actions{display:grid;gap:10px;margin-top:14px}
+.wal-btn{display:flex;align-items:center;gap:11px;width:100%;min-height:54px;padding:10px 14px;border-radius:14px;border:1px solid transparent;
+  font-family:var(--font-ui,inherit);font-size:15px;font-weight:700;cursor:pointer;text-decoration:none;text-align:start;transition:.15s}
+.wal-btn .ic{font-size:21px;line-height:1}
+.wal-btn .tx{flex:1;display:block}
+.wal-btn .tx small{display:block;font-size:11.5px;font-weight:500;opacity:.75;margin-top:2px}
+.wal-btn.google{background:#1F1F1F;color:#fff;border-color:#1F1F1F}
+.wal-btn.google:hover{background:#000}
+.wal-btn.install{background:var(--green,#135643);color:#fff}
+.wal-btn.install:hover{background:var(--green-2,#1A6B54)}
+.wal-btn.ios{background:var(--soft,#FBF7EC);color:var(--green,#135643);border-color:var(--line,#E6DCC6)}
+.wal-btn.soon{background:#F4F1E8;color:#8A9691;border-color:var(--line,#E6DCC6);cursor:default}
+.wal-btn.soon .tx small{opacity:.9}
+.wal-btn:disabled{opacity:.6;cursor:not-allowed}
+
+.wal-note{margin-top:12px;padding:11px 13px;border-radius:12px;background:var(--warn-bg,#FFF4D6);border:1px solid #EBD79A;color:#7A5400;font-size:12.5px;line-height:1.75}
+.wal-note.ok{background:var(--ok-bg,#E6F4EC);border-color:#BFE3CE;color:#1F7A4D}
+.wal-steps{margin:8px 0 0;padding-inline-start:20px;font-size:12.5px;line-height:1.9}
+.wal-steps li{margin:3px 0}
+
+/* لوحة المزود: حالة ربط المحافظ */
+.wal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.wal-card{border:1px solid var(--line,#E6DCC6);border-radius:16px;background:#fff;padding:16px}
+.wal-card h4{margin:0 0 6px;font-size:16px;color:var(--green,#135643);display:flex;align-items:center;gap:8px}
+.wal-card .st{font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px;display:inline-block;margin-bottom:10px}
+.wal-card .st.on{background:#E6F4EC;color:#1F7A4D;border:1px solid #BFE3CE}
+.wal-card .st.off{background:#FFF4D6;color:#9A6B00;border:1px solid #EBD79A}
+.wal-kv{font-size:13px;color:var(--muted,#64766D);line-height:1.9;word-break:break-all}
+.wal-kv b{color:var(--text,#24352E);font-weight:600}
+.wal-pre{background:#F6F2E6;border:1px solid var(--line,#E6DCC6);border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:12px;direction:ltr;text-align:left;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#24352E}

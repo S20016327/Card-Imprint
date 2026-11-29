@@ -11,7 +11,12 @@ async function init() {
   applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindAdd(); bindDrawer(); bindFilters();
   $('#sideMerchant').textContent = MERCHANT.name;
   await loadSettings();
-  await showPage('overview');
+  await showPage(initialMerchantPage());
+}
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'plan'];
+function initialMerchantPage() {
+  const h = String(location.hash || '').replace('#', '').trim();
+  return MERCHANT_PAGES.includes(h) ? h : 'overview';
 }
 function onLangChange() {
   $('#sideMeta').innerHTML = `${badge(planName(MERCHANT.plan), 'gold')} ${badge(merchantStatus(MERCHANT.status)[0], merchantStatus(MERCHANT.status)[1])}`;
@@ -19,6 +24,11 @@ function onLangChange() {
   showPage(currentPage);
   if (current && $('#custDrawer').classList.contains('show')) renderDrawer();
 }
+/* تغيّر الهاش داخل نفس الصفحة يفتح الصفحة المطلوبة (روابط مباشرة + زر الرجوع). */
+window.addEventListener('hashchange', () => {
+  const h = String(location.hash || '').replace('#', '').trim();
+  if (MERCHANT_PAGES.includes(h) && h !== currentPage) showPage(h);
+});
 function bindNav() {
   $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
   $('#ovRefresh').addEventListener('click', () => loadOverview());
