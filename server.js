@@ -15,7 +15,7 @@ const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SECRET = process.env.PORTAL_SECRET || '';
 if (!SB_URL || !SB_KEY || !SECRET) {
   console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_KEY / PORTAL_SECRET');
-  process.exit(1);
+  if (require.main === module) process.exit(1); else throw new Error('Missing SUPABASE_URL / SUPABASE_SERVICE_KEY / PORTAL_SECRET');
 }
 /* P0-1: dev OTP is opt-in AND never in production. Production without an SMS sender ⇒ 503, never leak the code. */
 const DEV_OTP = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_OTP === '1';
@@ -27,6 +27,8 @@ const keyHash = s => crypto.createHmac('sha256', PEPPER).update(String(s)).diges
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 /* Render يضبط RENDER_EXTERNAL_URL تلقائيًا إلى رابط الخدمة العام؛ نضيفه للأصول المسموحة حتى يعمل CSRF دون ضبط يدوي. */
 if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL.trim(); if (u && !ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); }
+/* Vercel يضبط VERCEL_PROJECT_PRODUCTION_URL / VERCEL_URL تلقائيًا؛ نضيفهما للأصول المسموحة ليعمل CSRF دون ضبط يدوي. */
+for (const k of ['VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_URL']) { const v = (process.env[k] || '').trim(); if (v) { const u = v.startsWith('http') ? v : 'https://' + v; if (!ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); } }
 /* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
 const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches'];
@@ -65,6 +67,11 @@ function json(res, code, obj) {
   res.end(body);
 }
 function readBody(req) {
+  /* Vercel serverless قد يحلّل الجسم مسبقًا (req.body) — نستخدمه إن وُجد بدل قراءة الدفق. */
+  if (req.body !== undefined && req.body !== null) {
+    try { return Promise.resolve(typeof req.body === 'string' ? (req.body ? JSON.parse(req.body) : {}) : req.body); }
+    catch { return Promise.reject(new Error('invalid_json')); }
+  }
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
@@ -986,7 +993,7 @@ function serveStatic(req, res, u) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function handler(req, res) {
   const u = new URL(req.url, 'http://local');
   try {
     if (u.pathname.startsWith('/api/')) return await api(req, res, u);
@@ -1003,5 +1010,10 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, code, { error: e.message || 'خطأ غير متوقع' });
   }
-});
-server.listen(PORT, HOST, () => console.log(`Basma portal on http://${HOST}:${PORT}`));
+}
+/* وضع الخادم المستقل (Render / محلي / حاوية): استمع على المنفذ. */
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, HOST, () => console.log(`Basma portal on http://${HOST}:${PORT}`));
+}
+/* وضع Vercel serverless: يُصدَّر المعالج كدالة (api/[...path].js). الملفات الثابتة تخدمها Vercel أصلًا. */
+module.exports = handler;

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/provider-login", "destination": "/provider-login.html" },
+    { "source": "/provider/login", "destination": "/provider-login.html" },
+    { "source": "/staff-login", "destination": "/staff-login.html" },
+    { "source": "/staff/login", "destination": "/staff-login.html" },
+    { "source": "/staff", "destination": "/staff.html" },
+    { "source": "/app", "destination": "/app.html" },
+    { "source": "/app/:path*", "destination": "/app.html" },
+    { "source": "/join/:path*", "destination": "/join.html" },
+    { "source": "/card/:path*", "destination": "/card.html" }
+  ]
+}
