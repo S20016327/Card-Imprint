@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /app
+Disallow: /login
+Disallow: /provider
+Disallow: /staff
+Disallow: /merchant
+Disallow: /card/
+Disallow: /join/
+Disallow: /login.html
+Disallow: /provider-login.html
+Disallow: /staff-login.html
+Disallow: /staff.html
+Disallow: /provider.html
+Disallow: /merchant.html
+Disallow: /app.html
+
+Sitemap: https://basma-portal-imprint-cr.vercel.app/sitemap.xml
