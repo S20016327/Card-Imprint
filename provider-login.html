@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title data-i18n="plogin.title">دخول المزوّد · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=21">
+<link rel="stylesheet" href="/assets/css/console.css?v=22">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -28,7 +28,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=21"></script>
+<script src="/assets/js/console.js?v=22"></script>
 <script>
 applyLang(); bindLang();
 $('#loginForm').addEventListener('submit', async e => {
@@ -38,5 +38,6 @@ $('#loginForm').addEventListener('submit', async e => {
 });
 api('/api/auth/me').then(r => { location.href = roleHome(r.role); }).catch(() => {});
 </script>
+<script src="/assets/js/monitor.js?v=22"></script>
 </body>
 </html>

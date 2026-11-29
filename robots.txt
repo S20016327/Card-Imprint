@@ -1,5 +1,9 @@
 User-agent: *
 Allow: /
+Allow: /privacy.html
+Allow: /terms.html
+Allow: /delete-data.html
+Allow: /status.html
 Disallow: /api/
 Disallow: /app
 Disallow: /login

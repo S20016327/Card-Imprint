@@ -40,6 +40,25 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
+/* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
+const APP_VERSION = 'v22';
+const ARCHIVE_RETENTION_DAYS = 30;
+const clientErrIp = new Map();  /* حد بلاغات أخطاء المتصفح: 30/دقيقة لكل IP */
+const delReqIp = new Map();     /* حد طلبات حذف البيانات: 5/ساعة لكل IP */
+let lastDownAlert = 0;
+function alertDown(path) {
+  const now = Date.now(); if (now - lastDownAlert < 600000) return; lastDownAlert = now;
+  const url = process.env.ALERT_WEBHOOK_URL; if (!url) return;
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '🚨 بصمة إبداع: قاعدة البيانات غير متاحة (' + path + ')', service: 'basma-portal', at: new Date().toISOString() }) }).catch(() => {});
+}
+/* ترويسات أمنية موحّدة. CSP يسمح بالموارد المحلية + OpenStreetMap للخرائط + محافظ/صور supabase، ويمنع التأطير الخارجي. */
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://*.openstreetmap.org; frame-ancestors 'self' https://*.e2b.app; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
+function applySecurityHeaders(res) {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+}
 /* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
 const PORTAL_SESSION_MS = 12 * 3600 * 1000;
 
@@ -311,6 +330,20 @@ async function requireFeature(merchant, key, msg) {
   return f;
 }
 /* معرّفات التجار المؤرشفين — لتصفيتهم من قوائم المزوّد دون تعديل view المملوكة لـ Imprint. */
+async function purgeExpiredArchived() {
+  const cutoff = new Date(Date.now() - ARCHIVE_RETENTION_DAYS * 864e5).toISOString();
+  const expired = await one(`merchants?archived_at=not.is.null&archived_at=lt.${cutoff}&select=id,name,archived_at`);
+  const purged = [];
+  for (const mm of expired || []) {
+    try {
+      await sb(`merchants?id=eq.${mm.id}`, { method: 'DELETE' }); /* ON DELETE CASCADE يمحو الفروع/العملاء/الكروت/الأختام */
+      await sb(`audit_log?merchant_id=eq.${mm.id}`, { method: 'DELETE' }).catch(() => {});
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'merchant_purged', entity: 'merchants', entity_id: mm.id, details: { name: mm.name, archived_at: mm.archived_at, retention_days: ARCHIVE_RETENTION_DAYS } } }).catch(() => {});
+      purged.push({ id: mm.id, name: mm.name });
+    } catch (e) { /* نتخطى عند الخطأ ولا نكسر النظرة العامة */ }
+  }
+  return { ok: true, purged, count: purged.length, retention_days: ARCHIVE_RETENTION_DAYS };
+}
 async function archivedMerchantIds() {
   const rows = await one('merchants?archived_at=not.is.null&select=id');
   return new Set((rows || []).map(x => x.id));
@@ -427,7 +460,7 @@ async function api(req, res, u) {
   const method = req.method;
   if (p === '/api/health') {
     const up = await dbPing();
-    return json(res, up ? 200 : 503, { ok: up, service: 'basma-portal', db: up ? 'up' : 'down', maintenance: !up });
+    return json(res, up ? 200 : 503, { ok: up, service: 'basma-portal', version: APP_VERSION, db: up ? 'up' : 'down', maintenance: !up, ts: new Date().toISOString(), uptime_s: Math.round(process.uptime()) });
   }
 
   if (p === '/api/auth/login' && method === 'POST') {
@@ -908,6 +941,7 @@ async function api(req, res, u) {
       return json(res, out.ok ? 200 : 400, out);
     }
     if (p === '/api/provider/overview' && method === 'GET') {
+      await purgeExpiredArchived().catch(() => {}); /* احتفاظ 30 يومًا: تنظيف آمن للمؤرشفات المنتهية */
       const archivedIds = await archivedMerchantIds();
       const merchants = (await one('merchant_stats?select=*&order=created_at.desc')).filter(x => !archivedIds.has(x.id));
       const totals = { merchants: merchants.length, active: merchants.filter(x => x.status === 'active').length, trial: merchants.filter(x => x.status === 'trial').length, suspended: merchants.filter(x => x.status === 'suspended').length,
@@ -915,6 +949,23 @@ async function api(req, res, u) {
         stamps_today: merchants.reduce((a, x) => a + Number(x.stamps_today || 0), 0), links_activated: merchants.reduce((a, x) => a + Number(x.links_activated || 0), 0) };
       const plans = {}; for (const x of merchants) plans[x.plan] = (plans[x.plan] || 0) + 1;
       return json(res, 200, { totals, plans, merchants });
+    }
+    if (p === '/api/provider/backup' && method === 'GET') {
+      const [merchants, branches, programs, features, audit, counts] = await Promise.all([
+        one('merchants?select=*&order=created_at.asc'),
+        one('branches?select=*&order=created_at.asc'),
+        one('loyalty_programs?select=*&order=created_at.asc'),
+        one('plan_features?select=*'),
+        one('audit_log?select=at,actor,action,entity,entity_id&order=at.desc&limit=500'),
+        one('merchant_stats?select=id,name,customers_total,cards_active,stamps_total')
+      ]);
+      const snapshot = { exported_at: new Date().toISOString(), version: APP_VERSION, merchants, branches, programs, plan_features: features, merchant_counts: counts, recent_audit: audit };
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="basma-backup-' + new Date().toISOString().slice(0, 10) + '.json"', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(snapshot, null, 2));
+    }
+    if (p === '/api/provider/purge-expired' && method === 'POST') {
+      guardCsrf(req);
+      return json(res, 200, await purgeExpiredArchived());
     }
     if (p === '/api/provider/merchants' && method === 'GET') {
       const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status'); const plan = u.searchParams.get('plan');
@@ -1249,6 +1300,28 @@ async function api(req, res, u) {
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }
 
+  /* ----- Public monitoring + PDPL data-deletion requests (Task-39) ----- */
+  if (p === '/api/public/client-error' && method === 'POST') {
+    const ip = clientIp(req); const now = Date.now(); const rec = clientErrIp.get(ip) || { n: 0, reset: now + 60000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 60000; } if (rec.n >= 30) return json(res, 429, { ok: false }); rec.n++; clientErrIp.set(ip, rec);
+    const b = await readBody(req, 2000).catch(() => ({}));
+    const msg = String(b.message || '').slice(0, 300), page = String(b.page || '').slice(0, 120), src = String(b.source || '').slice(0, 200);
+    if (!msg) return json(res, 400, { ok: false });
+    await one('audit_log', { method: 'POST', body: { actor: 'client', action: 'client_error', entity: 'page', entity_id: page, details: { message: msg, source: src, line: b.line || null } } }).catch(() => {});
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/public/data-deletion' && method === 'POST') {
+    guardCsrf(req);
+    const ip = clientIp(req); const now = Date.now(); const rec = delReqIp.get(ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 5) return json(res, 429, { error: 'محاولات كثيرة، حاول لاحقًا' }); rec.n++; delReqIp.set(ip, rec);
+    const b = await readBody(req, 4000).catch(() => ({}));
+    const contact = String(b.contact || '').trim().slice(0, 120), name = String(b.name || '').trim().slice(0, 80), note = String(b.note || '').trim().slice(0, 500);
+    if (!contact) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا للتواصل' });
+    const ref = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'data_deletion_request', entity: 'customer', entity_id: ref, details: { contact, name, note } } }).catch(() => {});
+    return json(res, 200, { ok: true, ref });
+  }
+
   /* ----- Public platform stats (aggregate only, no personal data) — landing «الأرقام تتكلم» ----- */
   if (p === '/api/public/stats' && method === 'GET') {
     const now = Date.now();
@@ -1359,6 +1432,7 @@ function serveStatic(req, res, u) {
 }
 
 async function handler(req, res) {
+  applySecurityHeaders(res);
   const u = new URL(req.url, 'http://local');
   /* Vercel: إعادة التوجيه /api/:path* -> /api/index?__path=... ؛ نعيد بناء المسار الأصلي. */
   if (process.env.VERCEL && u.searchParams.has('__path')) {
@@ -1374,8 +1448,9 @@ async function handler(req, res) {
     if (code >= 500 || e.details) {
       const ref = crypto.randomUUID();
       console.error(`[error ref=${ref}]`, e && e.stack || e);
+      one('audit_log', { method: 'POST', body: { actor: 'system', action: 'server_error', entity: 'request', entity_id: ref, details: { path: u.pathname, message: String(e && e.message || e).slice(0, 300) } } }).catch(() => {});
       /* If the database is unreachable, answer with a polite maintenance 503 (not a raw 500). */
-      if (!(await dbPing())) return json(res, 503, { error: T(req, 'الخدمة تحت الصيانة المؤقتة، نعود قريبًا', 'Service under temporary maintenance, back soon'), maintenance: true, ref });
+      if (!(await dbPing())) { alertDown(u.pathname); return json(res, 503, { error: T(req, 'الخدمة تحت الصيانة المؤقتة، نعود قريبًا', 'Service under temporary maintenance, back soon'), maintenance: true, ref }); }
       return json(res, code >= 500 ? code : 500, { error: T(req, 'حدث خطأ غير متوقع', 'Unexpected error'), ref });
     }
     return json(res, code, { error: e.message || 'خطأ غير متوقع' });

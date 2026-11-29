@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-skin="clean">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="index, follow">
+<title>حالة الخدمة — بصمة إبداع</title>
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/skin.css?v=22">
+<style>
+:root{--green:#135643;--green2:#1A6B54;--dark:#0E4436;--gold:#E0A93B;--goldD:#C29538;--goldS:#FBF1DC;--bg:#F5F7FA;--card:#FFF;--ink:#1A2B33;--muted:#6B7C86;--line:#E7EDF2;--soft:#F4F8F6;--ok:#1A7A52;--okS:#EAF5EF}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'IBM Plex Sans Arabic',Tahoma,'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.9}
+.wrap{max-width:820px;margin:0 auto;padding:0 22px}
+.top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+.top .wrap{display:flex;align-items:center;gap:12px;padding:13px 22px}
+.top img{height:40px}.top .nm{font-weight:800;font-size:17px;color:var(--green)}
+.top a.back{margin-inline-start:auto;font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 15px}
+.top a.back:hover{color:var(--green);border-color:var(--green)}
+header.pg{padding:38px 0 8px;text-align:center}
+header.pg h1{font-size:30px;color:var(--green);font-weight:800;margin-bottom:8px}
+header.pg .upd{font-size:12.5px;color:var(--muted)}
+.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px 30px;margin:20px 0 40px;box-shadow:0 10px 30px rgba(19,86,67,.05)}
+.doc h2{font-size:18px;color:var(--green);margin:22px 0 8px;font-weight:800}
+.doc h2:first-child{margin-top:0}
+.doc p,.doc li{font-size:14.5px;color:#33454E}
+.doc ul{padding-inline-start:22px;margin:8px 0}
+.doc li{margin:5px 0}
+.doc .note{background:var(--goldS);border:1px solid #EAD9B4;border-radius:11px;padding:12px 16px;font-size:13.5px;color:#6B551F;margin:14px 0}
+.doc a{color:var(--green2);font-weight:600}
+.field{margin:14px 0}
+.field label{display:block;font-size:13.5px;font-weight:600;color:var(--green);margin-bottom:6px}
+.field input,.field textarea{width:100%;border:1px solid var(--line);border-radius:11px;padding:11px 14px;font-family:inherit;font-size:14px;background:var(--soft)}
+.field textarea{min-height:90px;resize:vertical}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--green);color:#fff;border:none;border-radius:999px;padding:12px 26px;font-family:inherit;font-size:14.5px;font-weight:700;cursor:pointer}
+.btn:hover{background:var(--green2)}
+.msg{border-radius:11px;padding:13px 16px;font-size:14px;margin-top:14px;display:none}
+.msg.ok{display:block;background:var(--okS);border:1px solid #CDE6D8;color:var(--ok)}
+.msg.bad{display:block;background:#FBF0ED;border:1px solid #EED9D3;color:#C0563F}
+footer{padding:26px 0 50px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line)}
+footer a{color:var(--green2);text-decoration:none;margin:0 8px}
+/* status */
+.status-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px;margin:20px 0;text-align:center;box-shadow:0 10px 30px rgba(19,86,67,.05)}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-inline-end:8px;vertical-align:middle}
+.dot.up{background:#1A7A52;box-shadow:0 0 0 5px #EAF5EF}.dot.down{background:#C0563F;box-shadow:0 0 0 5px #FBF0ED}
+.status-card h2{font-size:22px;color:var(--green);margin-bottom:6px}
+.status-meta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:16px;font-size:13px;color:var(--muted)}
+.status-meta b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap"><img src="/logo-mark.png" alt="بصمة إبداع"><span class="nm">بصمة إبداع</span><a class="back" href="/">← الرئيسية</a></div></div>
+<div class="wrap">
+<header class="pg"><h1>حالة الخدمة</h1><div class="upd">مراقبة حيّة للخدمة</div></header>
+<div class="status-card">
+ <h2 id="stTitle"><span class="dot up" id="stDot"></span>جارٍ الفحص…</h2>
+ <p id="stSub" style="color:var(--muted);font-size:14px">نتحقق من توفر الخدمة وقاعدة البيانات.</p>
+ <div class="status-meta">
+  <span>الإصدار: <b id="stVer">—</b></span>
+  <span>قاعدة البيانات: <b id="stDb">—</b></span>
+  <span>آخر فحص: <b id="stTime">—</b></span>
+ </div>
+</div>
+<div class="doc" style="text-align:center">
+ <p style="font-size:13.5px;color:var(--muted)">تُحدَّث هذه الصفحة كل 30 ثانية. للاستفسار عن انقطاع، تواصل عبر <span dir="ltr">@Imprint_Cr</span>.</p>
+</div>
+<script>
+async function check(){
+  var dot=document.getElementById('stDot'),title=document.getElementById('stTitle'),sub=document.getElementById('stSub');
+  try{
+    var r=await fetch('/api/health',{headers:{'X-Basma-Client':'portal'}}); var j=await r.json();
+    var up=j.ok&&j.db==='up';
+    dot.className='dot '+(up?'up':'down');
+    title.innerHTML=''; title.appendChild(dot); title.appendChild(document.createTextNode(up?'كل الأنظمة تعمل':'انقطاع جزئي'));
+    sub.textContent=up?'الخدمة وقاعدة البيانات متاحتان.':'نعمل على استعادة الخدمة، نعود قريبًا.';
+    document.getElementById('stVer').textContent=j.version||'—';
+    document.getElementById('stDb').textContent=j.db==='up'?'متصلة':'منقطعة';
+    document.getElementById('stTime').textContent=new Date().toLocaleTimeString('ar-SA');
+  }catch(e){ dot.className='dot down'; title.innerHTML=''; title.appendChild(dot); title.appendChild(document.createTextNode('تعذّر الفحص')); }
+}
+check(); setInterval(check,30000);
+</script>
+</div>
+<footer>بصمة إبداع — Imprint Creative · <a href="/privacy.html">الخصوصية</a> · <a href="/terms.html">الشروط</a> · <a href="/delete-data.html">حذف البيانات</a> · <a href="/status.html">حالة الخدمة</a></footer>
+<script src="/assets/js/monitor.js?v=22"></script>
+</body>
+</html>

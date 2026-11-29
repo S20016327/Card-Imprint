@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=21">
-<link rel="stylesheet" href="/assets/css/skin.css?v=21">
-<link rel="stylesheet" href="/assets/css/geo.css?v=21">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=21">
+<link rel="stylesheet" href="/assets/css/console.css?v=22">
+<link rel="stylesheet" href="/assets/css/skin.css?v=22">
+<link rel="stylesheet" href="/assets/css/geo.css?v=22">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=22">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=21"></script>
+<script src="/assets/js/skin.js?v=22"></script>
 </head>
 <body>
 <div class="shell">
@@ -49,6 +49,13 @@
           <div class="card"><div class="hd"><h3 data-i18n="pv.totals">إجماليات المنصة</h3></div><div class="bd" id="pvTotals"></div></div>
         </div>
         <div class="card" style="margin-top:16px"><div class="hd"><h3 data-i18n="pv.merchantsTitle">التجار</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="pvRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd" id="pvMerchants"></div></div>
+        <div class="card" style="margin-top:16px"><div class="hd"><h3>🛡️ <span data-i18n="pv.toolsTitle">أدوات المنصة</span></h3></div><div class="bd">
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn" id="pvBackup" data-i18n="pv.backup">⬇️ نسخة احتياطية (JSON)</button>
+            <button class="btn ghost" id="pvPurge" data-i18n="pv.purge">🧹 تنظيف المؤرشفات المنتهية</button>
+          </div>
+          <div class="mini" style="margin-top:10px" data-i18n="pv.retentionNote">المؤرشفات تُحذف نهائيًا بعد 30 يومًا ما لم تُستعد. النسخ الاحتياطي يُنصح به أسبوعيًا.</div>
+        </div></div>
       </section>
       <section class="page" id="page-merchants">
         <div class="toolbar">
@@ -130,8 +137,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=21"></script>
-<script src="/assets/js/geo.js?v=21"></script>
-<script src="/assets/js/provider.js?v=21"></script>
+<script src="/assets/js/console.js?v=22"></script>
+<script src="/assets/js/geo.js?v=22"></script>
+<script src="/assets/js/provider.js?v=22"></script>
+<script src="/assets/js/monitor.js?v=22"></script>
 </body>
 </html>
