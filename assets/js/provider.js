@@ -81,7 +81,7 @@ async function loadProviderBranches() {
   });
   setTimeout(() => pvPickers.forEach(p => p.refresh()), 100);
 }
-/* ----- تصميم الكارت: رفع/استبدال/حذف بتحكم المزود ----- */
+/* ----- تصميم الكرت: رفع/استبدال/حذف بتحكم المزود ----- */
 const ART_MAX = 1500000;
 function pickImage() {
   return new Promise(resolve => {

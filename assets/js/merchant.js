@@ -2,7 +2,7 @@
 /* Merchant Console — bilingual (AR default / EN toggle), Latin numbers */
 let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CAMPAIGNS = [], ANALYTICS = null;
 let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
-const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬' };
+const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨' };
 const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
 
 async function init() {
@@ -167,9 +167,34 @@ async function loadOverview() {
   $('#ovTiers').innerHTML = donut(an.tiers);
   $('#ovSources').innerHTML = hbars(an.sources, Object.fromEntries(Object.keys(an.sources || {}).map(k => [k, sourceLabel(k)])));
   $('#ovStatuses').innerHTML = hbars(an.statuses, Object.fromEntries(Object.keys(an.statuses || {}).map(k => [k, t('status.' + k)])));
+  const advOn = !!((ov.features && ov.features.advanced_reports) || FEATURES.advanced_reports); const advCard = $('#advCard'); if (advCard) advCard.hidden = !advOn;
+  if (advOn) { try { const adv = await api('/api/merchant/analytics/advanced'); $('#ovAdvanced').innerHTML = renderAdvanced(adv); } catch (e) { $('#ovAdvanced').innerHTML = `<div class="mini">${esc(e.message)}</div>`; } }
   const icons = { stamp: '☕', redeem: '🎁', link: '🔗', circle: '📍' };
   $('#ovActivity').innerHTML = (ov.activity || []).length ? ov.activity.map(a => `<li><span class="ic">${icons[a.kind] || '•'}</span><span class="t">${esc(a.text)}</span><span class="at">${rel(a.at)}</span></li>`).join('') : `<li class="mini">${t('ov.noActivity')}</li>`;
   $('#ovBranchLinks').innerHTML = BRANCHES.map(b => `<div class="copybox" style="margin-bottom:8px"><code>${location.origin}/join/${b.join_slug}</code><button class="btn xs ghost" onclick="copyText('${location.origin}/join/${b.join_slug}')">${t('action.copy')}</button></div>`).join('') || `<div class="mini">${t('ov.noBranches')}</div>`;
+}
+function renderAdvanced(a) {
+  const r = a.retention || {}, tot = a.totals || {};
+  const kpis = `<div class="adv-kpis">
+    <div class="adv-kpi"><b class="mono">${num(r.retention_rate || 0)}%</b><span>${t('adv.repeatRate')}</span></div>
+    <div class="adv-kpi"><b class="mono">${num(r.repeat || 0)}/${num(r.activated || 0)}</b><span>${t('adv.repeat')}</span></div>
+    <div class="adv-kpi"><b class="mono">${num(r.dormant || 0)}</b><span>${t('adv.dormant')}</span></div>
+    <div class="adv-kpi"><b class="mono">${num(tot.rewards_per_100_stamps || 0)}</b><span>${t('adv.rewardsPer100')}</span></div></div>`;
+  const coh = `<h4 class="adv-h">${t('adv.cohorts')}</h4><table class="adv-tbl"><thead><tr><th>${t('adv.month')}</th><th>${t('adv.joined')}</th><th>${t('adv.retained')}</th><th>${t('adv.lifetime')}</th></tr></thead><tbody>${(a.cohorts || []).map(c => `<tr><td class="mono">${c.month}</td><td class="mono">${num(c.joined)}</td><td class="mono">${num(c.retained)}</td><td class="mono">${num(c.stamps)}</td></tr>`).join('')}</tbody></table>`;
+  const maxH = Math.max(1, ...(a.hours || []));
+  const hrs = `<h4 class="adv-h">${t('adv.peakHours')}</h4><div class="adv-hours">${(a.hours || []).map((v, h) => `<div class="adv-hcol" title="${h}:00 — ${v}"><i style="height:${Math.round(v / maxH * 100)}%"></i><span>${h % 6 === 0 ? h : ''}</span></div>`).join('')}</div>`;
+  const bp = `<h4 class="adv-h">${t('adv.branchPerf')}</h4>` + ((a.branch_perf || []).length ? `<table class="adv-tbl"><thead><tr><th>${t('th.branch')}</th><th>${t('adv.stamps30')}</th><th>${t('adv.redeems30')}</th></tr></thead><tbody>${a.branch_perf.map(b => `<tr><td>${esc(b.branch)}</td><td class="mono">${num(b.stamps)}</td><td class="mono">${num(b.redeems)}</td></tr>`).join('')}</tbody></table>` : `<div class="mini">${t('adv.noData')}</div>`);
+  const top = `<h4 class="adv-h">${t('adv.top')}</h4>` + ((a.top || []).length ? `<ol class="adv-top">${a.top.map(c => `<li><span>${esc(c.name)}</span>${tierBadge(c.tier)}<b class="mono">${num(c.lifetime)}</b></li>`).join('')}</ol>` : `<div class="mini">${t('adv.noData')}</div>`);
+  return kpis + `<div class="adv-grid"><div>${coh}</div><div>${hrs}</div><div>${bp}</div><div>${top}</div></div>`;
+}
+async function loadTaste(id) {
+  const box = $('#dTaste'); if (!box) return;
+  try {
+    const r = await api('/api/merchant/customers/' + id + '/taste');
+    box.innerHTML = `<div class="taste-insights">${(r.insights || []).map(i => `<div class="ti">✨ ${esc(i)}</div>`).join('') || `<div class="mini">${t('taste.noData')}</div>`}</div>
+      <div class="taste-sug"><div class="k">${t('taste.suggested')}</div><p>${esc(r.suggestion || '')}</p><button class="btn xs ghost" id="tasteCopy">${t('taste.copy')}</button></div>`;
+    $('#tasteCopy')?.addEventListener('click', () => copyText(r.suggestion || ''));
+  } catch (e) { box.innerHTML = `<div class="mini">${esc(e.message)}</div>`; }
 }
 function custParams() {
   const p = new URLSearchParams();
@@ -249,8 +274,10 @@ function renderDrawer() {
         <div><span class="k">${t('th.lastVisit')}</span><span class="v">${fmtDateTime(x.last_visit_at)}</span></div>
       </div>
     </div>
+    ${FEATURES.ai_taste ? `<div class="pf-sec"><h4>✨ ${t('pf.taste')}</h4><div id="dTaste"><div class="mini">…</div></div></div>` : ''}
     <div class="pf-save"><button class="btn" id="dSaveProfile">${t('drawer.saveChanges')}</button></div>`;
   $('#dSaveProfile').addEventListener('click', saveProfile);
+  if (FEATURES.ai_taste) loadTaste(x.id);
   const req = x.stamps_required || 8, cnt = x.stamps_count || 0;
   const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < cnt ? 'full' : ''}">${i < cnt ? '✓' : ''}</div>`).join('');
   $('#dCard').innerHTML = `

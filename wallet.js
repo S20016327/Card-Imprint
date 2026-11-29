@@ -69,7 +69,7 @@ function signRs256(payload, sa) {
   return `${body}.${b64u(sig)}`;
 }
 
-/* معرّف قالب الكارت: واحد لكل تاجر (اسم المتجر وشعاره ثابتان داخل القالب). */
+/* معرّف قالب الكرت: واحد لكل تاجر (اسم المتجر وشعاره ثابتان داخل القالب). */
 function classId(issuerId, merchantId) { return `${issuerId}.basma_m_${String(merchantId).replace(/-/g, '')}`; }
 function objectId(issuerId, cardId) { return `${issuerId}.basma_c_${String(cardId).replace(/-/g, '')}`; }
 
@@ -77,7 +77,7 @@ function buildClass({ issuerId, merchant, origin }) {
   return {
     id: classId(issuerId, merchant.id),
     issuerName: 'بصمة إبداع',
-    programName: merchant.name || 'كارت البصمة',
+    programName: merchant.name || 'كرت البصمة',
     reviewStatus: 'underReview',
     programLogo: {
       sourceUri: { uri: `${origin}/wallet-logo.png` },
@@ -85,7 +85,7 @@ function buildClass({ issuerId, merchant, origin }) {
     },
     hexBackgroundColor: BRAND.green,
     localizedIssuerName: { defaultValue: { language: 'ar', value: 'بصمة إبداع' }, translatedValues: [{ language: 'en', value: 'Imprint Creative' }] },
-    localizedProgramName: { defaultValue: { language: 'ar', value: merchant.name || 'كارت البصمة' } },
+    localizedProgramName: { defaultValue: { language: 'ar', value: merchant.name || 'كرت البصمة' } },
     country: 'SA',
     allowMultipleUsersPerObject: false
   };
@@ -116,7 +116,7 @@ function buildObject({ issuerId, merchant, card, origin }) {
   return obj;
 }
 
-/* رابط «أضف إلى Google Wallet» — JWT نحيف يحمل القالب والكارت معًا. */
+/* رابط «أضف إلى Google Wallet» — JWT نحيف يحمل القالب والكرت معًا. */
 function saveUrl({ merchant, card, origin }) {
   const c = config();
   if (!c.enabled) { const e = new Error('google_wallet_not_configured'); e.code = 'not_configured'; throw e; }
@@ -134,7 +134,7 @@ function saveUrl({ merchant, card, origin }) {
   return { save_url: SAVE_BASE + jwt, object_id: objectId(c.issuerId, card.card_id), class_id: classId(c.issuerId, merchant.id) };
 }
 
-/* OAuth لتحديث الكارت بعد كل ختم/استبدال (لا يؤثر على نجاح العملية الأساسية). */
+/* OAuth لتحديث الكرت بعد كل ختم/استبدال (لا يؤثر على نجاح العملية الأساسية). */
 let cachedToken = null;
 async function accessToken() {
   const c = config();
@@ -165,7 +165,7 @@ async function apiCall(method, path, body) {
   return { ok: r.ok, status: r.status, body: j };
 }
 
-/* تحديث عدد الأختام على كارت مُصدَر سابقًا — best-effort. */
+/* تحديث عدد الأختام على كرت مُصدَر سابقًا — best-effort. */
 async function updateCard({ merchant, card }) {
   const c = config();
   if (!c.enabled) return { skipped: 'not_configured' };
@@ -183,7 +183,7 @@ async function updateCard({ merchant, card }) {
   };
   const r = await apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(id)}`, patch);
   if (r.status === 404) {
-    /* الكارت لم يُضَف إلى محفظة العميل بعد — أنشئه ليصبح جاهزًا عند أول حفظ. */
+    /* الكرت لم يُضَف إلى محفظة العميل بعد — أنشئه ليصبح جاهزًا عند أول حفظ. */
     return apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin: origins()[0] || '' }));
   }
   return r;

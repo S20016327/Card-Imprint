@@ -1,6 +1,6 @@
 /* بصمة إبداع · عامل خدمة بسيط: يخزّن هيكل التطبيق فقط.
-   لا يخزّن أي نداء API ولا أي بيانات عميل — الكارت يُجلب حيًّا من الخادم دائمًا. */
-const CACHE = 'basma-shell-v20';
+   لا يخزّن أي نداء API ولا أي بيانات عميل — الكرت يُجلب حيًّا من الخادم دائمًا. */
+const CACHE = 'basma-shell-v21';
 const SHELL = [
   '/assets/css/portal.css', '/assets/css/skin.css', '/assets/css/app.css', '/assets/css/geo.css', '/assets/css/wallet.css',
   '/assets/js/shared.js', '/assets/js/skin.js', '/assets/js/app.js', '/assets/js/wallet.js', '/assets/js/geo.js',
@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  /* صفحات HTML ونداءات API: الشبكة أولًا دائمًا (بيانات حيّة، لا كارت قديم). */
+  /* صفحات HTML ونداءات API: الشبكة أولًا دائمًا (بيانات حيّة، لا كرت قديم). */
   if (url.pathname.startsWith('/api/') || req.mode === 'navigate') {
     e.respondWith(fetch(req).catch(() => caches.match(req).then(r => r || new Response('offline', { status: 503 }))));
     return;

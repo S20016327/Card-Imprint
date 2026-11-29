@@ -69,7 +69,7 @@ function status(origin) {
   };
 }
 
-/* ---- JWE: تعمية بيانات الكارت بمفتاح Samsung العام (RSA1_5 + A128GCM) ---- */
+/* ---- JWE: تعمية بيانات الكرت بمفتاح Samsung العام (RSA1_5 + A128GCM) ---- */
 function jweEncrypt(plaintext, samsungPublicKey) {
   const header = { kid: 'WLT.PUBKEY', alg: 'RSA1_5', enc: 'A128GCM' };
   const headerB64 = b64uStr(JSON.stringify(header));

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n="j.title">سجّل واحصل على كارتك · بصمة ابداع</title>
+<title data-i18n="j.title">سجّل واحصل على كرتك · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=20">
-<link rel="stylesheet" href="/assets/css/skin.css?v=20">
-<link rel="stylesheet" href="/assets/css/geo.css?v=20">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=20">
+<link rel="stylesheet" href="/assets/css/portal.css?v=21">
+<link rel="stylesheet" href="/assets/css/skin.css?v=21">
+<link rel="stylesheet" href="/assets/css/geo.css?v=21">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=21">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,7 +18,7 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=20"></script>
+<script src="/assets/js/skin.js?v=21"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -30,7 +30,7 @@
       <div id="jAlert"></div>
       <div id="jLoading" class="skeleton" style="height:120px"></div>
       <form id="jForm" class="hidden">
-        <p style="margin-top:0"><span data-i18n="j.intro">سجّل بصمتك واحصل على كارت الولاء فورًا —</span> <b id="jReward"></b></p>
+        <p style="margin-top:0"><span data-i18n="j.intro">سجّل بصمتك واحصل على كرت الولاء فورًا —</span> <b id="jReward"></b></p>
         <div class="field"><label data-i18n="j.name">اسمك *</label><input type="text" id="jName" required data-i18n-ph="j.namePh" placeholder="مثال: سارة"></div>
         <div class="formgrid">
           <div class="field"><label data-i18n="j.phone">الجوال</label><input type="tel" id="jPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
@@ -42,15 +42,15 @@
           <p class="small muted" style="margin:10px 0 0" data-i18n="j.pdpl">بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.</p>
         </div>
         <div id="jBranchLoc" style="margin:14px 0"></div>
-        <button class="btn block" type="submit" id="jSubmit" data-i18n="j.submit">إنشاء كارت البصمة 🎫</button>
+        <button class="btn block" type="submit" id="jSubmit" data-i18n="j.submit">إنشاء كرت البصمة 🎫</button>
       </form>
     </div>
     <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=20"></script>
-<script src="/assets/js/geo.js?v=20"></script>
+<script src="/assets/js/shared.js?v=21"></script>
+<script src="/assets/js/geo.js?v=21"></script>
 <script>
 applyLang(); bindLang();
 const slug = location.pathname.split('/').filter(Boolean).pop();

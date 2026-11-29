@@ -14,24 +14,24 @@ const DICT = {
   'a.welcome':'أهلًا بك','a.loginSub':'ادخل بجوالك لتصل إلى كروت الولاء الخاصة بك','a.phone':'رقم الجوال','a.sendCode':'إرسال الرمز',
   'a.enterCode':'أدخل الرمز المرسل إلى','a.confirm':'تأكيد والدخول','a.resend':'إعادة إرسال الرمز','a.changePhone':'تغيير الرقم',
   'a.otpNote':'🔒 رمز لمرة واحدة صالح لمدة 10 دقائق. لا نطلب كلمة مرور.','a.devCode':'رمز التجربة:','a.sixDigits':'أدخل الأرقام الستة','a.newCodeSent':'أُرسل رمز جديد',
-  'a.hi':'أهلًا','a.walletSub2':'كروت الولاء الخاصة بك عبر المتاجر','a.noCards':'لا توجد كروت بعد.<br>اطلب رابط كارت من متجرك المفضل.',
-  'a.back':'→ رجوع للمحفظة','a.basmaCard':'كارت بصمة ·','a.activateHint':'فعّل كارتك لتبدأ بجمع الأختام.','a.activate':'تفعيل الكارت',
-  'a.cardActive':'✅ كارتك نشط — أظهره عند الزيارة.','a.privacy':'تفضيلات الخصوصية',
+  'a.hi':'أهلًا','a.walletSub2':'كروت الولاء الخاصة بك عبر المتاجر','a.noCards':'لا توجد كروت بعد.<br>اطلب رابط كرت من متجرك المفضل.',
+  'a.back':'→ رجوع للمحفظة','a.basmaCard':'كرت بصمة ·','a.activateHint':'فعّل كرتك لتبدأ بجمع الأختام.','a.activate':'تفعيل الكرت',
+  'a.cardActive':'✅ كرتك نشط — أظهره عند الزيارة.','a.privacy':'تفضيلات الخصوصية',
   'a.locConsent':'📍 تنبيه الدائرة الذكية قرب الفرع (اختياري)','a.contactConsent':'🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)',
   'a.savePrefs':'حفظ التفضيلات','a.activity':'سجل النشاط','a.visitStamp':'ختم زيارة','a.redeem':'استبدال:','a.noActivity':'لا يوجد نشاط بعد.',
   'a.activated':'تم التفعيل ✅','a.prefsSaved':'حُفظت التفضيلات','a.welcomeToast':'أهلًا بك 👋',
   'a.foot':'بصمة ابداع · كل زيارة تترك بصمة ☕',
-  'j.title':'سجّل واحصل على كارتك','j.intro':'سجّل بصمتك واحصل على كارت الولاء فورًا —','j.stamps':'{n} أختام ←','j.rewardFallback':'مكافأتك',
+  'j.title':'سجّل واحصل على كرتك','j.intro':'سجّل بصمتك واحصل على كرت الولاء فورًا —','j.stamps':'{n} أختام ←','j.rewardFallback':'مكافأتك',
   'j.name':'اسمك *','j.namePh':'مثال: سارة','j.phone':'الجوال','j.email':'البريد',
   'j.loc':'📍 فعّل تنبيه «بصمتك ناقصة ختم» عندما أكون قريبًا من الفرع (اختياري — يعمل من شاشة القفل، وبموافقتك فقط)',
   'j.contact':'🎉 أوافق على استقبال عروض المناسبات (بحد أقصى رسالة أسبوعيًا، ولا شيء ليلًا)',
   'j.pdpl':'بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.',
-  'j.submit':'إنشاء كارت البصمة 🎫','j.creating':'جارٍ إنشاء الكارت…','j.foot':'بصمة ابداع · كل زيارة تترك بصمة',
-  'c.title':'كارت البصمة','c.ready':'كارتك جاهز! فعّله ليبدأ عدّ البصمات ☕','c.activate':'تفعيل الكارت ✅',
-  'c.saved':'بصمتك عندنا محفوظة','c.savedSub':'أظهر هذا الكارت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.',
+  'j.submit':'إنشاء كرت البصمة 🎫','j.creating':'جارٍ إنشاء الكرت…','j.foot':'بصمة ابداع · كل زيارة تترك بصمة',
+  'c.title':'كرت البصمة','c.ready':'كرتك جاهز! فعّله ليبدأ عدّ البصمات ☕','c.activate':'تفعيل الكرت ✅',
+  'c.saved':'بصمتك عندنا محفوظة','c.savedSub':'أظهر هذا الكرت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.',
   'c.loc':'📍 تنبيه «بصمتك ناقصة ختم» قرب الفرع (اختياري)','c.contact':'🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)',
-  'c.demoNote':'في النسخة التجريبية يُحفظ الكارت هنا؛ إصدار Apple/Google Wallet يأتي مع ربط المحفظة.',
-  'c.activatedToast':'تم تفعيل الكارت 🎉','c.prefsSaved':'تم حفظ تفضيلاتك',
+  'c.demoNote':'في النسخة التجريبية يُحفظ الكرت هنا؛ إصدار Apple/Google Wallet يأتي مع ربط المحفظة.',
+  'c.activatedToast':'تم تفعيل الكرت 🎉','c.prefsSaved':'تم حفظ تفضيلاتك',
   'tier.silver':'فضية','tier.gold':'ذهبية','tier.platinum':'بلاتينية',
   'status.invited':'مدعو','status.active':'نشط','status.inactive':'غير نشط','status.blocked':'محظور','status.deleted':'مؤرشف',
   'source.manual':'يدوي','source.self_signup':'تسجيل ذاتي','source.qr':'QR','source.nfc':'NFC','source.pos':'كاشير','source.demo':'تجريبي','source.import':'استيراد',
@@ -81,7 +81,7 @@ function applyLang() {
 function setLang(l) { LANG = l; try { localStorage.setItem('basma_lang', l); } catch {} applyLang(); if (typeof onLangChange === 'function') onLangChange(); if (window.BasmaSkin) BasmaSkin.apply(BasmaSkin.current()); }
 function bindLang() { $$('.lang-toggle').forEach(el => el.addEventListener('click', () => setLang(LANG === 'ar' ? 'en' : 'ar'))); }
 
-const ERR_EN = { 'محاولات كثيرة، انتظر قليلًا':'Too many attempts — please wait','أدخل الرمز المكوّن من 6 أرقام':'Enter the 6-digit code','اطلب رمزًا أولًا':'Request a code first','انتهت صلاحية الرمز، اطلب رمزًا جديدًا':'Code expired — request a new one','محاولات كثيرة، اطلب رمزًا جديدًا':'Too many attempts — request a new code','الرمز غير صحيح':'Incorrect code','الكارت غير موجود':'Card not found','رابط التسجيل غير متاح':'Sign-up link unavailable','المتجر غير متاح حاليًا':'Store currently unavailable','الاسم مطلوب':'Name is required','أدخل جوالًا أو بريدًا لاستلام الكارت':'Add a phone or email to receive your card','أدخل جوالًا أو بريدًا':'Add a phone or email','رقم الجوال غير صالح':'Invalid phone number','البريد غير صالح':'Invalid email','الرابط غير موجود':'Link not found','تم إلغاء هذا الرابط':'This link has been revoked','انتهت صلاحية الرابط':'This link has expired','العميل موجود بهذا الجوال':'A customer with this phone already exists','العميل موجود بهذا البريد':'A customer with this email already exists','unauthorized':'Session expired — please sign in again','not_found':'Not found' };
+const ERR_EN = { 'محاولات كثيرة، انتظر قليلًا':'Too many attempts — please wait','أدخل الرمز المكوّن من 6 أرقام':'Enter the 6-digit code','اطلب رمزًا أولًا':'Request a code first','انتهت صلاحية الرمز، اطلب رمزًا جديدًا':'Code expired — request a new one','محاولات كثيرة، اطلب رمزًا جديدًا':'Too many attempts — request a new code','الرمز غير صحيح':'Incorrect code','الكرت غير موجود':'Card not found','رابط التسجيل غير متاح':'Sign-up link unavailable','المتجر غير متاح حاليًا':'Store currently unavailable','الاسم مطلوب':'Name is required','أدخل جوالًا أو بريدًا لاستلام الكرت':'Add a phone or email to receive your card','أدخل جوالًا أو بريدًا':'Add a phone or email','رقم الجوال غير صالح':'Invalid phone number','البريد غير صالح':'Invalid email','الرابط غير موجود':'Link not found','تم إلغاء هذا الرابط':'This link has been revoked','انتهت صلاحية الرابط':'This link has expired','العميل موجود بهذا الجوال':'A customer with this phone already exists','العميل موجود بهذا البريد':'A customer with this email already exists','unauthorized':'Session expired — please sign in again','not_found':'Not found' };
 const locErr = m => LANG === 'en' ? (ERR_EN[m] || m) : m;
 async function api(path, opts = {}) {
   const headers = { 'X-Basma-Client': 'portal', 'X-Basma-Lang': LANG, ...(opts.headers || {}) };
@@ -123,7 +123,7 @@ function roleHome(r) { return r === 'provider' ? '/provider.html' : r === 'staff
 function requireAuth(role) { const loginUrl = role === 'provider' ? '/provider-login.html' : role === 'staff' ? '/staff-login.html' : '/login.html'; return api('/api/auth/me').then(me => { if (role && me.role !== role) { location.href = roleHome(me.role); throw new Error('role_mismatch'); } return me; }).catch(e => { if (e.status === 401) { location.href = loginUrl + '?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
 function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = location.pathname.includes('provider') ? '/provider-login.html' : location.pathname.includes('staff') ? '/staff-login.html' : '/login.html'; }); }
 function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
-function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كارت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كارتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
+function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كرت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كرتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
 
 /* ---- Health monitor (wave 2): poll /api/health every 60s; show an Arabic maintenance overlay if the DB/API is down. ---- */
 (function healthMonitor() {

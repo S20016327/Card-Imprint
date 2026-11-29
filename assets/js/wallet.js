@@ -1,4 +1,4 @@
-/* بصمة إبداع · واجهة كارت المحفظة
+/* بصمة إبداع · واجهة كرت المحفظة
    1) QR محلي (بلا خدمة خارجية) يمسحه الكاشير.
    2) «أضف إلى Google Wallet» — رابط حفظ موقّع من الخادم.
    3) «أضف إلى الشاشة الرئيسية» — يعمل اليوم على iPhone وSamsung وAndroid بلا أي حسابات.
@@ -49,7 +49,7 @@
     const samsungApi = o.samsungApi || null;
 
     el.innerHTML = `<div class="wal-box">
-      <div class="wal-title">🎫 ${gt('كارتك عند الكاشير', 'Your card at the counter')}</div>
+      <div class="wal-title">🎫 ${gt('كرتك عند الكاشير', 'Your card at the counter')}</div>
       ${code ? `<div class="wal-qr"><div class="qr" data-el="qr">${qrSvg(code, 190)}</div>
         <div class="wal-code">${escH(code)}</div>
         <div class="wal-hint">${gt('أظهر هذا الرمز للكاشير ليضيف ختمك — يعمل حتى بلا إنترنت بعد أول فتح.', 'Show this code to the cashier to add your stamp — works offline after the first open.')}</div></div>` : ''}
@@ -57,7 +57,7 @@
         ${googleEnabled
           ? `<button type="button" class="wal-btn google" data-el="gw"><span class="ic">🟢</span><span class="tx">${gt('أضف إلى Google Wallet', 'Add to Google Wallet')}<small>${gt('يعمل على أندرويد وسامسونج — ويظهر في تطبيق المحفظة', 'Android & Samsung — lives in the Wallet app')}</small></span></button>`
           : `<div class="wal-btn soon"><span class="ic">🟢</span><span class="tx">Google Wallet<small>${gt('يُفعّل بعد ربط حساب المُصدِر من لوحة المزود', 'Enabled once the issuer account is linked in the provider console')}</small></span></div>`}
-        ${pf.standalone ? '' : `<button type="button" class="wal-btn install" data-el="install"><span class="ic">📲</span><span class="tx">${gt('أضف إلى الشاشة الرئيسية', 'Add to Home Screen')}<small>${gt('أيقونة كارتك مثل التطبيقات — آيفون وسامسونج وأندرويد', 'An app-like card icon — iPhone, Samsung & Android')}</small></span></button>`}
+        ${pf.standalone ? '' : `<button type="button" class="wal-btn install" data-el="install"><span class="ic">📲</span><span class="tx">${gt('أضف إلى الشاشة الرئيسية', 'Add to Home Screen')}<small>${gt('أيقونة كرتك مثل التطبيقات — آيفون وسامسونج وأندرويد', 'An app-like card icon — iPhone, Samsung & Android')}</small></span></button>`}
         <div class="wal-btn soon"><span class="ic">💳</span><span class="tx">Apple Wallet<small>${gt('يتطلب حساب Apple Developer وشهادة Pass Type ID', 'Requires an Apple Developer account and a Pass Type ID certificate')}</small></span></div>
         ${samsungEnabled
           ? `<button type="button" class="wal-btn samsung" data-el="sw"><span class="ic">🔵</span><span class="tx">${gt('أضف إلى Samsung Wallet', 'Add to Samsung Wallet')}<small>${gt('يعمل على أجهزة سامسونج — يظهر في تطبيق المحفظة', 'Galaxy devices — lives in the Wallet app')}</small></span></button>`

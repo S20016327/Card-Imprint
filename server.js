@@ -1,5 +1,5 @@
 'use strict';
-/* بصمة ابداع — خادم البوابة (تاجر / مزود / تسجيل ذاتي / كارت العميل)
+/* بصمة ابداع — خادم البوابة (تاجر / مزود / تسجيل ذاتي / كرت العميل)
    لا يضع مفتاح Supabase السري في المتصفح؛ كل النداءات الحساسة تمر من هنا. */
 const http = require('http');
 const fs = require('fs');
@@ -36,7 +36,7 @@ for (const k of ['VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_URL']) { const v = (pr
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
 const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art'];
 /* حالة نضج كل ميزة: working = مطبّقة وبوابتها فعلية · base = تعمل للجميع (أساسية) · nominal = اسمية/قريبًا (بلا تنفيذ بعد) */
-const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'nominal', advanced_reports: 'nominal' };
+const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'working', advanced_reports: 'working' };
 
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
@@ -292,7 +292,7 @@ function normPhone(v) {
 function normEmail(v) { if (!v) return null; const e = String(v).trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { const err = new Error('البريد غير صالح'); err.status = 400; throw err; } return e; }
 function cleanSearch(q) { return String(q || '').replace(/[(),*\\]/g, '').trim().slice(0, 80); }
 function searchOr(q) {
-  /* مسح QR الكارت: القيمة هي معرّف الكارت (UUID) — يطابق مباشرة بلا بحث نصي. */
+  /* مسح QR الكرت: القيمة هي معرّف الكرت (UUID) — يطابق مباشرة بلا بحث نصي. */
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) return `(card_id.eq.${q},id.eq.${q})`;
   const conds = [`first_name.ilike.*${q}*`, `phone.ilike.*${q}*`, `email.ilike.*${q}*`];
   const digits = q.replace(/\D/g, '');
@@ -328,10 +328,10 @@ function linkUrl(req, token) { return `${baseUrl(req)}/card/${token}`; }
 /* منطق تشغيلي مشترك بين التاجر والكاشير (نفس الفحوص + نفس idempotency). الكاشير لا يملك أي منطق مختلف. */
 async function applyStamp(mid, b, req) {
   const row = await customerRow(mid, b.customer_id);
-  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كارت لهذا العميل' } };
+  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كرت لهذا العميل' } };
   const dup = await existingIdempotent(mid, 'stamps', req, b);
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
-  if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكارت غير نشط' } };
+  if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكرت غير نشط' } };
   const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
   const after = await customerRow(mid, row.id);
   syncWalletPass(mid, after);
@@ -339,7 +339,7 @@ async function applyStamp(mid, b, req) {
 }
 async function applyRedemption(mid, b, req) {
   const row = await customerRow(mid, b.customer_id);
-  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كارت' } };
+  if (!row || !row.card_id) return { status: 404, body: { error: 'لا يوجد كرت' } };
   const dup = await existingIdempotent(mid, 'redemptions', req, b);
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
   if (row.stamps_count < row.stamps_required) return { status: 400, body: { error: 'الأختام غير مكتملة' } };
@@ -373,7 +373,7 @@ async function voidStamp(mid, stampId, actor, reason, { todayOnly = false } = {}
   if (after) syncWalletPass(mid, after);
   return { stamp: updated[0], customer: after };
 }
-/* تحديث كارت Google Wallet بعد كل ختم/استبدال — لا يُفشل العملية الأساسية أبدًا. */
+/* تحديث كرت Google Wallet بعد كل ختم/استبدال — لا يُفشل العملية الأساسية أبدًا. */
 function syncWalletPass(mid, row) {
   try {
     if (!row || !row.card_id || !wallet.config().enabled) return;
@@ -486,7 +486,7 @@ async function api(req, res, u) {
       const activity = [
         ...(stamps || []).map(x => ({ at: x.created_at, kind: 'stamp', text: T(req, 'ختم زيارة جديد', 'New visit stamp') })),
         ...(reds || []).map(x => ({ at: x.created_at, kind: 'redeem', text: T(req, `استبدال مكافأة: ${x.reward_text}`, `Reward redeemed: ${x.reward_text}`) })),
-        ...(links || []).map(x => ({ at: x.activated_at || x.opened_at || x.sent_at || x.created_at, kind: 'link', text: x.activated_at ? T(req, 'تفعيل كارت عبر رابط', 'Card activated via link') : x.opened_at ? T(req, 'فتح رابط الكارت', 'Card link opened') : x.sent_at ? T(req, 'إرسال رابط كارت', 'Card link sent') : T(req, 'إنشاء رابط كارت', 'Card link created') })),
+        ...(links || []).map(x => ({ at: x.activated_at || x.opened_at || x.sent_at || x.created_at, kind: 'link', text: x.activated_at ? T(req, 'تفعيل كرت عبر رابط', 'Card activated via link') : x.opened_at ? T(req, 'فتح رابط الكرت', 'Card link opened') : x.sent_at ? T(req, 'إرسال رابط كرت', 'Card link sent') : T(req, 'إنشاء رابط كرت', 'Card link created') })),
         ...(circles || []).map(x => ({ at: x.created_at, kind: 'circle', text: T(req, 'حدث الدائرة الذكية', 'Smart circle event') }))
       ].filter(x => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
       return json(res, 200, { merchant: publicMerchant(merchant), stats: statsR[0] || {}, branches, program: programs[0] || null, campaigns, features, activity });
@@ -507,6 +507,73 @@ async function api(req, res, u) {
       const tiers = { Silver: 0, Gold: 0, Platinum: 0 }, sources = {}, statuses = {};
       for (const c of custs || []) { tiers[TIER_EN[c.tier] || 'Silver']++; sources[c.source] = (sources[c.source] || 0) + 1; statuses[c.status] = (statuses[c.status] || 0) + 1; }
       return json(res, 200, { days, tiers, sources, statuses });
+    }
+
+    /* Task-38: advanced analytics — real cohorts / retention / peak hours / branch performance (gated). */
+    if (p === '/api/merchant/analytics/advanced' && method === 'GET') {
+      await requireFeature(merchant, 'advanced_reports', 'التحليلات المتقدمة متاحة في باقة إبداع فأعلى');
+      const DAY = 864e5, now = Date.now();
+      const since30 = new Date(now - 30 * DAY).toISOString();
+      const [custs, stamps, reds, branches] = await Promise.all([
+        scoped(mid, `customer_directory?merchant_id=eq.${mid}&select=first_name,created_at,last_visit_at,lifetime_stamps,stamps_count,tier,source,status,branch_name`),
+        scoped(mid, `stamps?merchant_id=eq.${mid}&created_at=gte.${since30}&select=created_at,branch_id`),
+        scoped(mid, `redemptions?merchant_id=eq.${mid}&created_at=gte.${since30}&select=created_at,branch_id`),
+        scoped(mid, `branches?merchant_id=eq.${mid}&select=id,name`)
+      ]);
+      const cohorts = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i);
+        const key = d.toISOString().slice(0, 7);
+        const members = (custs || []).filter(c => String(c.created_at).slice(0, 7) === key);
+        cohorts.push({ month: key, joined: members.length, retained: members.filter(c => c.last_visit_at && (now - new Date(c.last_visit_at).getTime()) <= 30 * DAY).length, stamps: members.reduce((a, c) => a + (c.lifetime_stamps || 0), 0) });
+      }
+      const activated = (custs || []).filter(c => c.status === 'active');
+      const repeat = activated.filter(c => (c.lifetime_stamps || 0) >= 2).length;
+      const dormant = activated.filter(c => !c.last_visit_at || (now - new Date(c.last_visit_at).getTime()) > 30 * DAY).length;
+      const retention_rate = activated.length ? Math.round(repeat / activated.length * 100) : 0;
+      const hours = Array(24).fill(0);
+      for (const s of stamps || []) { const h = (new Date(s.created_at).getUTCHours() + 3) % 24; hours[h]++; }
+      const bmap = Object.fromEntries((branches || []).map(b => [b.id, b.name]));
+      const perf = {};
+      for (const s of stamps || []) { const k = s.branch_id || 'none'; perf[k] = perf[k] || { branch: bmap[k] || 'غير محدد', stamps: 0, redeems: 0 }; perf[k].stamps++; }
+      for (const r of reds || []) { const k = r.branch_id || 'none'; perf[k] = perf[k] || { branch: bmap[k] || 'غير محدد', stamps: 0, redeems: 0 }; perf[k].redeems++; }
+      const branch_perf = Object.values(perf).sort((a, b) => b.stamps - a.stamps);
+      const top = (custs || []).slice().sort((a, b) => (b.lifetime_stamps || 0) - (a.lifetime_stamps || 0)).slice(0, 5).map(c => ({ name: c.first_name, tier: c.tier, lifetime: c.lifetime_stamps || 0 }));
+      const stamps30 = (stamps || []).length, reds30 = (reds || []).length;
+      return json(res, 200, { cohorts, retention: { activated: activated.length, repeat, retention_rate, dormant }, hours, branch_perf, top, totals: { stamps30, reds30, rewards_per_100_stamps: stamps30 ? Math.round(reds30 / stamps30 * 100) : 0 } });
+    }
+
+    /* Task-38: AI taste — real per-customer pattern analysis + suggested message (gated). */
+    let tm = p.match(/^\/api\/merchant\/customers\/([a-f0-9-]{36})\/taste$/);
+    if (tm && method === 'GET') {
+      await requireFeature(merchant, 'ai_taste', 'بصمة الذوق متاحة في باقة إبداع فأعلى');
+      const id = tm[1];
+      const rows = await scoped(mid, `customer_directory?id=eq.${id}&merchant_id=eq.${mid}&select=*`);
+      const c = rows && rows[0]; if (!c) return json(res, 404, { error: 'العميل غير موجود' });
+      const cards = await scoped(mid, `wallet_cards?customer_id=eq.${id}&merchant_id=eq.${mid}&select=id`);
+      const cid = cards && cards[0] && cards[0].id;
+      const stamps = cid ? await scoped(mid, `stamps?card_id=eq.${cid}&merchant_id=eq.${mid}&select=created_at,branch_id&order=created_at.asc`) : [];
+      const branches = await scoped(mid, `branches?merchant_id=eq.${mid}&select=id,name`);
+      const bmap = Object.fromEntries((branches || []).map(b => [b.id, b.name]));
+      const visits = (stamps || []).length;
+      const hours = {}, bc = {};
+      for (const s of stamps || []) { const h = (new Date(s.created_at).getUTCHours() + 3) % 24; hours[h] = (hours[h] || 0) + 1; if (s.branch_id) bc[s.branch_id] = (bc[s.branch_id] || 0) + 1; }
+      const peakHour = Object.keys(hours).sort((a, b) => hours[b] - hours[a])[0];
+      const period = peakHour == null ? '—' : (peakHour < 11 ? 'صباحًا' : peakHour < 16 ? 'ظهرًا' : peakHour < 21 ? 'مساءً' : 'ليلًا');
+      const topBranch = Object.keys(bc).sort((a, b) => bc[b] - bc[a])[0];
+      let avgGap = null;
+      if (visits >= 2) { let g = 0; for (let i = 1; i < visits; i++) g += new Date(stamps[i].created_at) - new Date(stamps[i - 1].created_at); avgGap = Math.round(g / (visits - 1) / 864e5); }
+      const fav = c.favorite_item || null;
+      const insights = [];
+      if (fav) insights.push(T(req, `مشروبه المفضّل: ${fav}.`, `Favorite item: ${fav}.`));
+      if (topBranch) insights.push(T(req, `أكثر فرع يزوره: ${bmap[topBranch]}.`, `Most visited branch: ${bmap[topBranch]}.`));
+      if (peakHour != null) insights.push(T(req, `ذروة زياراته ${period} (حوالي ${peakHour}:00).`, `Visit peak around ${peakHour}:00.`));
+      if (avgGap != null) insights.push(T(req, `يعود كل ${avgGap} يومًا تقريبًا.`, `Returns about every ${avgGap} days.`));
+      const name = c.first_name;
+      const suggestion = fav
+        ? T(req, `أهلًا ${name}! ☕ جهّزنا لك ${fav} — مرّ علينا هذا الأسبوع وخلّ بصمتك تكمل.`, `Hi ${name}! ☕ Your ${fav} is ready — drop by this week and keep your stamp streak going.`)
+        : T(req, `أهلًا ${name}! ☕ كرتك ينتظر بصمة جديدة — مرّ علينا وخلّ خدمتك القادمة علينا.`, `Hi ${name}! ☕ Your card is waiting for a new stamp — drop by and let your next one be on us.`);
+      return json(res, 200, { favorite_item: fav, top_branch: topBranch ? bmap[topBranch] : null, peak_period: period, peak_hour: peakHour == null ? null : Number(peakHour), visits, avg_gap_days: avgGap, tier: c.tier, insights, suggestion });
     }
 
     if (p === '/api/merchant/customers' && method === 'GET') {
@@ -767,7 +834,7 @@ async function api(req, res, u) {
   /* ----- Provider ----- */
   if (p.startsWith('/api/provider/')) {
     const ps = await requireRole(req, 'provider');
-    /* ----- صلاحيات المزود: تحرير بيانات الفروع والموقع + تصميم الكارت ----- */
+    /* ----- صلاحيات المزود: تحرير بيانات الفروع والموقع + تصميم الكرت ----- */
     let pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/branches$/);
     if (pv && method === 'GET') {
       await merchantOr404(pv[1]);
@@ -808,11 +875,11 @@ async function api(req, res, u) {
       try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'branch.update', entity: 'branch', entity_id: pv[2], details: patch } }); } catch {}
       return json(res, 200, { branch: rows[0] });
     }
-    /* تصميم الكارت: رفع/استبدال يتحكم به المزود — ميزة مدفوعة (عدا المجانية) */
+    /* تصميم الكرت: رفع/استبدال يتحكم به المزود — ميزة مدفوعة (عدا المجانية) */
     pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/card-art$/);
     if (pv && method === 'POST') {
       guardCsrf(req); const b = await readBody(req, 3e6); const pm = await merchantOr404(pv[1]);
-      await requireFeature(pm, 'custom_card_art', 'تصميم الكارت المخصص متاح في الباقات المدفوعة — رقِّ باقة التاجر أولًا');
+      await requireFeature(pm, 'custom_card_art', 'تصميم الكرت المخصص متاح في الباقات المدفوعة — رقِّ باقة التاجر أولًا');
       const up = await cardart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, merchantId: pv[1], dataUrl: b.image });
       const oldPath = pm.card_image_path;
       const rows = await one(`merchants?id=eq.${pv[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { card_image_url: up.url, card_image_path: up.path, card_image_updated_at: new Date().toISOString() } });
@@ -870,7 +937,7 @@ async function api(req, res, u) {
       const obGeo = parseGeoBody(b, { required: true }); if (obGeo.error) return json(res, 400, { error: obGeo.error });
       const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
       const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, ...obGeo.geo } }))[0];
-      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كارت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
+      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
         { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
@@ -1082,7 +1149,7 @@ async function api(req, res, u) {
     if (cw && method === 'GET') {
       const cs = requireCustomer(req);
       const rows = await one(`customer_wallet?card_id=eq.${cw[1]}&phone=eq.${encodeURIComponent(cs.sub)}&select=*`);
-      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       if (!wallet.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
       try {
@@ -1094,7 +1161,7 @@ async function api(req, res, u) {
     if (sw && method === 'GET') {
       const cs = requireCustomer(req);
       const rows = await one(`customer_wallet?card_id=eq.${sw[1]}&phone=eq.${encodeURIComponent(cs.sub)}&select=*`);
-      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
       const brs = card.origin_branch_id ? await one(`branches?id=eq.${card.origin_branch_id}&select=name,city,address,lat,lng`) : [];
@@ -1116,7 +1183,7 @@ async function api(req, res, u) {
     if (m && method === 'POST') {
       guardCsrf(req); const s = requireCustomer(req);
       const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=customer_id,card_id`);
-      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       const b = await readBody(req);
       if (m[2] === 'consent') {
         await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
@@ -1131,7 +1198,7 @@ async function api(req, res, u) {
     if (m && method === 'GET') {
       const s = requireCustomer(req);
       const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=*`);
-      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       const [stamps, reds] = await Promise.all([
         one(`stamps?card_id=eq.${card.card_id}&select=created_at,source&order=created_at.desc&limit=60`),
         one(`redemptions?card_id=eq.${card.card_id}&select=created_at,reward_text&order=created_at.desc&limit=30`)
@@ -1159,7 +1226,7 @@ async function api(req, res, u) {
     const merchant = await merchantOr404(link.merchant_id);
     if (!wallet.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
     const row = await customerRow(link.merchant_id, link.customer_id);
-    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت لهذا العميل' });
+    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت لهذا العميل' });
     const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name`) : [];
     try {
       const out = wallet.saveUrl({ merchant, origin: baseUrl(req), card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, branch_name: brs[0] && brs[0].name } });
@@ -1174,12 +1241,30 @@ async function api(req, res, u) {
     const merchant = await merchantOr404(link.merchant_id);
     if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
     const row = await customerRow(link.merchant_id, link.customer_id);
-    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت لهذا العميل' });
+    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت لهذا العميل' });
     const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name,city,address,lat,lng`) : [];
     try {
       const out = samsung.saveUrl({ merchant, origin: baseUrl(req), branch: brs[0] || null, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier } });
       return json(res, 200, { enabled: true, ...out });
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
+  }
+
+  /* ----- Public platform stats (aggregate only, no personal data) — landing «الأرقام تتكلم» ----- */
+  if (p === '/api/public/stats' && method === 'GET') {
+    const now = Date.now();
+    if (!global.__pubStats || now - global.__pubStats.at > 60000) {
+      const [ms, arch, reds] = await Promise.all([
+        one('merchant_stats?select=id,status,customers_total,cards_active,stamps_total'),
+        one('merchants?archived_at=not.is.null&select=id'),
+        one('redemptions?select=id,merchant_id')
+      ]);
+      const archIds = new Set((arch || []).map(x => x.id));
+      const live = (ms || []).filter(x => !archIds.has(x.id) && x.status === 'active');
+      const liveIds = new Set(live.map(x => x.id));
+      const sum = k => live.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+      global.__pubStats = { at: now, data: { merchants: live.length, customers: sum('customers_total'), cards: sum('cards_active'), stamps: sum('stamps_total'), rewards: (reds || []).filter(r => liveIds.has(r.merchant_id)).length } };
+    }
+    return json(res, 200, { ...global.__pubStats.data, updated_at: new Date(global.__pubStats.at).toISOString() });
   }
 
   /* ----- Public join / card ----- */
@@ -1195,7 +1280,7 @@ async function api(req, res, u) {
     if (method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = normEmail(b.email);
-      if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا لاستلام الكارت' });
+      if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا لاستلام الكرت' });
       const phone_hash = phone ? sha256(`${merchant.id}:${phone}`) : null;
       let cust = null;
       if (phone_hash) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&phone_hash=eq.${phone_hash}&select=*`); cust = ex && ex[0]; }
@@ -1223,7 +1308,7 @@ async function api(req, res, u) {
       return json(res, 410, { error: msg });
     }
     const merchant = await merchantOr404(link.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
-    const row = await customerRow(link.merchant_id, link.customer_id); if (!row || row.status === 'deleted' || row.status === 'blocked') return json(res, 404, { error: 'الكارت غير متاح' });
+    const row = await customerRow(link.merchant_id, link.customer_id); if (!row || row.status === 'deleted' || row.status === 'blocked') return json(res, 404, { error: 'الكرت غير متاح' });
     if (method === 'GET') {
       if (!link.opened_at) await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { opened_at: new Date().toISOString() } });
       const branchId = link.branch_id || row.origin_branch_id;
