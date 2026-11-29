@@ -6,11 +6,11 @@
 <meta name="robots" content="noindex">
 <title data-i18n="staff.title">شاشة الكاشير · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=19">
-<link rel="stylesheet" href="/assets/css/skin.css?v=19">
+<link rel="stylesheet" href="/assets/css/console.css?v=20">
+<link rel="stylesheet" href="/assets/css/skin.css?v=20">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=19"></script>
+<script src="/assets/js/skin.js?v=20"></script>
 </head>
 <body>
 <header class="staff-top">
@@ -21,13 +21,26 @@
   <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
   <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
 </header>
+<style>
+.staff-stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.st-stat{flex:1;min-width:130px;background:var(--card,#fff);border:1px solid var(--line,#E7EDF2);border-radius:14px;padding:14px 18px;display:flex;flex-direction:column;gap:2px}
+.st-stat .v{font-family:'Cairo',sans-serif;font-weight:800;font-size:28px;color:var(--green,#135643);line-height:1}
+.st-stat .l{font-size:12.5px;color:var(--muted,#6B7C86);font-weight:600}
+.st-stat.hint{flex:2;justify-content:center;background:var(--soft,#F4F8F6)}
+.st-stat.hint .l{font-size:13px;line-height:1.6}
+</style>
 <main class="staff-main">
+  <div class="staff-stats">
+    <div class="st-stat"><span class="v" id="stStamps">0</span><span class="l" data-i18n="staff.statStamps">أختام اليوم</span></div>
+    <div class="st-stat"><span class="v" id="stRedeems">0</span><span class="l" data-i18n="staff.statRedeems">مكافآت اليوم</span></div>
+    <div class="st-stat hint"><span class="l" data-i18n="staff.hint">🔍 ابحث عن العميل بالاسم أو الجوال، ثم اختم الزيارة أو استبدل المكافأة. التصحيح متاح لأختام اليوم فقط.</span></div>
+  </div>
   <div class="search staff-search"><span class="ic">🔍</span><input id="stSearch" data-i18n-ph="staff.searchPh" placeholder="ابحث باسم العميل أو جواله…" autocomplete="off"></div>
   <div id="stResults" class="staff-results"></div>
   <div id="stCustomer"></div>
 </main>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=19"></script>
-<script src="/assets/js/staff.js?v=19"></script>
+<script src="/assets/js/console.js?v=20"></script>
+<script src="/assets/js/staff.js?v=20"></script>
 </body>
 </html>

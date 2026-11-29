@@ -34,7 +34,10 @@ if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL
 for (const k of ['VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_URL']) { const v = (process.env[k] || '').trim(); if (v) { const u = v.startsWith('http') ? v : 'https://' + v; if (!ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); } }
 /* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
-const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches'];
+const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art'];
+/* حالة نضج كل ميزة: working = مطبّقة وبوابتها فعلية · base = تعمل للجميع (أساسية) · nominal = اسمية/قريبًا (بلا تنفيذ بعد) */
+const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'nominal', advanced_reports: 'nominal' };
+
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* P1-6: portal sessions live 12h (was 7d) and carry a revocable session_version. */
@@ -659,7 +662,8 @@ async function api(req, res, u) {
       guardCsrf(req); const b = await readBody(req);
       const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم الفرع مطلوب' });
       const existing = await scoped(mid, `branches?merchant_id=eq.${mid}&select=id`);
-      const cap = BRANCH_CAP[merchant.plan] ?? 1;
+      const bfeats = await featuresFor(merchant.plan);
+      const cap = bfeats.unlimited_branches ? Infinity : (BRANCH_CAP[merchant.plan] ?? 1);
       if ((existing || []).length >= cap) return json(res, 403, { error: `بلغت حد الفروع لباقتك (${cap}). رقِّ إلى باقة سلاسل لفروع غير محدودة` });
       const city = String(b.city || '').trim();
       if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
@@ -776,7 +780,8 @@ async function api(req, res, u) {
       const city = String(b.city || '').trim(); if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
       const g = parseGeoBody(b, { required: true }); if (g.error) return json(res, 400, { error: g.error });
       const existing = await one(`branches?merchant_id=eq.${pv[1]}&select=id`);
-      const cap = BRANCH_CAP[pm.plan] ?? 1;
+      const pfeats = await featuresFor(pm.plan);
+      const cap = pfeats.unlimited_branches ? Infinity : (BRANCH_CAP[pm.plan] ?? 1);
       if ((existing || []).length >= cap) return json(res, 403, { error: `بلغت حد الفروع لباقة ${pm.plan} (${cap}). رقِّ الباقة أولًا` });
       const radius = Number(b.radius_m ?? 120);
       if (!Number.isFinite(radius) || radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
@@ -929,7 +934,7 @@ async function api(req, res, u) {
       const rows = await one('plan_features?select=plan,feature_key,enabled&order=plan.asc,feature_key.asc');
       const matrix = {}; for (const pl of PROVIDER_PLANS) matrix[pl] = {};
       for (const r of rows || []) if (matrix[r.plan]) matrix[r.plan][r.feature_key] = r.enabled;
-      return json(res, 200, { plans: PROVIDER_PLANS, features: PROVIDER_FEATURES, matrix });
+      return json(res, 200, { plans: PROVIDER_PLANS, features: PROVIDER_FEATURES, matrix, status: FEATURE_STATUS, branch_cap: BRANCH_CAP });
     }
     if (p === '/api/provider/plans' && method === 'PUT') {
       guardCsrf(req); const b = await readBody(req);

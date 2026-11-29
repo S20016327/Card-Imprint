@@ -197,9 +197,12 @@ function featLabel(f) { const k = 'feat.' + f, s = t(k); return s === k ? f : s;
 async function loadPlans() {
   $('#plansMatrix').innerHTML = '<div class="skeleton" style="height:120px"></div>';
   const r = await api('/api/provider/plans');
+  const st = r.status || {};
+  const sb = f => { const s = st[f] || 'working'; const cls = { working: 'ok', base: 'neutral', nominal: 'warn' }[s] || 'neutral'; return `<span class="badge ${cls}" style="font-size:10.5px;margin-inline-start:8px">${t('plans.st_' + s)}</span>`; };
+  const legend = `<div class="mini" style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;align-items:center"><span><span class="badge ok">●</span> ${t('plans.st_working')}</span><span><span class="badge neutral">●</span> ${t('plans.st_base')}</span><span><span class="badge warn">●</span> ${t('plans.st_nominal')}</span></div>`;
   const head = `<thead><tr><th>${t('plans.feature')}</th>${r.plans.map(p => `<th style="text-align:center">${planName(p)}</th>`).join('')}</tr></thead>`;
-  const body = r.features.map(f => `<tr><td class="name">${featLabel(f)}</td>${r.plans.map(p => { const on = !!(r.matrix[p] && r.matrix[p][f]); return `<td style="text-align:center"><button class="btn xs ${on ? '' : 'ghost'} feat-toggle" data-plan="${p}" data-feat="${f}" data-on="${on ? 1 : 0}" aria-pressed="${on}" title="${featLabel(f)}">${on ? '✓' : '—'}</button></td>`; }).join('')}</tr>`).join('');
-  $('#plansMatrix').innerHTML = `<table class="data" style="min-width:560px">${head}<tbody>${body}</tbody></table>`;
+  const body = r.features.map(f => { const d = t('feat.' + f + 'D'); const desc = d === 'feat.' + f + 'D' ? '' : `<div class="mini" style="font-weight:400;color:var(--muted)">${d}</div>`; return `<tr><td class="name">${featLabel(f)}${sb(f)}${desc}</td>${r.plans.map(p => { const on = !!(r.matrix[p] && r.matrix[p][f]); return `<td style="text-align:center"><button class="btn xs ${on ? '' : 'ghost'} feat-toggle" data-plan="${p}" data-feat="${f}" data-on="${on ? 1 : 0}" aria-pressed="${on}" title="${featLabel(f)}">${on ? '✓' : '—'}</button></td>`; }).join('')}</tr>`; }).join('');
+  $('#plansMatrix').innerHTML = legend + `<table class="data" style="min-width:620px">${head}<tbody>${body}</tbody></table>`;
   $$('#plansMatrix .feat-toggle').forEach(b => b.addEventListener('click', () => toggleFeature(b)));
 }
 async function toggleFeature(btn) {

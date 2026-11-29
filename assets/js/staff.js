@@ -18,7 +18,7 @@ function bindTheme() {
   btn.addEventListener('click', () => { cur = cur === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('basma_theme', cur); } catch (e) {} apply(cur); });
 }
 function onLangChange() { $('#stLabel').textContent = STAFF.label || t('staff.badge'); loadToday(); if (SEL) renderSel(); const q = $('#stSearch').value.trim(); if (q) doSearch(); }
-async function loadToday() { try { const r = await api('/api/staff/overview'); $('#stToday').textContent = t('staff.today', { n: num(r.stats.stamps_today) }); } catch (e) {} }
+async function loadToday() { try { const r = await api('/api/staff/overview'); $('#stToday').textContent = t('staff.today', { n: num(r.stats.stamps_today) }); const a = $('#stStamps'), b = $('#stRedeems'); if (a) a.textContent = num(r.stats.stamps_today); if (b) b.textContent = num(r.stats.redemptions_today); } catch (e) {} }
 async function doSearch() {
   const q = $('#stSearch').value.trim(); const box = $('#stResults');
   if (!q) { box.innerHTML = ''; return; }
