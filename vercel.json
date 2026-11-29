@@ -1,16 +1,89 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api/index?__path=:path*" },
-    { "source": "/login", "destination": "/login.html" },
-    { "source": "/provider-login", "destination": "/provider-login.html" },
-    { "source": "/provider/login", "destination": "/provider-login.html" },
-    { "source": "/staff-login", "destination": "/staff-login.html" },
-    { "source": "/staff/login", "destination": "/staff-login.html" },
-    { "source": "/staff", "destination": "/staff.html" },
-    { "source": "/app", "destination": "/app.html" },
-    { "source": "/app/:path*", "destination": "/app.html" },
-    { "source": "/join/:path*", "destination": "/join.html" },
-    { "source": "/card/:path*", "destination": "/card.html" }
+    {
+      "source": "/server.js",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/wallet.js",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/migrations/:path*",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/package.json",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/package-lock.json",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/Dockerfile",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/render.yaml",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/qa/:path*",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/.env",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/supabase-schema.sql",
+      "destination": "/api/index?__path=__blocked"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index?__path=:path*"
+    },
+    {
+      "source": "/login",
+      "destination": "/login.html"
+    },
+    {
+      "source": "/provider-login",
+      "destination": "/provider-login.html"
+    },
+    {
+      "source": "/provider/login",
+      "destination": "/provider-login.html"
+    },
+    {
+      "source": "/staff-login",
+      "destination": "/staff-login.html"
+    },
+    {
+      "source": "/staff/login",
+      "destination": "/staff-login.html"
+    },
+    {
+      "source": "/staff",
+      "destination": "/staff.html"
+    },
+    {
+      "source": "/app",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/app/:path*",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/join/:path*",
+      "destination": "/join.html"
+    },
+    {
+      "source": "/card/:path*",
+      "destination": "/card.html"
+    }
   ]
 }
