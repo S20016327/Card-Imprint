@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=18">
-<link rel="stylesheet" href="/assets/css/skin.css?v=18">
-<link rel="stylesheet" href="/assets/css/geo.css?v=18">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=18">
+<link rel="stylesheet" href="/assets/css/console.css?v=19">
+<link rel="stylesheet" href="/assets/css/skin.css?v=19">
+<link rel="stylesheet" href="/assets/css/geo.css?v=19">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=19">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=18"></script>
+<script src="/assets/js/skin.js?v=19"></script>
 </head>
 <body>
 <div class="shell">
@@ -56,6 +56,7 @@
           <div class="filters">
             <select id="mStatus" aria-label="تصفية بالحالة"><option value="" data-i18n="cust.allStatuses">كل الحالات</option><option value="trial" data-i18n="mstatus.trial">تجريبي</option><option value="active" data-i18n="mstatus.active">نشط</option><option value="suspended" data-i18n="mstatus.suspended">موقوف</option></select>
             <select id="mPlan" aria-label="تصفية بالباقة"><option value="" data-i18n="pv.allPlans">كل الباقات</option><option value="seed" data-i18n="planName.seed">بذرة</option><option value="athar" data-i18n="planName.athar">أثر</option><option value="ibdaa" data-i18n="planName.ibdaa">إبداع</option><option value="chains" data-i18n="planName.chains">سلاسل</option></select>
+            <label class="archtoggle" style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="mArchived" style="width:16px;height:16px;accent-color:#C29538"> <span data-i18n="pv.showArchived">عرض المؤرشفين</span></label>
           </div>
         </div>
         <div class="tablewrap"><table class="data"><thead><tr><th data-i18n="th.merchant">التاجر</th><th data-i18n="th.plan">الباقة</th><th data-i18n="th.status">الحالة</th><th data-i18n="th.customers">العملاء</th><th data-i18n="th.activeCards">الكروت النشطة</th><th data-i18n="th.stampsToday">أختام اليوم</th><th data-i18n="th.linksActivated">روابط مفعّلة</th><th data-i18n="th.joined">تاريخ التسجيل</th><th></th></tr></thead><tbody id="mBody"></tbody></table></div>
@@ -129,8 +130,8 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=18"></script>
-<script src="/assets/js/geo.js?v=18"></script>
-<script src="/assets/js/provider.js?v=18"></script>
+<script src="/assets/js/console.js?v=19"></script>
+<script src="/assets/js/geo.js?v=19"></script>
+<script src="/assets/js/provider.js?v=19"></script>
 </body>
 </html>

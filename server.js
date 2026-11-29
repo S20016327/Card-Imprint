@@ -437,14 +437,16 @@ async function api(req, res, u) {
     const body = await readBody(req);
     const code = String(body.code || '').trim();
     if (code.length < 8) return json(res, 400, { error: 'أدخل رمز الدخول' });
-    const rows = await one(`portal_accounts?access_code_hash=eq.${keyHash(code)}&active=eq.true&select=*`);
+    const rows = await one(`portal_accounts?access_code_hash=eq.${keyHash(code)}&select=*`);
     const acc = rows && rows[0];
     if (!acc) return json(res, 401, { error: 'رمز الدخول غير صحيح' });
     let merchant = null;
-    if (acc.role === 'merchant') {
+    if (acc.role === 'merchant' || acc.role === 'staff') {
       merchant = await merchantOr404(acc.merchant_id);
+      if (merchant.archived_at) return json(res, 403, { error: 'حساب المتجر مؤرشف — تواصل مع المزود لاستعادته' });
       if (merchant.status === 'suspended') return json(res, 403, { error: 'حساب التاجر موقوف، تواصل مع المزود' });
     }
+    if (!acc.active) return json(res, 403, { error: 'الحساب معطّل — تواصل مع المزود' });
     await sb(`portal_accounts?id=eq.${acc.id}`, { method: 'PATCH', body: { last_login_at: new Date().toISOString() } });
     accountCache.delete(acc.id);
     setSession(res, req, { sub: acc.id, role: acc.role, merchant_id: acc.merchant_id, label: acc.label, v: acc.session_version || 0 });
@@ -462,7 +464,7 @@ async function api(req, res, u) {
   if (p.startsWith('/api/merchant/')) {
     const s = await requireRole(req, 'merchant'); const mid = s.merchant_id;
     const merchant = await merchantOr404(mid);
-    if (merchant.status === 'suspended') return json(res, 403, { error: 'الحساب موقوف' });
+    if (merchant.status === 'suspended' || merchant.archived_at) return json(res, 403, { error: merchant.archived_at ? 'حساب المتجر مؤرشف' : 'الحساب موقوف' });
 
     if (p === '/api/merchant/overview' && method === 'GET') {
       const [statsR, branches, programs, campaigns, features] = await Promise.all([
@@ -847,7 +849,11 @@ async function api(req, res, u) {
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
       if (status) params.set('status', `eq.${status}`); if (plan) params.set('plan', `eq.${plan}`); if (q) params.set('name', `ilike.*${q}*`);
       let rows = await one(`merchant_stats?${params}`);
-      if (u.searchParams.get('include_archived') !== '1') { const archivedIds = await archivedMerchantIds(); rows = rows.filter(x => !archivedIds.has(x.id)); }
+      const ids = (rows || []).map(x => x.id);
+      const extra = {};
+      if (ids.length) { const mrows = await one(`merchants?id=in.(${ids.join(',')})&select=id,archived_at,phone,commercial_reg`); for (const mm of mrows || []) extra[mm.id] = mm; }
+      rows = (rows || []).map(x => ({ ...x, archived: !!(extra[x.id] && extra[x.id].archived_at), archived_at: (extra[x.id] && extra[x.id].archived_at) || null, phone: (extra[x.id] && extra[x.id].phone) || null, commercial_reg: (extra[x.id] && extra[x.id].commercial_reg) || null }));
+      if (u.searchParams.get('include_archived') !== '1') rows = rows.filter(x => !x.archived);
       return json(res, 200, { rows });
     }
     if (p === '/api/provider/merchants' && method === 'POST') {
@@ -872,18 +878,27 @@ async function api(req, res, u) {
     let m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
       guardCsrf(req); const b = await readBody(req); const patch = {};
+      const before = await merchantOr404(m[1]);
       for (const k of ['name', 'phone', 'commercial_reg', 'provider_notes']) if (b[k] !== undefined) patch[k] = b[k] || null;
       if (b.plan !== undefined && ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan)) patch.plan = b.plan;
       if (b.status !== undefined && ['trial', 'active', 'suspended'].includes(b.status)) patch.status = b.status;
       if (b.trial_ends_at !== undefined) patch.trial_ends_at = b.trial_ends_at || null;
-      if (b.archived_at !== undefined) patch.archived_at = b.archived_at || null; /* استعادة: archived_at=null */
+      /* استعادة فعلية: archived_at يُصفَر وكان مؤرشفًا → نعيد تفعيل الحسابات ونبطل الجلسات القديمة */
+      const restoring = b.archived_at !== undefined && !b.archived_at && !!before.archived_at;
+      if (b.archived_at !== undefined) patch.archived_at = b.archived_at || null;
       const rows = await one(`merchants?id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'التاجر غير موجود' });
-      return json(res, 200, { merchant: rows[0] });
+      if (restoring) {
+        const accs = await one(`portal_accounts?merchant_id=eq.${m[1]}&select=id,session_version`);
+        for (const a of accs || []) { await sb(`portal_accounts?id=eq.${a.id}`, { method: 'PATCH', body: { active: true, session_version: (a.session_version || 0) + 1 } }); accountCache.delete(a.id); }
+        await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'merchant_restore', entity: 'merchants', entity_id: m[1], merchant_id: m[1], details: {} } }).catch(() => {});
+      }
+      return json(res, 200, { merchant: rows[0], restored: restoring });
     }
     if (m && method === 'DELETE') {
       guardCsrf(req); const mid = m[1]; await merchantOr404(mid);
-      const rows = await one(`merchants?id=eq.${mid}`, { method: 'PATCH', prefer: 'return=representation', body: { archived_at: new Date().toISOString(), status: 'suspended' } });
+      /* نؤرشف دون مسح الحالة الأصلية (active/trial) حتى تعود كما كانت عند الاستعادة */
+      const rows = await one(`merchants?id=eq.${mid}`, { method: 'PATCH', prefer: 'return=representation', body: { archived_at: new Date().toISOString() } });
       /* أبطل كل جلسات التاجر فورًا عند الأرشفة */
       const accs = await one(`portal_accounts?merchant_id=eq.${mid}&select=id,session_version`);
       for (const a of accs || []) { await sb(`portal_accounts?id=eq.${a.id}`, { method: 'PATCH', body: { active: false, session_version: (a.session_version || 0) + 1 } }); accountCache.delete(a.id); }
