@@ -39,10 +39,42 @@ function renderSel() {
         <button class="btn staff-big" id="stStamp">${t('staff.stamp')}</button>
         <button class="btn gold staff-big" id="stRedeem" ${can ? '' : 'disabled'}>${t('staff.redeem')}</button>
       </div>
+      <div class="st-log" id="stStampLog" style="margin-top:14px"><h4>🧾 ${t('staff.todayLog')}</h4><div id="stLogBody"><div class="st-empty">…</div></div></div>
     </div></div>`;
   $('#stClear').addEventListener('click', () => { SEL = null; renderSel(); });
   $('#stStamp').addEventListener('click', () => act('stamps'));
   $('#stRedeem').addEventListener('click', () => act('redemptions'));
+  loadStaffStamps(x.id);
+}
+/* أختام اليوم فقط — الكاشير يصحّح خطأه في نفس اليوم؛ الأقدم من صلاحية صاحب المتجر */
+async function loadStaffStamps(cid) {
+  const box = $('#stLogBody'); if (!box) return;
+  try {
+    const r = await api('/api/staff/customers/' + cid + '/stamps');
+    const today = new Date().toDateString();
+    const rows = (r.rows || []).filter(x => !x.voided_at && new Date(x.created_at).toDateString() === today);
+    if (!rows.length) { box.innerHTML = `<div class="st-empty">${t('staff.noToday')}</div>`; return; }
+    box.innerHTML = rows.map(x => `<div class="st-row">
+      <span class="ic">☕</span>
+      <span class="tx"><b>${t('pf.stampAt')}</b> <small>${fmtDateTime(x.created_at)} · ${esc(sourceLabel(x.source))}</small></span>
+      <button class="btn xs danger" data-svoid="${x.id}">${t('staff.undo')}</button>
+    </div>`).join('');
+    box.querySelectorAll('[data-svoid]').forEach(b => b.addEventListener('click', () => voidStaffStamp(b.dataset.svoid)));
+  } catch (e) { box.innerHTML = `<div class="st-empty">${esc(e.message)}</div>`; }
+}
+async function voidStaffStamp(stampId) {
+  const r = await confirmDialog({
+    title: t('staff.undoTitle'), body: t('staff.undoBody'),
+    warn: `${SEL.first_name} · ${SEL.stamps_count}/${SEL.stamps_required}`,
+    reasonLabel: t('pf.voidReason'), reasonPh: t('pf.voidReasonPh'),
+    okLabel: t('staff.undoConfirm'), danger: true
+  });
+  if (!r.ok) return;
+  try {
+    const out = await api('/api/staff/stamps/' + stampId + '/void', { method: 'POST', body: { reason: r.reason } });
+    if (out.customer) SEL = out.customer;
+    toast(t('staff.undoDone'), 'ok'); renderSel(); loadToday();
+  } catch (e) { toast(e.message, 'bad'); }
 }
 async function act(kind) {
   if (!SEL) return;

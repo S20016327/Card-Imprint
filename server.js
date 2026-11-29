@@ -69,7 +69,7 @@ function json(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(body);
 }
-function readBody(req) {
+function readBody(req, maxBytes = 1e6) {
   /* Vercel serverless قد يحلّل الجسم مسبقًا (req.body) — نستخدمه إن وُجد بدل قراءة الدفق. */
   if (req.body !== undefined && req.body !== null) {
     try { return Promise.resolve(typeof req.body === 'string' ? (req.body ? JSON.parse(req.body) : {}) : req.body); }
@@ -77,7 +77,7 @@ function readBody(req) {
   }
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
+    req.on('data', c => { size += c.length; if (size > maxBytes) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch { reject(new Error('invalid_json')); } });
     req.on('error', reject);
   });
@@ -803,7 +803,7 @@ async function api(req, res, u) {
     /* تصميم الكارت: رفع/استبدال يتحكم به المزود — ميزة مدفوعة (عدا المجانية) */
     pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/card-art$/);
     if (pv && method === 'POST') {
-      guardCsrf(req); const b = await readBody(req); const pm = await merchantOr404(pv[1]);
+      guardCsrf(req); const b = await readBody(req, 3e6); const pm = await merchantOr404(pv[1]);
       await requireFeature(pm, 'custom_card_art', 'تصميم الكارت المخصص متاح في الباقات المدفوعة — رقِّ باقة التاجر أولًا');
       const up = await cardart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, merchantId: pv[1], dataUrl: b.image });
       const oldPath = pm.card_image_path;

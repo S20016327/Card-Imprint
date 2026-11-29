@@ -292,30 +292,6 @@ async function loadStampLog(cid) {
     box.querySelectorAll('[data-void]').forEach(b => b.addEventListener('click', () => confirmVoidStamp(b.dataset.void)));
   } catch (e) { box.innerHTML = `<div class="st-empty">${esc(e.message)}</div>`; }
 }
-/* نافذة تأكيد موحّدة بدل confirm() المتصفحية — أوضح وأجمل */
-function confirmDialog({ title, body, warn, reasonLabel, reasonPh, okLabel, danger }) {
-  return new Promise(resolve => {
-    let m = $('#confirmModal');
-    if (!m) {
-      m = document.createElement('div'); m.className = 'modal'; m.id = 'confirmModal';
-      m.innerHTML = `<div class="box confirm-box"><div class="hd"><h3 id="cfTitle"></h3><button class="iconbtn" id="cfX">✕</button></div>
-        <div class="bd"><div id="cfBody"></div><div id="cfWarn"></div>
-          <div class="field" id="cfReasonWrap" style="margin-top:14px"><label id="cfReasonLabel"></label><input type="text" id="cfReason" maxlength="200"></div></div>
-        <div class="ft"><button class="btn ghost" id="cfCancel"></button><button class="btn" id="cfOk"></button></div></div>`;
-      document.body.appendChild(m);
-    }
-    $('#cfTitle').textContent = title; $('#cfBody').textContent = body || '';
-    $('#cfWarn').innerHTML = warn ? `<div class="confirm-warn">${esc(warn)}</div>` : '';
-    $('#cfReasonWrap').style.display = reasonLabel ? '' : 'none';
-    $('#cfReasonLabel').textContent = reasonLabel || ''; $('#cfReason').value = ''; $('#cfReason').placeholder = reasonPh || '';
-    $('#cfCancel').textContent = t('pf.voidCancel'); $('#cfOk').textContent = okLabel || t('action.save');
-    $('#cfOk').className = 'btn' + (danger ? ' danger' : '');
-    m.classList.add('show');
-    const done = val => { m.classList.remove('show'); $('#cfOk').onclick = $('#cfCancel').onclick = $('#cfX').onclick = null; resolve(val); };
-    $('#cfOk').onclick = () => done({ ok: true, reason: $('#cfReason').value.trim() });
-    $('#cfCancel').onclick = $('#cfX').onclick = () => done({ ok: false });
-  });
-}
 async function confirmVoidStamp(stampId) {
   const r = await confirmDialog({
     title: t('pf.voidTitle'), body: t('pf.voidBody'),
@@ -327,7 +303,7 @@ async function confirmVoidStamp(stampId) {
   try {
     await api('/api/merchant/stamps/' + stampId + '/void', { method: 'POST', body: { reason: r.reason } });
     toast(t('pf.voidDone'), 'ok');
-    await refreshCurrent(); await loadCustomers();
+    await refreshCurrent(); await loadStampLog(current.id); await loadCustomers();
   } catch (e) { toast(e.message, 'bad'); }
 }
 async function refreshCurrent() { try { const r = await api('/api/merchant/customers/' + current.id); current = r.customer; renderDrawer(); } catch {} }
