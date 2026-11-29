@@ -27,6 +27,7 @@ async function showPage(page) {
   if (page === 'merchants') await loadMerchants();
   if (page === 'plans') await loadPlans();
   if (page === 'audit') await loadAudit();
+  if (page === 'onboard' && obPicker) obPicker.refresh();
 }
 /* ----- سلطة المزوّد العليا: مصفوفة الباقات/المزايا + سجلّ التدقيق ----- */
 function featLabel(f) { const k = 'feat.' + f, s = t(k); return s === k ? f : s; }
@@ -106,14 +107,21 @@ async function loadMerchantCustomers() {
   const r = await api('/api/provider/merchants/' + CURRENT.id + '/customers');
   $('#mdCustomers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('f.name')}</th><th>${t('th.status')}</th><th>${t('th.tier')}</th><th>${t('th.stamps')}</th><th>${t('th.source')}</th></tr></thead><tbody>${r.rows.map(c => `<tr><td class="name">${esc(c.first_name)}</td><td>${statusBadge(c.status)}</td><td>${tierBadge(c.tier)}</td><td class="mono">${num(c.stamps_count)}</td><td class="mini">${esc(sourceLabel(c.source))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('md.noCustomers')}</div></td></tr>`}</tbody></table></div>`;
 }
-function bindOnboard() { $('#obForm').addEventListener('submit', submitOnboard); }
+let obPicker = null;
+function bindOnboard() {
+  $('#obForm').addEventListener('submit', submitOnboard);
+  obPicker = BasmaGeo.mount($('#obGeo'), {});
+}
 async function submitOnboard(e) {
   e.preventDefault(); $('#obResult').innerHTML = '';
-  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value || null, lat: Number($('#obLat').value), lng: Number($('#obLng').value), provider_notes: $('#obNotes').value || null } });
+  if (!$('#obCity').value.trim()) { $('#obResult').innerHTML = `<div class="alert bad">${t('geo.needCity')}</div>`; return; }
+  const g = obPicker ? obPicker.get() : {};
+  if (g.lat == null || g.lng == null || (obPicker && !obPicker.validate())) { $('#obResult').innerHTML = `<div class="alert bad">${t('geo.needLoc')}</div>`; return; }
+  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value.trim(), lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m, provider_notes: $('#obNotes').value || null } });
     $('#obResult').innerHTML = `<div class="alert ok">${t('ob.created')}</div>
       <div class="field"><label>${t('ob.code')}</label><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div></div>
       <div class="field"><label>${t('ob.joinLink')}</label><div class="copybox"><code>${r.join_url}</code><button class="btn xs ghost" onclick="copyText('${r.join_url}')">${t('action.copy')}</button></div></div>`;
-    $('#obForm').reset(); toast(t('toast.onboarded'), 'ok');
+    $('#obForm').reset(); if (obPicker) obPicker.reset(); toast(t('toast.onboarded'), 'ok');
   } catch (err) { $('#obResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
 }
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });

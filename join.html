@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="j.title">سجّل واحصل على كارتك · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=13">
+<link rel="stylesheet" href="/assets/css/portal.css?v=14">
+<link rel="stylesheet" href="/assets/css/geo.css?v=14">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -28,6 +29,7 @@
           <label class="check" style="margin-top:10px"><input type="checkbox" id="jContact" checked><span data-i18n="j.contact">🎉 أوافق على استقبال عروض المناسبات (بحد أقصى رسالة أسبوعيًا، ولا شيء ليلًا)</span></label>
           <p class="small muted" style="margin:10px 0 0" data-i18n="j.pdpl">بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.</p>
         </div>
+        <div id="jBranchLoc" style="margin:14px 0"></div>
         <button class="btn block" type="submit" id="jSubmit" data-i18n="j.submit">إنشاء كارت البصمة 🎫</button>
       </form>
     </div>
@@ -35,7 +37,8 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=13"></script>
+<script src="/assets/js/shared.js?v=14"></script>
+<script src="/assets/js/geo.js?v=14"></script>
 <script>
 applyLang(); bindLang();
 const slug = location.pathname.split('/').filter(Boolean).pop();
@@ -45,6 +48,7 @@ function renderJoin() {
   $('#jMerchant').textContent = JOIN.merchant.name;
   $('#jBranch').textContent = `${JOIN.branch.name} · ${JOIN.branch.city}`;
   $('#jReward').textContent = `${t('j.stamps', { n: JOIN.program?.stamps_required || 8 })} ${JOIN.program?.reward_text || t('j.rewardFallback')}`;
+  $('#jBranchLoc').innerHTML = BasmaGeo.staticCard({ name: JOIN.branch.name, city: JOIN.branch.city, address: JOIN.branch.address, lat: JOIN.branch.lat, lng: JOIN.branch.lng, askDistance: true });
 }
 function onLangChange() { renderJoin(); }
 async function load() {

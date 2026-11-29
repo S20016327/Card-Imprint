@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=13">
+<link rel="stylesheet" href="/assets/css/console.css?v=14">
+<link rel="stylesheet" href="/assets/css/geo.css?v=14">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -21,6 +22,7 @@
     <div class="side-section" data-i18n="nav.setup">إعداد الولاء</div>
     <nav class="side-nav">
       <a href="#program" data-page="program"><span class="ic">🎫</span> <span data-i18n="nav.program">برنامج الأختام</span></a>
+      <a href="#branches" data-page="branches"><span class="ic">🗺️</span> <span data-i18n="nav.branches">الفروع والمواقع</span></a>
       <a href="#circle" data-page="circle"><span class="ic">📍</span> <span data-i18n="nav.circle">الدائرة الذكية</span></a>
       <a href="#campaigns" data-page="campaigns"><span class="ic">🎉</span> <span data-i18n="nav.campaigns">المناسبات</span></a>
       <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
@@ -115,6 +117,23 @@
       </section>
 
       <!-- CIRCLE -->
+      <!-- BRANCHES & LOCATION -->
+      <section class="page" id="page-branches">
+        <div class="alert" style="margin-bottom:16px" data-i18n="geo.intro">🗺️ حدّد موقع كل فرع بدقة على الخريطة — ليصل العملاء إلى بابك مباشرة، ولتعمل الدائرة الذكية في مكانها الصحيح.</div>
+        <div id="branchesGeo"></div>
+        <div class="card" style="margin-top:16px" id="addBranchCard">
+          <div class="hd"><h3 data-i18n="geo.addTitle">إضافة فرع جديد</h3><span class="sub" id="branchCapHint"></span></div>
+          <div class="bd">
+            <div class="formgrid">
+              <div class="field"><label data-i18n="geo.branchName">اسم الفرع</label><input type="text" id="nbName" data-i18n-ph="geo.branchPh" placeholder="فرع الخبر — العقربية"></div>
+              <div class="field"><label data-i18n="geo.city">المدينة</label><input type="text" id="nbCity" data-i18n-ph="geo.cityPh" placeholder="الخبر"></div>
+            </div>
+            <div id="nbGeo" style="margin-top:12px"></div>
+            <button class="btn" id="nbSave" style="margin-top:14px" data-i18n="geo.addBtn">إضافة الفرع</button>
+          </div>
+        </div>
+      </section>
+
       <section class="page" id="page-circle">
         <div class="alert warn" style="margin-bottom:16px" data-i18n="circle.note">📍 الدائرة الذكية تنبّه العميل مرة واحدة عند مروره قرب الفرع — بموافقته فقط، دون تتبّع مستمر. ساعات الهدوء 22:00–08:00، ورسالة واحدة أسبوعيًا كحد أقصى (PDPL).</div>
         <div id="circleBranches"></div>
@@ -200,7 +219,8 @@
 </div></div>
 
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=13"></script>
-<script src="/assets/js/merchant.js?v=13"></script>
+<script src="/assets/js/console.js?v=14"></script>
+<script src="/assets/js/geo.js?v=14"></script>
+<script src="/assets/js/merchant.js?v=14"></script>
 </body>
 </html>

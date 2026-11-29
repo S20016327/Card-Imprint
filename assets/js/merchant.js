@@ -36,6 +36,7 @@ async function loadSettings() {
   const opts = BRANCHES.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('#fBranch').innerHTML = `<option value="">${t('cust.allBranches')}</option>` + opts;
   $('#aBranch').innerHTML = '<option value="">—</option>' + opts;
+  if (currentPage === 'branches') renderBranches();
 }
 async function showPage(page) {
   currentPage = page;
@@ -48,6 +49,7 @@ async function showPage(page) {
   if (page === 'customers') { custPage = 1; await loadCustomers(); }
   if (page === 'links') await loadLinks();
   if (page === 'program') renderProgram();
+  if (page === 'branches') renderBranches();
   if (page === 'circle') renderCircle();
   if (page === 'campaigns') renderCampaigns();
   if (page === 'team') await loadTeam();
@@ -302,9 +304,93 @@ function drawPreview() {
   const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < 3 ? 'full' : ''}">${i < 3 ? '✓' : ''}</div>`).join('');
   $('#programPreview').innerHTML = `<div class="bigcard"><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(MERCHANT.name)}</div><div class="sub">${t('prog.loyaltyCard')}</div></div></div><div class="stampgrid">${dots}</div><div class="msg">${esc(reward)}</div><div class="foot"><span>${badge(t('tier.silver'), 'neutral')}</span><span class="mono">3/${req}</span></div></div>`;
 }
+/* ----- الفروع والمواقع: تحديد دقيق لخطوط الطول والعرض ----- */
+const BRANCH_CAP_UI = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
+let geoPickers = [], nbPicker = null;
+function branchLocChip(b) {
+  const ok = b.lat != null && b.lng != null && b.location_source;
+  return `<span class="geo-chip ${ok ? 'ok' : 'warn'}">${ok ? '✅ ' + t('geo.locOk') : '⚠️ ' + t('geo.locMissing')}</span>`;
+}
+function branchSrcLabel(b) {
+  const k = { gps: 'geo.srcGps', map: 'geo.srcMap', manual: 'geo.srcManual' }[b.location_source];
+  return k ? t(k) : t('geo.srcUnknown');
+}
+function fmtDay(iso) {
+  if (!iso) return t('geo.never');
+  try { return t('geo.updated', { d: new Date(iso).toLocaleDateString(LANG === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { year: 'numeric', month: 'short', day: 'numeric' }) }); }
+  catch { return t('geo.updated', { d: String(iso).slice(0, 10) }); }
+}
+function renderBranches() {
+  geoPickers.forEach(p => { try { p.destroy(); } catch {} }); geoPickers = [];
+  const cap = BRANCH_CAP_UI[MERCHANT.plan] ?? 1, unlimited = !Number.isFinite(cap);
+  $('#branchCapHint').textContent = unlimited ? t('geo.unlimited') : t('geo.capHint', { n: BRANCHES.length, cap });
+  const full = !unlimited && BRANCHES.length >= cap;
+  $('#addBranchCard').style.display = full ? 'none' : '';
+  $('#branchesGeo').innerHTML = BRANCHES.map(b => `<div class="card geo-branch" data-b="${b.id}" style="margin-bottom:16px">
+    <div class="hd"><h3>${esc(b.name)}</h3><span class="sub">${esc(b.city)}</span><div class="spacer" style="flex:1"></div>${branchLocChip(b)}</div>
+    <div class="bd">
+      <div class="formgrid">
+        <div class="field"><label>${t('geo.branchName')}</label><input type="text" class="gName" value="${esc(b.name)}"></div>
+        <div class="field"><label>${t('geo.city')}</label><input type="text" class="gCity" value="${esc(b.city)}"></div>
+      </div>
+      <div class="gGeo" style="margin-top:12px"></div>
+      <div class="geo-meta" style="padding:12px 0 0">
+        <span class="geo-chip">🛰️ ${branchSrcLabel(b)}</span>
+        ${b.location_accuracy_m != null ? `<span class="geo-chip ${b.location_accuracy_m <= 20 ? 'ok' : 'warn'}">±${Math.round(b.location_accuracy_m)} m</span>` : ''}
+        <span class="geo-chip">${fmtDay(b.location_updated_at)}</span>
+      </div>
+      <label class="check" style="margin:12px 0"><input type="checkbox" class="gActive" ${b.active ? 'checked' : ''}><span>${t('geo.active')}</span></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn gSave">${t('geo.save')}</button>
+        <button class="btn ghost gCopyJoin">${t('geo.joinLink')}</button>
+      </div>
+    </div></div>`).join('') || `<div class="empty">${t('geo.none')}</div>`;
+
+  $$('#branchesGeo .geo-branch').forEach(card => {
+    const b = BRANCHES.find(x => x.id === card.dataset.b);
+    const picker = BasmaGeo.mount(card.querySelector('.gGeo'), {
+      lat: b.lat, lng: b.lng, address: b.address || '', source: b.location_source || null, accuracy: b.location_accuracy_m
+    });
+    geoPickers.push(picker);
+    card.querySelector('.gCopyJoin').addEventListener('click', () => copyText(`${location.origin}/join/${b.join_slug}`));
+    card.querySelector('.gSave').addEventListener('click', async ev => {
+      const btn = ev.currentTarget;
+      const name = card.querySelector('.gName').value.trim(), city = card.querySelector('.gCity').value.trim();
+      if (!name) return toast(t('geo.needName'), 'bad');
+      if (!city) return toast(t('geo.needCity'), 'bad');
+      const g = picker.get();
+      if (g.lat == null || g.lng == null || !picker.validate()) return toast(t('geo.needLoc'), 'bad');
+      btn.disabled = true;
+      try {
+        await api('/api/merchant/branches/' + b.id, { method: 'PUT', body: { name, city, active: card.querySelector('.gActive').checked, lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m } });
+        toast(t('toast.branchSaved'), 'ok'); await loadSettings();
+      } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; }
+    });
+  });
+
+  if (!full) {
+    if (nbPicker) { try { nbPicker.destroy(); } catch {} }
+    nbPicker = BasmaGeo.mount($('#nbGeo'), {});
+    const save = $('#nbSave');
+    save.onclick = async () => {
+      const name = $('#nbName').value.trim(), city = $('#nbCity').value.trim();
+      if (!name) return toast(t('geo.needName'), 'bad');
+      if (!city) return toast(t('geo.needCity'), 'bad');
+      const g = nbPicker.get();
+      if (g.lat == null || g.lng == null || !nbPicker.validate()) return toast(t('geo.needLoc'), 'bad');
+      save.disabled = true;
+      try {
+        await api('/api/merchant/branches', { method: 'POST', body: { name, city, lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m } });
+        toast(t('geo.added'), 'ok'); $('#nbName').value = ''; $('#nbCity').value = ''; await loadSettings();
+      } catch (e) { toast(e.message, 'bad'); } finally { save.disabled = false; }
+    };
+  }
+  setTimeout(() => { geoPickers.forEach(p => p.refresh()); if (nbPicker) nbPicker.refresh(); }, 80);
+}
 function renderCircle() {
   $('#circleBranches').innerHTML = BRANCHES.map(b => `<div class="settingcard" data-b="${b.id}">
-    <h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)} · lat ${b.lat}, lng ${b.lng}</div>
+    <h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)}${b.address ? ' · ' + esc(b.address) : ''}</div>
+    <div class="geo-meta" style="padding:0 0 12px">${branchLocChip(b)}<button class="btn xs ghost" onclick="showPage('branches')">${t('geo.editLoc')}</button></div>
     <div class="field"><label>${t('circle.radius')}</label><div class="range"><input type="range" class="cRadius" min="50" max="300" step="10" value="${b.radius_m}"><span class="val cRadiusVal">${b.radius_m} m</span></div></div>
     <div class="field"><label>${t('circle.msg')}</label><textarea class="cMsg">${esc(b.circle_message)}</textarea></div>
     <div class="formgrid">

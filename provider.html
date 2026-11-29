@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=13">
+<link rel="stylesheet" href="/assets/css/console.css?v=14">
+<link rel="stylesheet" href="/assets/css/geo.css?v=14">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{if(localStorage.getItem('basma_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 </head>
@@ -63,10 +64,9 @@
               <div class="field"><label data-i18n="ob.phone">الجوال</label><input type="tel" id="obPhone" dir="ltr"></div>
               <div class="field"><label data-i18n="ob.reg">السجل التجاري</label><input type="text" id="obReg" dir="ltr"></div>
               <div class="field"><label data-i18n="ob.branch">اسم الفرع</label><input type="text" id="obBranch" data-i18n-ph="ob.branchPh" placeholder="الفرع الرئيسي"></div>
-              <div class="field"><label data-i18n="ob.city">المدينة</label><input type="text" id="obCity" value="الدمام"></div>
-              <div class="field"><label data-i18n="ob.lat">خط العرض</label><input type="number" id="obLat" step="0.0001" value="26.4367" dir="ltr"></div>
-              <div class="field"><label data-i18n="ob.lng">خط الطول</label><input type="number" id="obLng" step="0.0001" value="50.1030" dir="ltr"></div>
+              <div class="field"><label data-i18n="ob.city">المدينة</label><input type="text" id="obCity" data-i18n-ph="geo.cityPh" placeholder="الدمام"></div>
             </div>
+            <div class="field" style="margin-top:12px"><label data-i18n="ob.location">موقع الفرع على الخريطة *</label><div id="obGeo"></div></div>
             <div class="field"><label data-i18n="ob.notes">ملاحظات المزود</label><textarea id="obNotes"></textarea></div>
             <button class="btn" id="obSubmit" type="submit" data-i18n="ob.submit">إنشاء التاجر</button>
           </form>
@@ -96,7 +96,8 @@
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=13"></script>
-<script src="/assets/js/provider.js?v=13"></script>
+<script src="/assets/js/console.js?v=14"></script>
+<script src="/assets/js/geo.js?v=14"></script>
+<script src="/assets/js/provider.js?v=14"></script>
 </body>
 </html>

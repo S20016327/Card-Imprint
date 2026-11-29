@@ -110,6 +110,37 @@ function setSession(res, req, payload) {
 }
 function clearSession(res) { res.setHeader('Set-Cookie', 'basma_portal=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); }
 /* P1-4: Origin/Referer allow-list (when configured) in addition to the custom-header guard. */
+/* ----- دقة الموقع الجغرافي: تحقق صارم من خطوط الطول والعرض (لا إحداثيات افتراضية) ----- */
+const GEO_SOURCES = ['gps', 'map', 'manual'];
+function parseCoord(v, kind) {
+  const lim = kind === 'lat' ? 90 : 180;
+  const label = kind === 'lat' ? 'خط العرض' : 'خط الطول';
+  if (v === undefined || v === null || String(v).trim() === '') return { error: `${label} مطلوب` };
+  const n = Number(v);
+  if (!Number.isFinite(n)) return { error: `${label} يجب أن يكون رقمًا صحيحًا` };
+  if (n < -lim || n > lim) return { error: `${label} يجب أن يكون بين -${lim} و${lim}` };
+  return { value: Math.round(n * 1e7) / 1e7 }; /* 7 خانات عشرية ≈ 1 سم */
+}
+/* يجمع حقول الموقع من الجسم. required=true يرفض غياب الإحداثيات بدل اختلاق موقع وهمي. */
+function parseGeoBody(b, { required = false } = {}) {
+  const out = {};
+  const has = v => v !== undefined && v !== null && String(v).trim() !== '';
+  if (required && (!has(b.lat) || !has(b.lng))) return { error: 'حدّد موقع الفرع على الخريطة أو بزر «موقعي الحالي» — لا تُقبل إحداثيات افتراضية' };
+  if (has(b.lat)) { const r = parseCoord(b.lat, 'lat'); if (r.error) return r; out.lat = r.value; }
+  if (has(b.lng)) { const r = parseCoord(b.lng, 'lng'); if (r.error) return r; out.lng = r.value; }
+  if (out.lat !== undefined && out.lng !== undefined) {
+    if (out.lat === 0 && out.lng === 0) return { error: 'الإحداثيات (0,0) غير صالحة — حدّد الموقع الفعلي للفرع' };
+    out.location_updated_at = new Date().toISOString();
+    const src = String(b.location_source || '').trim();
+    out.location_source = GEO_SOURCES.includes(src) ? src : 'manual';
+    if (has(b.location_accuracy_m)) {
+      const a = Number(b.location_accuracy_m);
+      if (Number.isFinite(a) && a >= 0 && a <= 100000) out.location_accuracy_m = Math.round(a * 10) / 10;
+    }
+  }
+  if (b.address !== undefined) out.address = String(b.address || '').trim().slice(0, 300) || null;
+  return { geo: out };
+}
 function guardCsrf(req) {
   if (req.method === 'GET') return;
   if (ALLOWED_ORIGINS.length) {
@@ -550,7 +581,9 @@ async function api(req, res, u) {
     if (m && method === 'PUT') {
       guardCsrf(req); const b = await readBody(req); const patch = {};
       for (const k of ['name', 'city', 'circle_message', 'join_slug']) if (b[k] !== undefined) patch[k] = String(b[k]).trim();
-      for (const k of ['lat', 'lng', 'radius_m', 'weekly_cap']) if (b[k] !== undefined) patch[k] = Number(b[k]);
+      if (b.radius_m !== undefined) { const r = Number(b.radius_m); if (!Number.isFinite(r) || r < 50 || r > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' }); patch.radius_m = Math.round(r); }
+      if (b.weekly_cap !== undefined) { const w = Number(b.weekly_cap); if (!Number.isFinite(w) || w < 0 || w > 4) return json(res, 400, { error: 'السقف الأسبوعي بين 0 و4' }); patch.weekly_cap = Math.round(w); }
+      { const g = parseGeoBody(b); if (g.error) return json(res, 400, { error: g.error }); Object.assign(patch, g.geo); }
       for (const k of ['quiet_hours', 'join_enabled', 'active']) if (b[k] !== undefined) patch[k] = !!b[k];
       if (['circle_message', 'weekly_cap', 'quiet_hours'].some(k => patch[k] !== undefined)) await requireFeature(merchant, 'circle_notifications', 'الدائرة الذكية متاحة في باقة أثر فأعلى');
       if (patch.radius_m !== undefined && (patch.radius_m < 50 || patch.radius_m > 300)) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
@@ -565,10 +598,12 @@ async function api(req, res, u) {
       const existing = await scoped(mid, `branches?merchant_id=eq.${mid}&select=id`);
       const cap = BRANCH_CAP[merchant.plan] ?? 1;
       if ((existing || []).length >= cap) return json(res, 403, { error: `بلغت حد الفروع لباقتك (${cap}). رقِّ إلى باقة سلاسل لفروع غير محدودة` });
-      const city = String(b.city || 'الدمام').trim();
-      const lat = Number(b.lat ?? 26.4367), lng = Number(b.lng ?? 50.1030), radius = Number(b.radius_m ?? 120);
-      if (radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
-      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, lat, lng, radius_m: radius } }))[0];
+      const city = String(b.city || '').trim();
+      if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
+      const g = parseGeoBody(b, { required: true }); if (g.error) return json(res, 400, { error: g.error });
+      const radius = Number(b.radius_m ?? 120);
+      if (!Number.isFinite(radius) || radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
+      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, radius_m: radius, ...g.geo } }))[0];
       await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'branch_create', entity: 'branches', entity_id: row.id, merchant_id: mid, details: { name, city } } }).catch(() => {});
       return json(res, 201, { branch: row, join_url: `${baseUrl(req)}/join/${row.join_slug}`, cap: cap === Infinity ? null : cap, used: (existing || []).length + 1 });
     }
@@ -685,8 +720,12 @@ async function api(req, res, u) {
     if (p === '/api/provider/merchants' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم التاجر مطلوب' });
       const plan = ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan) ? b.plan : 'seed';
+      /* الموقع إلزامي وبدقة حقيقية قبل إنشاء أي سجل — لا إحداثيات افتراضية ولا تاجر يتيم. */
+      const obCity = String(b.city || '').trim();
+      if (!obCity) return json(res, 400, { error: 'المدينة مطلوبة' });
+      const obGeo = parseGeoBody(b, { required: true }); if (obGeo.error) return json(res, 400, { error: obGeo.error });
       const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
-      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: b.city || 'الدمام', lat: Number(b.lat || 26.4367), lng: Number(b.lng || 50.1030), radius_m: 120 } }))[0];
+      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, ...obGeo.geo } }))[0];
       await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كارت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
@@ -903,7 +942,14 @@ async function api(req, res, u) {
         one(`redemptions?card_id=eq.${card.card_id}&select=created_at,reward_text&order=created_at.desc&limit=30`)
       ]);
       const timeline = [...(stamps || []).map(x => ({ at: x.created_at, kind: 'stamp', source: x.source })), ...(reds || []).map(x => ({ at: x.created_at, kind: 'redeem', text: x.reward_text }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-      return json(res, 200, { card, timeline });
+      /* موقع الفرع لزر «الاتجاهات» في واجهة العميل — إحداثيات فقط، بلا أي بيانات حساسة. */
+      let branch = null;
+      if (card.origin_branch_id) {
+        const br = await one(`branches?id=eq.${card.origin_branch_id}&select=id,name,city,address,lat,lng,active`);
+        const x = br && br[0];
+        if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng };
+      }
+      return json(res, 200, { card, timeline, branch });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -917,7 +963,7 @@ async function api(req, res, u) {
     const merchant = await merchantOr404(branch.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
     const programs = await one(`loyalty_programs?merchant_id=eq.${merchant.id}&select=*&order=created_at.asc&limit=1`);
     const program = programs[0] || null;
-    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, circle_message: branch.circle_message }, program });
+    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, address: branch.address || null, lat: branch.lat, lng: branch.lng, circle_message: branch.circle_message }, program });
     if (method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = normEmail(b.email);
@@ -953,8 +999,10 @@ async function api(req, res, u) {
     if (method === 'GET') {
       if (!link.opened_at) await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { opened_at: new Date().toISOString() } });
       const branchId = link.branch_id || row.origin_branch_id;
-      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=name,city,circle_message`) : [];
-      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps }, branch: branches[0] || null, activated: !!link.activated_at });
+      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=name,city,address,lat,lng,circle_message,active`) : [];
+      const br = branches[0];
+      const branchOut = br && br.active !== false ? { name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, circle_message: br.circle_message } : null;
+      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps }, branch: branchOut, activated: !!link.activated_at });
     }
     if (method === 'POST' && action === 'activate') {
       guardCsrf(req); const now = new Date().toISOString();

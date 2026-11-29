@@ -134,3 +134,9 @@ curl -X POST https://<your-app>/api/pos/stamps \
   -H "Content-Type: application/json" \
   -d '{"customer_id":"<uuid>","idempotency_key":"<uuid>"}'
 ```
+
+
+## 7) دقة الموقع الجغرافي (الدفعة 28 — ترحيل `0012`)
+
+مُنتقي خريطة + GPS + بحث عناوين لتحديد خطوط الطول والعرض بسبع خانات عشرية، مع رفض أي إحداثيات افتراضية.
+التفاصيل والخصوصية والاختبارات في `GEO-LOCATION.md`. Leaflet مستضاف محليًا في `assets/vendor/leaflet/` — لا مفاتيح ولا خدمات مدفوعة.

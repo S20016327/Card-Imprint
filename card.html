@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="c.title">كارت البصمة · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=13">
+<link rel="stylesheet" href="/assets/css/portal.css?v=14">
+<link rel="stylesheet" href="/assets/css/geo.css?v=14">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -21,6 +22,7 @@
           <div class="alert ok" data-i18n="c.ready">كارتك جاهز! فعّله ليبدأ عدّ البصمات ☕</div>
           <button class="btn block" id="cActivate" data-i18n="c.activate">تفعيل الكارت ✅</button>
         </div>
+        <div id="cBranchLoc" style="margin-top:16px"></div>
         <div id="cActiveBox" class="hidden successhero">
           <div class="ic">✅</div><h3 data-i18n="c.saved">بصمتك عندنا محفوظة</h3>
           <p class="small muted" data-i18n="c.savedSub">أظهر هذا الكارت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.</p>
@@ -37,7 +39,8 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=13"></script>
+<script src="/assets/js/shared.js?v=14"></script>
+<script src="/assets/js/geo.js?v=14"></script>
 <script>
 applyLang(); bindLang();
 const token = location.pathname.split('/').filter(Boolean).pop();
@@ -48,6 +51,7 @@ function render() {
     <div class="stampgrid">${Array.from({ length: req }, (_, i) => `<div class="stampdot ${i < c ? 'full' : ''}">${i < c ? '☕' : ''}</div>`).join('')}</div>
     <div class="msg">${esc(r.card.reward_text || '')}</div>
     <div class="foot"><span>${tierBadge(r.card.tier)} · ${esc(r.branch?.name || '')}</span><span class="mono">${c}/${req}</span></div>`;
+  $('#cBranchLoc').innerHTML = r.branch ? BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) : '';
   $('#cActivateBox').classList.toggle('hidden', r.activated);
   $('#cActiveBox').classList.toggle('hidden', !r.activated);
   $('#cLoc').checked = !!r.customer.location_consent; $('#cContact').checked = !!r.customer.contact_consent;
