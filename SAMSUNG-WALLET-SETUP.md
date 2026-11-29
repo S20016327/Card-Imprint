@@ -78,9 +78,15 @@
 
 ---
 
-## حالة الدمج الحالية
-- ✅ وحدة `samsung.js` (تعمية JWE: RSA1_5 + AES128GCM، توقيع JWS: RS256) — مُختبرة 21/21.
+## حالة الدمج الحالية — ✅ مُفعّل على الإنتاج
+- ✅ وحدة `samsung.js` (تعمية JWE: RSA1_5 + AES128GCM مع `kid:WLT.PUBKEY`، توقيع JWS: RS256) — مُختبرة 26/26 + 20/20 بالشهادات الحقيقية.
 - ✅ نقاط النهاية: `/api/public/wallet/samsung/<token>` و`/api/customer/wallet/samsung/<cardId>`.
-- ✅ زر Samsung في واجهة العميل (يظهر عند التفعيل).
-- ✅ حالة Samsung في `/api/*/wallet/status`.
-- ⏳ **بانتظارك:** القيم الخمسة + نشر قالب الولاء في البوابة.
+- ✅ زر Samsung في واجهة العميل **ظاهر ونشط** على الإنتاج.
+- ✅ حالة Samsung في `/api/*/wallet/status` = `enabled:true`.
+- ✅ القيم الخمس مضبوطة في Vercel:
+  - `SAMSUNG_WALLET_PARTNER_ID` = `4165968391420138496`
+  - `SAMSUNG_WALLET_CARD_ID` = `3jk45ubp2kag0`
+  - `SAMSUNG_WALLET_CERTIFICATE_ID` = `17Ev`
+  - `SAMSUNG_WALLET_PARTNER_KEY` (مشفّر) + `SAMSUNG_WALLET_SAMSUNG_CERT` (مشفّر)
+- ✅ توافق المواصفة: `appLinkLogo`/`appLinkName`/`appLinkData` مضبوطة، `fontColor:light`، `barcode.errorCorrectionLevel:M`.
+- ⏳ **المتبقي تجاريًا:** الضغط على **Launch** في البوابة لاعتماد Samsung، ثم بعد الاختبار إيقاف **Testing mode** للخدمة التجارية.
