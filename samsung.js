@@ -71,7 +71,7 @@ function status(origin) {
 
 /* ---- JWE: تعمية بيانات الكارت بمفتاح Samsung العام (RSA1_5 + A128GCM) ---- */
 function jweEncrypt(plaintext, samsungPublicKey) {
-  const header = { alg: 'RSA1_5', enc: 'A128GCM' };
+  const header = { kid: 'WLT.PUBKEY', alg: 'RSA1_5', enc: 'A128GCM' };
   const headerB64 = b64uStr(JSON.stringify(header));
   const cek = crypto.randomBytes(16);            // مفتاح محتوى 128-bit
   const iv = crypto.randomBytes(12);             // متجه بدء 96-bit لـ GCM
@@ -104,17 +104,18 @@ function buildCardData({ merchant, card, branch, origin }) {
   const attrs = {
     title: String(merchant.name || 'بصمة إبداع').slice(0, 32),
     providerName: 'بصمة إبداع',
-    subtitle1: ('بطاقة ولاء · ' + (card.first_name || '')).slice(0, 32),
-    user: String(card.first_name || '').slice(0, 64),
-    level: tierName(card.tier),
+    subtitle1: ((card.first_name || '') + ' · ' + tierName(card.tier)).slice(0, 32),
     bgColor: '#135643',
-    fontColor: '#FFFFFF',
+    fontColor: 'light',
     logoImage: originBase + '/wallet-logo.png',
     'logoImage.darkUrl': originBase + '/wallet-logo.png',
+    'logoImage.lightUrl': originBase + '/wallet-logo.png',
+    appLinkLogo: originBase + '/wallet-logo.png',
     'barcode.value': code,
     'barcode.serialType': 'QRCODE',
     'barcode.ptFormat': 'QRCODESERIAL',
     'barcode.ptSubFormat': 'QR_CODE',
+    'barcode.errorCorrectionLevel': 'M',
     balance: (card.stamps_count != null ? card.stamps_count : 0) + ' ختم',
     amount: (card.stamps_required != null ? card.stamps_required : 8) + ' ختم',
     merchantId: String(merchant.id || ''),
