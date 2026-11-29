@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
 const wallet = require('./wallet.js');
+const cardart = require('./cardart.js');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8010);
@@ -294,7 +295,7 @@ function searchOr(q) {
   if (digits.length >= 7) { let local = digits; if (local.startsWith('966')) local = local.slice(3); if (local.startsWith('0')) local = local.slice(1); if (local !== digits) conds.push(`phone.ilike.*${local}*`); }
   return `(${conds.join(',')})`;
 }
-function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status }; }
+function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, card_image_url: m.card_image_url || null }; }
 async function featuresFor(plan) {
   const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
   const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled; return out;
@@ -342,6 +343,31 @@ async function applyRedemption(mid, b, req) {
   const after = await customerRow(mid, row.id);
   syncWalletPass(mid, after);
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
+}
+/* إلغاء ختم أُضيف بالخطأ — إلغاء منطقي يحفظ السجل، والمشغّل (trigger) يخصم العدّادات.
+   التاجر: أي ختم. الكاشير: أختام اليوم فقط. المزود: أي ختم لأي تاجر. */
+async function voidStamp(mid, stampId, actor, reason, { todayOnly = false } = {}) {
+  const rows = await scoped(mid, `stamps?id=eq.${stampId}&merchant_id=eq.${mid}&select=*`);
+  const st = rows && rows[0];
+  if (!st) { const e = new Error('الختم غير موجود'); e.status = 404; throw e; }
+  if (st.voided_at) { const e = new Error('هذا الختم ملغى مسبقًا'); e.status = 409; throw e; }
+  if (todayOnly) {
+    const day = new Date(st.created_at).toISOString().slice(0, 10);
+    if (day !== new Date().toISOString().slice(0, 10)) { const e = new Error('الكاشير يستطيع إلغاء أختام اليوم فقط — راجع صاحب المتجر'); e.status = 403; throw e; }
+  }
+  const why = String(reason || '').trim().slice(0, 200) || 'تصحيح خطأ';
+  const updated = await scoped(mid, `stamps?id=eq.${stampId}&merchant_id=eq.${mid}`, {
+    method: 'PATCH', prefer: 'return=representation',
+    body: { voided_at: new Date().toISOString(), voided_by: actor, void_reason: why }
+  });
+  try {
+    await one('audit_log', { method: 'POST', body: { merchant_id: mid, actor, action: 'stamp.void', entity: 'stamp', entity_id: String(stampId), details: { card_id: st.card_id, reason: why } } });
+  } catch {}
+  const cardRows = await scoped(mid, `wallet_cards?merchant_id=eq.${mid}&id=eq.${st.card_id}&select=customer_id`);
+  const cid = cardRows && cardRows[0] && cardRows[0].customer_id;
+  const after = cid ? await customerRow(mid, cid) : null;
+  if (after) syncWalletPass(mid, after);
+  return { stamp: updated[0], customer: after };
 }
 /* تحديث كارت Google Wallet بعد كل ختم/استبدال — لا يُفشل العملية الأساسية أبدًا. */
 function syncWalletPass(mid, row) {
@@ -586,6 +612,19 @@ async function api(req, res, u) {
       guardCsrf(req); const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
     }
 
+    let sv = p.match(/^\/api\/merchant\/customers\/([0-9a-f-]{36})\/stamps$/);
+    if (sv && method === 'GET') {
+      const row = await customerRow(mid, sv[1]);
+      if (!row || !row.card_id) return json(res, 200, { rows: [] });
+      const rows = await scoped(mid, `stamps?card_id=eq.${row.card_id}&merchant_id=eq.${mid}&select=id,created_at,source,voided_at,voided_by,void_reason,branch_id&order=created_at.desc&limit=40`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    sv = p.match(/^\/api\/merchant\/stamps\/([0-9a-f-]{36})\/void$/);
+    if (sv && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const out = await voidStamp(mid, sv[1], `merchant:${s.sub}`, b.reason);
+      return json(res, 200, { ok: true, ...out });
+    }
     if (p === '/api/merchant/wallet/status' && method === 'GET') {
       return json(res, 200, wallet.status(baseUrl(req)));
     }
@@ -720,7 +759,71 @@ async function api(req, res, u) {
 
   /* ----- Provider ----- */
   if (p.startsWith('/api/provider/')) {
-    await requireRole(req, 'provider');
+    const ps = await requireRole(req, 'provider');
+    /* ----- صلاحيات المزود: تحرير بيانات الفروع والموقع + تصميم الكارت ----- */
+    let pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/branches$/);
+    if (pv && method === 'GET') {
+      await merchantOr404(pv[1]);
+      const rows = await one(`branches?merchant_id=eq.${pv[1]}&select=*&order=created_at.asc`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    if (pv && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const pm = await merchantOr404(pv[1]);
+      const name = String(b.name || '').trim(); if (!name) return json(res, 400, { error: 'اسم الفرع مطلوب' });
+      const city = String(b.city || '').trim(); if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
+      const g = parseGeoBody(b, { required: true }); if (g.error) return json(res, 400, { error: g.error });
+      const existing = await one(`branches?merchant_id=eq.${pv[1]}&select=id`);
+      const cap = BRANCH_CAP[pm.plan] ?? 1;
+      if ((existing || []).length >= cap) return json(res, 403, { error: `بلغت حد الفروع لباقة ${pm.plan} (${cap}). رقِّ الباقة أولًا` });
+      const radius = Number(b.radius_m ?? 120);
+      if (!Number.isFinite(radius) || radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
+      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: pv[1], name, city, radius_m: Math.round(radius), ...g.geo } }))[0];
+      try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'branch.create', entity: 'branch', entity_id: String(row.id), details: { name, city, lat: row.lat, lng: row.lng } } }); } catch {}
+      return json(res, 201, { branch: row });
+    }
+    pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/branches\/([0-9a-f-]{36})$/);
+    if (pv && method === 'PUT') {
+      guardCsrf(req); const b = await readBody(req); await merchantOr404(pv[1]);
+      const found = await one(`branches?id=eq.${pv[2]}&merchant_id=eq.${pv[1]}&select=id`);
+      if (!found || !found.length) return json(res, 404, { error: 'الفرع غير موجود لهذا التاجر' });
+      const patch = {};
+      for (const k of ['name', 'city', 'circle_message', 'join_slug']) if (b[k] !== undefined) patch[k] = String(b[k]).trim();
+      if (patch.name === '') return json(res, 400, { error: 'اسم الفرع مطلوب' });
+      if (patch.city === '') return json(res, 400, { error: 'المدينة مطلوبة' });
+      if (patch.join_slug !== undefined && !/^[a-z0-9-]{4,40}$/.test(patch.join_slug)) return json(res, 400, { error: 'الرابط المخصص: أحرف إنجليزية صغيرة وأرقام وشرطات فقط' });
+      if (b.radius_m !== undefined) { const r = Number(b.radius_m); if (!Number.isFinite(r) || r < 50 || r > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' }); patch.radius_m = Math.round(r); }
+      if (b.weekly_cap !== undefined) { const w = Number(b.weekly_cap); if (!Number.isFinite(w) || w < 0 || w > 4) return json(res, 400, { error: 'السقف الأسبوعي بين 0 و4' }); patch.weekly_cap = Math.round(w); }
+      { const g = parseGeoBody(b); if (g.error) return json(res, 400, { error: g.error }); Object.assign(patch, g.geo); }
+      for (const k of ['quiet_hours', 'join_enabled', 'active']) if (b[k] !== undefined) patch[k] = !!b[k];
+      if (!Object.keys(patch).length) return json(res, 400, { error: 'لا تغييرات' });
+      const rows = await one(`branches?id=eq.${pv[2]}&merchant_id=eq.${pv[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'branch.update', entity: 'branch', entity_id: pv[2], details: patch } }); } catch {}
+      return json(res, 200, { branch: rows[0] });
+    }
+    /* تصميم الكارت: رفع/استبدال يتحكم به المزود — ميزة مدفوعة (عدا المجانية) */
+    pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/card-art$/);
+    if (pv && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const pm = await merchantOr404(pv[1]);
+      await requireFeature(pm, 'custom_card_art', 'تصميم الكارت المخصص متاح في الباقات المدفوعة — رقِّ باقة التاجر أولًا');
+      const up = await cardart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, merchantId: pv[1], dataUrl: b.image });
+      const oldPath = pm.card_image_path;
+      const rows = await one(`merchants?id=eq.${pv[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { card_image_url: up.url, card_image_path: up.path, card_image_updated_at: new Date().toISOString() } });
+      if (oldPath && oldPath !== up.path) await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: oldPath });
+      try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'card_art.upload', entity: 'merchant', entity_id: pv[1], details: { path: up.path, bytes: up.bytes, mime: up.mime } } }); } catch {}
+      return json(res, 200, { card_image_url: rows[0].card_image_url, bytes: up.bytes });
+    }
+    if (pv && method === 'DELETE') {
+      guardCsrf(req); const pm = await merchantOr404(pv[1]);
+      if (pm.card_image_path) await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: pm.card_image_path });
+      await one(`merchants?id=eq.${pv[1]}`, { method: 'PATCH', body: { card_image_url: null, card_image_path: null, card_image_updated_at: null } });
+      try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'card_art.delete', entity: 'merchant', entity_id: pv[1], details: {} } }); } catch {}
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/provider/card-art' && method === 'GET') {
+      const rows = await one(`merchants?select=id,name,plan,status,card_image_url,card_image_updated_at&order=created_at.desc`);
+      const feats = {}; for (const pl of ['seed', 'athar', 'ibdaa', 'chains']) feats[pl] = !!(await featuresFor(pl)).custom_card_art;
+      return json(res, 200, { rows: (rows || []).filter(x => x), plan_allowed: feats });
+    }
     if (p === '/api/provider/wallet/status' && method === 'GET') {
       return json(res, 200, wallet.status(baseUrl(req)));
     }
@@ -853,6 +956,19 @@ async function api(req, res, u) {
       const rows = await scoped(mid, `customer_directory?${params}`);
       return json(res, 200, { rows: rows || [] });
     }
+    let ssv = p.match(/^\/api\/staff\/customers\/([0-9a-f-]{36})\/stamps$/);
+    if (ssv && method === 'GET') {
+      const row = await customerRow(mid, ssv[1]);
+      if (!row || !row.card_id) return json(res, 200, { rows: [] });
+      const rows = await scoped(mid, `stamps?card_id=eq.${row.card_id}&merchant_id=eq.${mid}&select=id,created_at,source,voided_at&order=created_at.desc&limit=15`);
+      return json(res, 200, { rows: rows || [] });
+    }
+    ssv = p.match(/^\/api\/staff\/stamps\/([0-9a-f-]{36})\/void$/);
+    if (ssv && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const out = await voidStamp(mid, ssv[1], `staff:${s.sub}`, b.reason, { todayOnly: true });
+      return json(res, 200, { ok: true, ...out });
+    }
     if (p === '/api/staff/stamps' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req); b.source = 'pos';
       const r = await applyStamp(mid, b, req); return json(res, r.status, r.body);
@@ -956,7 +1072,11 @@ async function api(req, res, u) {
     if ((p === '/api/customer/me' || p === '/api/customer/cards') && method === 'GET') {
       const s = requireCustomer(req);
       const cards = await one(`customer_wallet?phone=eq.${encodeURIComponent(s.sub)}&select=*&order=card_updated_at.desc`);
-      return json(res, 200, { phone: s.sub, name: (cards[0] && cards[0].first_name) || null, cards });
+      const mids = [...new Set((cards || []).map(c => c.merchant_id))];
+      const arts = mids.length ? await one(`merchants?id=in.(${mids.join(',')})&select=id,card_image_url`) : [];
+      const artMap = {}; for (const a of arts || []) artMap[a.id] = a.card_image_url || null;
+      const withArt = (cards || []).map(c => ({ ...c, card_image_url: artMap[c.merchant_id] || null }));
+      return json(res, 200, { phone: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
     let m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/(consent|activate)$/);
     if (m && method === 'POST') {
@@ -990,7 +1110,8 @@ async function api(req, res, u) {
         const x = br && br[0];
         if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng };
       }
-      return json(res, 200, { card, timeline, branch, wallet: { google_enabled: wallet.config().enabled } });
+      const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url`);
+      return json(res, 200, { card, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, wallet: { google_enabled: wallet.config().enabled } });
     }
     return json(res, 404, { error: 'not_found' });
   }

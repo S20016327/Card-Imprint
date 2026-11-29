@@ -217,28 +217,39 @@ async function openCustomer(id) { try { const r = await api('/api/merchant/custo
 function renderDrawer() {
   const x = current;
   $('#dAvatar').textContent = initials(x.first_name); $('#dName').textContent = x.first_name;
+  const req0 = x.stamps_required || 8, cnt0 = x.stamps_count || 0;
   $('#dProfile').innerHTML = `
-    <div class="kv" style="margin-bottom:16px">
-      <span class="k">${t('th.status')}</span><span class="v">${statusBadge(x.status)}</span>
-      <span class="k">${t('th.tier')}</span><span class="v">${tierBadge(x.tier)}</span>
-      <span class="k">${t('th.source')}</span><span class="v">${esc(sourceLabel(x.source))}</span>
-      <span class="k">${t('th.branch')}</span><span class="v">${esc(x.branch_name || '—')}</span>
-      <span class="k">${t('drawer.lifetime')}</span><span class="v mono">${num(x.lifetime_stamps)}</span>
-      <span class="k">${t('drawer.joined')}</span><span class="v">${fmtDate(x.created_at)}</span>
-      <span class="k">${t('th.lastVisit')}</span><span class="v">${fmtDateTime(x.last_visit_at)}</span>
-      <span class="k">${t('drawer.consents')}</span><span class="v">${x.location_consent ? '📍' : ''} ${x.contact_consent ? '🎉' : ''} ${(!x.location_consent && !x.contact_consent) ? '—' : ''}</span>
+    <div class="pf-hero">
+      <div class="av">${esc(initials(x.first_name))}</div>
+      <div class="who"><div class="nm">${esc(x.first_name)}</div>
+        <div class="badges">${statusBadge(x.status)} ${tierBadge(x.tier)} <span class="badge neutral">${esc(sourceLabel(x.source))}</span></div></div>
     </div>
-    <div class="sectiontitle">${t('drawer.edit')}</div>
-    <div class="formgrid">
+    <div class="pf-stats">
+      <div class="pf-stat"><b class="mono">${cnt0}/${req0}</b><span>${t('pf.stamps')}</span></div>
+      <div class="pf-stat"><b class="mono">${num(x.lifetime_stamps)}</b><span>${t('pf.lifetime')}</span></div>
+      <div class="pf-stat"><b style="font-size:13px">${x.last_visit_at ? rel(x.last_visit_at) : '—'}</b><span>${t('pf.visits')}</span></div>
+    </div>
+    <div class="pf-sec"><h4>📇 ${t('pf.contact')}</h4>
       <div class="field"><label>${t('f.name')}</label><input id="eName" value="${esc(x.first_name)}"></div>
-      <div class="field"><label>${t('f.phone')}</label><input id="ePhone" dir="ltr" value="${esc(x.phone || '')}"></div>
-      <div class="field"><label>${t('f.email')}</label><input id="eEmail" dir="ltr" value="${esc(x.email || '')}"></div>
-      <div class="field"><label>${t('f.favorite')}</label><input id="eFav" value="${esc(x.favorite_item || '')}"></div>
+      <div class="field"><label>${t('f.phone')}</label><input id="ePhone" dir="ltr" inputmode="tel" value="${esc(x.phone || '')}"></div>
+      <div class="field"><label>${t('f.email')}</label><input id="eEmail" dir="ltr" inputmode="email" value="${esc(x.email || '')}"></div>
     </div>
-    <div class="field"><label>${t('f.status')}</label><select id="eStatus">${['invited', 'active', 'inactive', 'blocked'].map(s => `<option value="${s}" ${x.status === s ? 'selected' : ''}>${t('status.' + s)}</option>`).join('')}</select></div>
-    <label class="check" style="margin-bottom:8px"><input type="checkbox" id="eLoc" ${x.location_consent ? 'checked' : ''}><span>${t('f.locConsent')}</span></label>
-    <label class="check" style="margin-bottom:12px"><input type="checkbox" id="eContact" ${x.contact_consent ? 'checked' : ''}><span>${t('f.contactConsent')}</span></label>
-    <button class="btn" id="dSaveProfile">${t('drawer.saveChanges')}</button>`;
+    <div class="pf-sec"><h4>⚙️ ${t('pf.prefs')}</h4>
+      <div class="field"><label>${t('f.favorite')}</label><input id="eFav" value="${esc(x.favorite_item || '')}"></div>
+      <div class="field"><label>${t('f.status')}</label><select id="eStatus">${['invited', 'active', 'inactive', 'blocked'].map(st => `<option value="${st}" ${x.status === st ? 'selected' : ''}>${t('status.' + st)}</option>`).join('')}</select></div>
+    </div>
+    <div class="pf-sec"><h4>🔐 ${t('pf.consents')}</h4>
+      <label class="pf-toggle"><span>${t('f.locConsent')}</span><span class="switch"><input type="checkbox" id="eLoc" ${x.location_consent ? 'checked' : ''}><span class="track"></span></span></label>
+      <label class="pf-toggle"><span>${t('f.contactConsent')}</span><span class="switch"><input type="checkbox" id="eContact" ${x.contact_consent ? 'checked' : ''}><span class="track"></span></span></label>
+    </div>
+    <div class="pf-sec"><h4>📈 ${t('pf.activity')}</h4>
+      <div class="pf-meta">
+        <div><span class="k">${t('th.branch')}</span><span class="v">${esc(x.branch_name || '—')}</span></div>
+        <div><span class="k">${t('drawer.joined')}</span><span class="v">${fmtDate(x.created_at)}</span></div>
+        <div><span class="k">${t('th.lastVisit')}</span><span class="v">${fmtDateTime(x.last_visit_at)}</span></div>
+      </div>
+    </div>
+    <div class="pf-save"><button class="btn" id="dSaveProfile">${t('drawer.saveChanges')}</button></div>`;
   $('#dSaveProfile').addEventListener('click', saveProfile);
   const req = x.stamps_required || 8, cnt = x.stamps_count || 0;
   const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < cnt ? 'full' : ''}">${i < cnt ? '✓' : ''}</div>`).join('');
@@ -247,8 +258,10 @@ function renderDrawer() {
       <div class="stampgrid">${dots}</div><div class="msg">${esc(x.reward_text || '')}</div>
       <div class="foot"><span>${tierBadge(x.tier)}</span><span class="mono">${cnt}/${req}</span></div></div>
     <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="dStamp" ${x.card_status !== 'active' ? 'disabled' : ''}>${t('drawer.addStamp')}</button><button class="btn gold" id="dRedeem" ${cnt < req ? 'disabled' : ''}>${t('drawer.redeem')}</button></div>
-    ${x.card_status !== 'active' ? `<div class="alert warn" style="margin-top:12px">${t('drawer.notActive')}</div>` : ''}`;
+    ${x.card_status !== 'active' ? `<div class="alert warn" style="margin-top:12px">${t('drawer.notActive')}</div>` : ''}
+    <div class="st-log"><h4>🧾 ${t('pf.stampLog')}</h4><div id="stampLog"><div class="st-empty">…</div></div></div>`;
   $('#dStamp').addEventListener('click', addStamp); $('#dRedeem').addEventListener('click', redeem);
+  loadStampLog(x.id);
   const url = x.link_url || (x.link_token ? `${location.origin}/card/${x.link_token}` : null);
   $('#dLinks').innerHTML = url ? `
     <div class="copybox" style="margin-bottom:12px"><code>${url}</code><button class="btn xs ghost" onclick="copyText('${url}')">${t('action.copy')}</button></div>
@@ -263,6 +276,59 @@ function renderDrawer() {
   $('#dNewLink')?.addEventListener('click', newLink); $('#dMarkSent')?.addEventListener('click', () => linkAction('sent')); $('#dRevoke')?.addEventListener('click', () => linkAction('revoke'));
   $('#dActions').innerHTML = `<button class="btn danger" id="dArchive">${t('drawer.archive')}</button><div style="flex:1"></div><button class="btn ghost" id="dCloseFt">${t('action.close')}</button>`;
   $('#dArchive').addEventListener('click', archiveCustomer); $('#dCloseFt').addEventListener('click', () => drawer('custDrawer', false));
+}
+/* سجل الأختام مع إمكانية إزالة ختم أُضيف بالخطأ (برسالة تأكيد). */
+async function loadStampLog(cid) {
+  const box = $('#stampLog'); if (!box) return;
+  try {
+    const r = await api('/api/merchant/customers/' + cid + '/stamps');
+    const rows = r.rows || [];
+    if (!rows.length) { box.innerHTML = `<div class="st-empty">${t('pf.noStamps')}</div>`; return; }
+    box.innerHTML = rows.map(x => `<div class="st-row ${x.voided_at ? 'voided' : ''}">
+      <span class="ic">${x.voided_at ? '🚫' : '☕'}</span>
+      <span class="tx"><b>${t('pf.stampAt')}</b> <small>${fmtDateTime(x.created_at)} · ${esc(sourceLabel(x.source))}${x.voided_at ? ' · ' + t('pf.voided') : ''}${x.void_reason ? ' · ' + esc(x.void_reason) : ''}</small></span>
+      ${x.voided_at ? '' : `<button class="btn xs danger" data-void="${x.id}">${t('pf.voidStamp')}</button>`}
+    </div>`).join('');
+    box.querySelectorAll('[data-void]').forEach(b => b.addEventListener('click', () => confirmVoidStamp(b.dataset.void)));
+  } catch (e) { box.innerHTML = `<div class="st-empty">${esc(e.message)}</div>`; }
+}
+/* نافذة تأكيد موحّدة بدل confirm() المتصفحية — أوضح وأجمل */
+function confirmDialog({ title, body, warn, reasonLabel, reasonPh, okLabel, danger }) {
+  return new Promise(resolve => {
+    let m = $('#confirmModal');
+    if (!m) {
+      m = document.createElement('div'); m.className = 'modal'; m.id = 'confirmModal';
+      m.innerHTML = `<div class="box confirm-box"><div class="hd"><h3 id="cfTitle"></h3><button class="iconbtn" id="cfX">✕</button></div>
+        <div class="bd"><div id="cfBody"></div><div id="cfWarn"></div>
+          <div class="field" id="cfReasonWrap" style="margin-top:14px"><label id="cfReasonLabel"></label><input type="text" id="cfReason" maxlength="200"></div></div>
+        <div class="ft"><button class="btn ghost" id="cfCancel"></button><button class="btn" id="cfOk"></button></div></div>`;
+      document.body.appendChild(m);
+    }
+    $('#cfTitle').textContent = title; $('#cfBody').textContent = body || '';
+    $('#cfWarn').innerHTML = warn ? `<div class="confirm-warn">${esc(warn)}</div>` : '';
+    $('#cfReasonWrap').style.display = reasonLabel ? '' : 'none';
+    $('#cfReasonLabel').textContent = reasonLabel || ''; $('#cfReason').value = ''; $('#cfReason').placeholder = reasonPh || '';
+    $('#cfCancel').textContent = t('pf.voidCancel'); $('#cfOk').textContent = okLabel || t('action.save');
+    $('#cfOk').className = 'btn' + (danger ? ' danger' : '');
+    m.classList.add('show');
+    const done = val => { m.classList.remove('show'); $('#cfOk').onclick = $('#cfCancel').onclick = $('#cfX').onclick = null; resolve(val); };
+    $('#cfOk').onclick = () => done({ ok: true, reason: $('#cfReason').value.trim() });
+    $('#cfCancel').onclick = $('#cfX').onclick = () => done({ ok: false });
+  });
+}
+async function confirmVoidStamp(stampId) {
+  const r = await confirmDialog({
+    title: t('pf.voidTitle'), body: t('pf.voidBody'),
+    warn: `${current.first_name} · ${current.stamps_count}/${current.stamps_required}`,
+    reasonLabel: t('pf.voidReason'), reasonPh: t('pf.voidReasonPh'),
+    okLabel: t('pf.voidConfirm'), danger: true
+  });
+  if (!r.ok) return;
+  try {
+    await api('/api/merchant/stamps/' + stampId + '/void', { method: 'POST', body: { reason: r.reason } });
+    toast(t('pf.voidDone'), 'ok');
+    await refreshCurrent(); await loadCustomers();
+  } catch (e) { toast(e.message, 'bad'); }
 }
 async function refreshCurrent() { try { const r = await api('/api/merchant/customers/' + current.id); current = r.customer; renderDrawer(); } catch {} }
 async function saveProfile() { try { await api('/api/merchant/customers/' + current.id, { method: 'PATCH', body: { first_name: $('#eName').value, phone: $('#ePhone').value || null, email: $('#eEmail').value || null, favorite_item: $('#eFav').value || null, status: $('#eStatus').value, location_consent: $('#eLoc').checked, contact_consent: $('#eContact').checked } }); toast(t('toast.saved'), 'ok'); await refreshCurrent(); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }

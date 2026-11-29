@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=14">
-<link rel="stylesheet" href="/assets/css/geo.css?v=14">
+<link rel="stylesheet" href="/assets/css/console.css?v=15">
+<link rel="stylesheet" href="/assets/css/geo.css?v=15">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -79,11 +79,11 @@
         <div class="toolbar">
           <div class="search"><span class="ic">🔍</span><input type="text" id="custSearch" data-i18n-ph="cust.searchPh" placeholder="ابحث بالاسم أو الجوال أو البريد…"></div>
           <div class="filters">
-            <select id="fStatus"><option value="" data-i18n="cust.allStatuses">كل الحالات</option><option value="active" data-i18n="status.active">نشط</option><option value="invited" data-i18n="status.invited">مدعو</option><option value="inactive" data-i18n="status.inactive">غير نشط</option><option value="blocked" data-i18n="status.blocked">محظور</option></select>
-            <select id="fTier"><option value="" data-i18n="cust.allTiers">كل المستويات</option><option value="فضية" data-i18n="tier.silver">فضية</option><option value="ذهبية" data-i18n="tier.gold">ذهبية</option><option value="بلاتينية" data-i18n="tier.platinum">بلاتينية</option></select>
-            <select id="fBranch"><option value="" data-i18n="cust.allBranches">كل الفروع</option></select>
-            <select id="fSource"><option value="" data-i18n="cust.allSources">كل المصادر</option><option value="manual" data-i18n="source.manual">يدوي</option><option value="self_signup" data-i18n="source.self_signup">تسجيل ذاتي</option><option value="qr" data-i18n="source.qr">QR</option><option value="nfc" data-i18n="source.nfc">NFC</option><option value="pos" data-i18n="source.pos">كاشير</option></select>
-            <select id="fSort"><option value="created_desc" data-i18n="cust.sortNewest">الأحدث</option><option value="name_asc" data-i18n="cust.sortName">الاسم أ–ي</option><option value="visits_desc" data-i18n="cust.sortVisit">آخر زيارة</option><option value="stamps_desc" data-i18n="cust.sortStamps">الأكثر أختامًا</option></select>
+            <select id="fStatus" aria-label="تصفية بالحالة"><option value="" data-i18n="cust.allStatuses">كل الحالات</option><option value="active" data-i18n="status.active">نشط</option><option value="invited" data-i18n="status.invited">مدعو</option><option value="inactive" data-i18n="status.inactive">غير نشط</option><option value="blocked" data-i18n="status.blocked">محظور</option></select>
+            <select id="fTier" aria-label="تصفية بالمستوى"><option value="" data-i18n="cust.allTiers">كل المستويات</option><option value="فضية" data-i18n="tier.silver">فضية</option><option value="ذهبية" data-i18n="tier.gold">ذهبية</option><option value="بلاتينية" data-i18n="tier.platinum">بلاتينية</option></select>
+            <select id="fBranch" aria-label="تصفية بالفرع"><option value="" data-i18n="cust.allBranches">كل الفروع</option></select>
+            <select id="fSource" aria-label="تصفية بالمصدر"><option value="" data-i18n="cust.allSources">كل المصادر</option><option value="manual" data-i18n="source.manual">يدوي</option><option value="self_signup" data-i18n="source.self_signup">تسجيل ذاتي</option><option value="qr" data-i18n="source.qr">QR</option><option value="nfc" data-i18n="source.nfc">NFC</option><option value="pos" data-i18n="source.pos">كاشير</option></select>
+            <select id="fSort" aria-label="ترتيب النتائج"><option value="created_desc" data-i18n="cust.sortNewest">الأحدث</option><option value="name_asc" data-i18n="cust.sortName">الاسم أ–ي</option><option value="visits_desc" data-i18n="cust.sortVisit">آخر زيارة</option><option value="stamps_desc" data-i18n="cust.sortStamps">الأكثر أختامًا</option></select>
           </div>
           <label class="mini" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="exportAll"> <span data-i18n="export.all">تضمين غير الموافقِين على التواصل</span></label>
           <button class="btn ghost" id="exportBtn" data-i18n="action.export">⬇ تصدير CSV</button>
@@ -219,8 +219,8 @@
 </div></div>
 
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=14"></script>
-<script src="/assets/js/geo.js?v=14"></script>
-<script src="/assets/js/merchant.js?v=14"></script>
+<script src="/assets/js/console.js?v=15"></script>
+<script src="/assets/js/geo.js?v=15"></script>
+<script src="/assets/js/merchant.js?v=15"></script>
 </body>
 </html>

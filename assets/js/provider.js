@@ -34,12 +34,132 @@ async function showPage(page) {
   if (page === 'audit') await loadAudit();
   if (page === 'onboard' && obPicker) obPicker.refresh();
   if (page === 'wallets') await loadWallets();
+  if (page === 'cardart') await loadCardArtGallery();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'plans', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
+}
+/* ----- تحرير فروع التاجر وموقعه (صلاحية المزود) ----- */
+let pvPickers = [];
+async function loadProviderBranches() {
+  pvPickers.forEach(p => { try { p.destroy(); } catch {} }); pvPickers = [];
+  const box = $('#mdBranches'); if (!box || !CURRENT) return;
+  let rows = [];
+  try { rows = (await api('/api/provider/merchants/' + CURRENT.id + '/branches')).rows || []; }
+  catch (e) { box.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  if (!rows.length) { box.innerHTML = `<div class="empty">${t('md.noBranches')}</div>`; return; }
+  box.innerHTML = rows.map(b => `<div class="settingcard pv-branch" data-b="${b.id}">
+    <h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)}${b.address ? ' · ' + esc(b.address) : ''}</div>
+    <div class="formgrid">
+      <div class="field"><label>${t('geo.branchName')}</label><input class="pvName" value="${esc(b.name)}"></div>
+      <div class="field"><label>${t('geo.city')}</label><input class="pvCity" value="${esc(b.city)}"></div>
+    </div>
+    <div class="pvGeo" style="margin-top:10px"></div>
+    <label class="check" style="margin:12px 0"><input type="checkbox" class="pvActive" ${b.active ? 'checked' : ''}><span>${t('geo.active')}</span></label>
+    <button class="btn pvSave">${t('geo.save')}</button>
+  </div>`).join('');
+  box.querySelectorAll('.pv-branch').forEach(card => {
+    const b = rows.find(x => x.id === card.dataset.b);
+    const picker = BasmaGeo.mount(card.querySelector('.pvGeo'), { lat: b.lat, lng: b.lng, address: b.address || '', source: b.location_source || null, accuracy: b.location_accuracy_m, compact: true });
+    pvPickers.push(picker);
+    card.querySelector('.pvSave').addEventListener('click', async ev => {
+      const btn = ev.currentTarget;
+      const name = card.querySelector('.pvName').value.trim(), city = card.querySelector('.pvCity').value.trim();
+      if (!name) return toast(t('geo.needName'), 'bad');
+      if (!city) return toast(t('geo.needCity'), 'bad');
+      const g = picker.get();
+      if (g.lat == null || g.lng == null || !picker.validate()) return toast(t('geo.needLoc'), 'bad');
+      btn.disabled = true;
+      try {
+        await api(`/api/provider/merchants/${CURRENT.id}/branches/${b.id}`, { method: 'PUT', body: { name, city, active: card.querySelector('.pvActive').checked, lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m } });
+        toast(t('md.branchSaved'), 'ok'); await loadProviderBranches();
+      } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; }
+    });
+  });
+  setTimeout(() => pvPickers.forEach(p => p.refresh()), 100);
+}
+/* ----- تصميم الكارت: رفع/استبدال/حذف بتحكم المزود ----- */
+const ART_MAX = 1500000;
+function pickImage() {
+  return new Promise(resolve => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp';
+    inp.onchange = () => resolve(inp.files && inp.files[0] ? inp.files[0] : null);
+    inp.click();
+  });
+}
+/* ضغط الصورة داخل المتصفح قبل الرفع (1000×600 كحد أقصى) */
+async function compressImage(file) {
+  const bmp = await createImageBitmap(file);
+  const maxW = 1000, maxH = 600;
+  const scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
+  const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  let q = 0.9, out = cv.toDataURL('image/jpeg', q);
+  while (out.length > ART_MAX * 1.34 && q > 0.4) { q -= 0.1; out = cv.toDataURL('image/jpeg', q); }
+  return out;
+}
+async function loadCardArt() {
+  const box = $('#mdArt'); if (!box || !CURRENT) return;
+  const allowed = CURRENT.plan !== 'seed';
+  if (!allowed) { box.innerHTML = `<div class="alert warn">${t('md.artGate')}</div>`; return; }
+  let m = CURRENT;
+  try { const r = await api('/api/provider/card-art'); const f = (r.rows || []).find(x => x.id === CURRENT.id); if (f) m = { ...CURRENT, ...f }; } catch {}
+  box.innerHTML = `${m.card_image_url
+      ? `<div class="art-preview"><img src="${esc(m.card_image_url)}" alt=""><div class="ov">${esc(m.name)}</div></div>`
+      : `<div class="art-empty">${t('md.artNone')}</div>`}
+    <div class="art-tools">
+      <button class="btn" id="artPick">${m.card_image_url ? t('md.artReplace') : t('md.artUpload')}</button>
+      ${m.card_image_url ? `<button class="btn danger" id="artDel">${t('md.artDelete')}</button>` : ''}
+    </div>
+    <div class="mini" style="margin-top:8px">${t('md.artHint')}</div>`;
+  $('#artPick').addEventListener('click', async ev => {
+    const btn = ev.currentTarget; const file = await pickImage(); if (!file) return;
+    btn.disabled = true;
+    try {
+      const dataUrl = await compressImage(file);
+      await api(`/api/provider/merchants/${CURRENT.id}/card-art`, { method: 'POST', body: { image: dataUrl } });
+      toast(t('md.artUploaded'), 'ok'); await loadCardArt();
+    } catch (e) { toast(e.message || t('md.artTooBig'), 'bad'); } finally { btn.disabled = false; }
+  });
+  const del = $('#artDel');
+  if (del) del.addEventListener('click', async () => {
+    if (!confirm(t('md.artDeleteConfirm'))) return;
+    try { await api(`/api/provider/merchants/${CURRENT.id}/card-art`, { method: 'DELETE' }); toast(t('md.artDeleted'), 'ok'); await loadCardArt(); }
+    catch (e) { toast(e.message, 'bad'); }
+  });
+}
+/* صفحة «تصاميم الكروت» — كل التصاميم المرفوعة في مكان واحد */
+async function loadCardArtGallery() {
+  const box = $('#artGrid'); if (!box) return;
+  box.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r;
+  try { r = await api('/api/provider/card-art'); } catch (e) { box.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const rows = r.rows || [];
+  if (!rows.length) { box.innerHTML = `<div class="empty">${t('art.none')}</div>`; return; }
+  box.innerHTML = rows.map(m => {
+    const ok = r.plan_allowed[m.plan];
+    return `<div class="wal-card">
+      <h4>${esc(m.name)}</h4>
+      <div style="margin-bottom:8px">${badge(planName(m.plan), 'gold')} <span class="st ${ok ? 'on' : 'off'}">${ok ? t('art.allowed') : t('art.blocked')}</span></div>
+      ${m.card_image_url ? `<div class="art-preview" style="min-height:120px"><img src="${esc(m.card_image_url)}" alt=""><div class="ov">${t('art.updated')}: ${fmtDate(m.card_image_updated_at)}</div></div>` : `<div class="art-empty">${t('md.artNone')}</div>`}
+      <div class="art-tools">
+        <button class="btn sm" data-open="${m.id}">${t('md.art')}</button>
+        ${m.card_image_url ? `<button class="btn danger sm" data-del="${m.id}">${t('md.artDelete')}</button>` : ''}
+      </div></div>`;
+  }).join('');
+  box.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.open;
+    try { const ms = await api('/api/provider/merchants?limit=200'); CURRENT = ms.rows.find(x => x.id === id); renderMerchantDrawer(); drawer('mDrawer', true); setTimeout(loadCardArt, 200); } catch (e) { toast(e.message, 'bad'); }
+  }));
+  box.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm(t('md.artDeleteConfirm'))) return;
+    try { await api(`/api/provider/merchants/${b.dataset.del}/card-art`, { method: 'DELETE' }); toast(t('md.artDeleted'), 'ok'); loadCardArtGallery(); } catch (e) { toast(e.message, 'bad'); }
+  }));
 }
 /* ----- محافظ الجوال: حالة الربط + اختبار فعلي ----- */
 async function loadWallets() {
@@ -132,9 +252,20 @@ function renderMerchantDrawer() {
       <div class="field"><label>${t('f.status')}</label><select id="mdEStatus">${['trial', 'active', 'suspended'].map(s => `<option value="${s}" ${x.status === s ? 'selected' : ''}>${merchantStatus(s)[0]}</option>`).join('')}</select></div>
       <div class="field"><label>${t('md.trialEnds')}</label><input type="date" id="mdETrial" value="${x.trial_ends_at ? String(x.trial_ends_at).slice(0, 10) : ''}"></div>
     </div>
+    <div class="formgrid">
+      <div class="field"><label>${t('ob.phone')}</label><input id="mdEPhone" dir="ltr" value="${esc(x.phone || '')}"></div>
+      <div class="field"><label>${t('ob.reg')}</label><input id="mdEReg" dir="ltr" value="${esc(x.commercial_reg || '')}"></div>
+    </div>
     <div class="field"><label>${t('md.notes')}</label><textarea id="mdENotes">${esc(x.provider_notes || '')}</textarea></div>
-    <button class="btn" id="mdSave">${t('drawer.saveChanges')}</button>`;
+    <button class="btn" id="mdSave">${t('drawer.saveChanges')}</button>
+    <div class="sectiontitle" style="margin-top:22px">${t('md.branches')}</div>
+    <div class="mini" style="margin-bottom:10px">${t('md.branchesSub')}</div>
+    <div id="mdBranches"><div class="skeleton" style="height:60px"></div></div>
+    <div class="sectiontitle" style="margin-top:22px">${t('md.art')}</div>
+    <div class="mini" style="margin-bottom:10px">${t('md.artSub')}</div>
+    <div id="mdArt"><div class="skeleton" style="height:60px"></div></div>`;
   $('#mdSave').addEventListener('click', saveMerchant);
+  loadProviderBranches(); loadCardArt();
   $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdAccess').innerHTML = `<div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
   $('#mdReissue').addEventListener('click', reissueCode);
@@ -142,7 +273,7 @@ function renderMerchantDrawer() {
   $('#mdSuspend').addEventListener('click', toggleSuspend); $('#mdArchive').addEventListener('click', archiveMerchant); $('#mdCloseFt').addEventListener('click', () => drawer('mDrawer', false));
 }
 async function reloadCurrent() { const r = await api('/api/provider/merchants?limit=200'); CURRENT = r.rows.find(x => x.id === CURRENT.id); renderMerchantDrawer(); }
-async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, provider_notes: $('#mdENotes').value || null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
+async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, phone: $('#mdEPhone').value || null, commercial_reg: $('#mdEReg').value || null, provider_notes: $('#mdENotes').value || null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
 async function toggleSuspend() { const next = CURRENT.status === 'suspended' ? 'active' : 'suspended'; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { status: next } }); toast(next === 'suspended' ? t('toast.suspended') : t('toast.reactivated'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
 async function archiveMerchant() { if (!confirm(t('md.archiveConfirm'))) return; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'DELETE' }); toast(t('toast.merchantArchived'), 'ok'); drawer('mDrawer', false); CURRENT = null; loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
 async function reissueCode() { try { const r = await api('/api/provider/merchants/' + CURRENT.id + '/access-code', { method: 'POST', body: {} }); $('#mdCode').innerHTML = `<div class="alert ok">${t('md.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`; } catch (e) { toast(e.message, 'bad'); } }
