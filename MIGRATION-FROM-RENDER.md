@@ -1,58 +1,43 @@
-# النقل من Render إلى مستضيف ثابت — بصمة إبداع
+# النقل من Render — بصمة إبداع (المنفّذ: Vercel)
 
-> الهدف: استضافة **ثابتة** (لا نوم/بدء بارد مزعج)، مربوطة بـ GitHub، وقابلة لربط **دومين مخصص**، مع إبقاء الكود كما هو.
+> **الحالة (2026-11-29): تمّ النقل إلى Vercel وهو حيّ ومُتحقَّق 100%.**
+> الإنتاج: **https://basma-portal-imprint-cr.vercel.app** — نشر تلقائي من GitHub (`S20016327/Card-Imprint` فرع `main`). الدومين المخصص يُربط لاحقًا.
 
-## 1) حقيقة تقنية مهمة (لماذا ليس Firebase/Supabase مباشرة)
+## 1) لماذا ليس Firebase/Supabase مباشرة
 التطبيق خادم **Node.js** واحد (`server.js`) يقدّم الملفات الثابتة **و** API كامل (جلسات HMAC، CSRF، حدود محاولات، مفاتيح API/POS).
-- **Supabase** = قاعدة بيانات (مستخدم بالفعل). **لا يستضيف خادم Node**. إعادة الكتابة على Edge Functions (Deno) ممكنة لكنها مشروع كبير ومخاطرة — غير موصى بها.
-- **Firebase Hosting** = ملفات ثابتة فقط. لا يشغّل الـ API. (يمكنه خدمة الواجهة + إعادة توجيه `/api` إلى Cloud Run، لكن ذلك تقسيم إضافي بلا حاجة.)
-- **GitHub Pages** = ثابت فقط (جرّبناه سابقًا).
+- **Supabase** = قاعدة بيانات (مستخدم بالفعل). لا يستضيف خادم Node كما هو (Edge Functions = Deno ⇒ إعادة كتابة كبيرة).
+- **Firebase Hosting / GitHub Pages** = ملفات ثابتة فقط، لا تشغّل الـ API.
 
-**الخلاصة:** نحتاج مستضيف حاويات/حوسبة. الخيار الذي يُبقي الكود بلا تعديل: **Google Cloud Run**.
+## 2) المسار المختار: Vercel (خطة Hobby مجانية)
+اختير لأنه **مجاني بلا بطاقة**، نشر تلقائي من GitHub، دومين مخصص مدعوم، وبنية serverless تناسب تطبيقنا عديم الحالة.
+- الملفات الثابتة (الصفحات/الأصول) تخدمها Vercel أصلًا من جذر المستودع.
+- كل `/api/*` يُوجَّه إلى دالة serverless واحدة تعيد استخدام معالج `server.js` الكامل (نفس منطق الأمان).
 
-## 2) التوصية: Google Cloud Run
-- من Google (نفس عائلة Firebase) — مستقر وناضج.
-- يقرأ `PORT` من البيئة، وخادمنا عديم الحالة ⇒ **صفر تعديل على الكود**.
-- ربط GitHub للنشر التلقائي (Cloud Build trigger).
-- **دومين مخصص** مدعوم (Domain mapping) مع شهادة TLS مُدارة.
-- طبقة مجانية سخية (2 مليون طلب/شهر). الافتراضي scale-to-zero (بدء بارد ~1 ثانية لتطبيقنا الصغير — أسرع بكثير من Render المجاني).
-- **لثبات دائم (لا بدء بارد إطلاقًا):** اضبط `min-instances=1` (تكلفة تقريبية 5–10$/شهر حسب الاستخدام).
+### ما أُضيف في المستودع
+- `api/index.js` — الدالة: `module.exports = require('../server.js')`.
+- `vercel.json` — إعادة توجيه `/api/:path* → /api/index?__path=:path*` (لضمان المسارات متعددة المقاطع مثل `/api/pos/me`)، وروابط نظيفة (`/login`, `/provider-login`, `/staff`, `/app/*`, `/join/*`, `/card/*`).
+- `server.js` — تصدير المعالج (`module.exports = handler`)، وإبقاء `server.listen` خلف `require.main === module` (يعمل محليًا/Render/حاوية)، وقراءة جسم Vercel المُحلّل مسبقًا، وإعادة بناء المسار من `__path` على Vercel.
+- `Dockerfile` + `.dockerignore` — ما زالت موجودة كخيار حاوية بديل (Cloud Run/Railway/Fly) إن أردت لاحقًا.
 
-بديل أبسط (مدفوع ~5$/شهر، بلا نوم، أقرب تجربة لـ Render): **Railway** — يستورد مستودع GitHub ويكتشف Node تلقائيًا (يستخدم نفس `Dockerfile` أو Nixpacks). مناسب إن أردت أقل خطوات ولا تمانع الدفع.
+### متغيرات البيئة على Vercel (نفس قيم Render حرفيًا)
+`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `PORTAL_SECRET`, `HASH_PEPPER`, `NODE_ENV=production`, `ALLOW_DEV_OTP=0`, `SESSION_VERSION_CACHE_MS=0`, `ALLOWED_ORIGINS=https://basma-portal-imprint-cr.vercel.app,https://basma-portal-git-main-imprint-cr.vercel.app`.
+> **مهم:** `HASH_PEPPER` و`PORTAL_SECRET` يجب أن يكونا نفس القيم وإلا بطلت الرموز/الجلسات. عند ربط الدومين المخصص أضفه إلى `ALLOWED_ORIGINS`.
 
-## 3) جهّزنا في المستودع (جاهز الآن)
-- `Dockerfile` — صورة `node:20-alpine`، مستخدم غير root، منفذ 8080. يعمل على Cloud Run/Railway/Fly.
-- `.dockerignore` — يستبعد `.git` والأسرار والملفات غير الضرورية.
-- لا تبعيات npm ⇒ لا خطوة بناء/تثبيت.
+## 3) الدومين المخصص (الخطوة التالية)
+1. Vercel ← Project `basma-portal` ← Settings ← Domains ← أضف الدومين.
+2. أنشئ سجلات DNS التي يعطيها Vercel (CNAME لـ `www`، وA/ALIAS للجذر) وانتظر شهادة TLS المُدارة.
+3. أضف الدومين إلى `ALLOWED_ORIGINS` (ليعمل CSRF).
+4. بعد التحقق عبر الدومين الجديد، أوقف خدمة Render.
 
-## 4) خطوات Cloud Run (تحتاج حساب Google Cloud + فوترة)
-1. أنشئ مشروع Google Cloud وفعّل الفوترة (طبقة مجانية متاحة).
-2. فعّل APIs: `Cloud Run`, `Cloud Build`, `Artifact Registry`.
-3. من Console: **Cloud Run ← Create service ← Continuously deploy from a repository** ← اختر مستودع `S20016327/Card-Imprint` فرع `main` ← اختر `Dockerfile`.
-   - أو عبر gcloud:
-     ```bash
-     gcloud run deploy basma-portal \
-       --source . --region me-central1 --platform managed \
-       --allow-unauthenticated --port 8080 \
-       --min-instances 0 --max-instances 3
-     ```
-4. اضبط **متغيرات البيئة** (نفس قيم Render، لا تضعها في الكود):
-   `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `PORTAL_SECRET`, `HASH_PEPPER`,
-   `ALLOWED_ORIGINS=https://<دومينك>,https://<خدمة>-<hash>.run.app`,
-   `ALLOW_DEV_OTP=0`, `SESSION_VERSION_CACHE_MS=0`.
-   (أسرار Cloud Run تُخزّن في Secret Manager وتُحقن كمتغيرات.)
-5. **الدومين المخصص:** Cloud Run ← Manage custom domains ← أضف الدومين ← أنشئ سجلات DNS التي يعطيها (CNAME/TXT) ← انتظر شهادة TLS. ثم أضف الدومين إلى `ALLOWED_ORIGINS`.
-6. **النشر التلقائي:** ربط المستودع في الخطوة 3 ينشئ Cloud Build trigger — كل push إلى `main` يبني وينشر.
+## 4) التحقق (تمّ اجتيازه)
+- `/api/health` → 200 `{"ok":true,...,"db":"up"}`.
+- `/api/pos/me` بدون مفتاح → 401؛ بمفتاح POS الحقيقي → 200 («كافيه الموج» chains).
+- المسارات متعددة المقاطع (`/api/pos/customers`, `/api/merchant/api-keys`) تعمل.
+- دخول مزوّد/تاجر/كاشير → 200 + جلسة (CSRF يمر). كل الصفحات والروابط النظيفة → 200.
 
-## 5) التحقق بعد النقل
-```bash
-curl https://<دومينك>/api/health        # {"ok":true,...,"db":"up"}
-curl -o /dev/null -w '%{http_code}\n' https://<دومينك>/api/pos/me   # 401 (المسارات موجودة)
-```
-- جرّب دخول مزوّد/تاجر/كاشير عبر الدومين الجديد (CSRF يمر لأن الدومين في ALLOWED_ORIGINS).
-- **أبقِ Render يعمل** حتى تتحقق بالكامل، ثم أوقفه/احذفه. لا تحذف مشروع Supabase (قاعدة البيانات مشتركة).
-
-## 6) ملاحظات
-- `HASH_PEPPER` و`PORTAL_SECRET` يجب أن يكونا **نفس القيم** الحالية وإلا بطلت الرموز/الجلسات. انقلهما كما هما.
-- الخادم عديم الحالة؛ تعدد النسخ (max-instances>1) آمن. حدود المحاولات في الذاكرة تُعاد عند التبريد (مقبول، والحدود الدurable في القاعدة لـ OTP).
-- بعد النقل: أبطل مفتاح Render ومفتاحي GitHub PAT المكشوفة في المحادثة.
+## 5) ملاحظات وقيود
+- **Vercel Hobby للاستخدام غير التجاري** — بوابة اشتراكات تجارية قد تتطلب خطة Pro لاحقًا ($20/شهر) للامتثال.
+- حدود المعدل في الذاكرة **لكل نسخة دالة** (ليست مشتركة بين النسخ) — مقبول حاليًا؛ حدود OTP الدائمة في القاعدة.
+- البدء بارد مقبول (اخترت المجاني). لا نوم مزعج مثل Render.
+- **أبقِ Render حيًا** حتى ربط الدومين والتحقق النهائي، ثم أوقفه. لا تحذف مشروع Supabase.
+- بعد الانتهاء: أبطل مفتاح Render ومفتاحي GitHub PAT ورمز Vercel المكشوفة في المحادثة.
