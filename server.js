@@ -1201,7 +1201,7 @@ async function api(req, res, u) {
 
 /* ---------------- Static ---------------- */
 /* ملفات الخادم والإعداد ليست أصولًا عامة — تُحجب على مسارَي Vercel وRender. */
-const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
+const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
   /^\/package(-lock)?\.json$/, /^\/Dockerfile$/, /^\/render\.yaml$/, /^\/vercel\.json$/, /^\/\.env/, /^\/\.git\//, /^\/supabase-schema\.sql$/];
 function serveStatic(req, res, u) {
   let pathname = decodeURIComponent(u.pathname);
