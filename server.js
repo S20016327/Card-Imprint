@@ -995,6 +995,11 @@ function serveStatic(req, res, u) {
 
 async function handler(req, res) {
   const u = new URL(req.url, 'http://local');
+  /* Vercel: إعادة التوجيه /api/:path* -> /api/index?__path=... ؛ نعيد بناء المسار الأصلي. */
+  if (process.env.VERCEL && u.searchParams.has('__path')) {
+    u.pathname = '/api/' + u.searchParams.get('__path');
+    u.searchParams.delete('__path');
+  }
   try {
     if (u.pathname.startsWith('/api/')) return await api(req, res, u);
     return serveStatic(req, res, u);
