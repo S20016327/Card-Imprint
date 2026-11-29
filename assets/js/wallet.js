@@ -45,6 +45,8 @@
     const pf = platform();
     const googleEnabled = !!o.googleEnabled;
     const walletApi = o.walletApi || null;
+    const samsungEnabled = !!o.samsungEnabled;
+    const samsungApi = o.samsungApi || null;
 
     el.innerHTML = `<div class="wal-box">
       <div class="wal-title">🎫 ${gt('كارتك عند الكاشير', 'Your card at the counter')}</div>
@@ -57,7 +59,9 @@
           : `<div class="wal-btn soon"><span class="ic">🟢</span><span class="tx">Google Wallet<small>${gt('يُفعّل بعد ربط حساب المُصدِر من لوحة المزود', 'Enabled once the issuer account is linked in the provider console')}</small></span></div>`}
         ${pf.standalone ? '' : `<button type="button" class="wal-btn install" data-el="install"><span class="ic">📲</span><span class="tx">${gt('أضف إلى الشاشة الرئيسية', 'Add to Home Screen')}<small>${gt('أيقونة كارتك مثل التطبيقات — آيفون وسامسونج وأندرويد', 'An app-like card icon — iPhone, Samsung & Android')}</small></span></button>`}
         <div class="wal-btn soon"><span class="ic">💳</span><span class="tx">Apple Wallet<small>${gt('يتطلب حساب Apple Developer وشهادة Pass Type ID', 'Requires an Apple Developer account and a Pass Type ID certificate')}</small></span></div>
-        <div class="wal-btn soon"><span class="ic">🔵</span><span class="tx">Samsung Wallet<small>${gt('يتطلب تسجيل شريك وموافقة Samsung', 'Requires Samsung partner registration and approval')}</small></span></div>
+        ${samsungEnabled
+          ? `<button type="button" class="wal-btn samsung" data-el="sw"><span class="ic">🔵</span><span class="tx">${gt('أضف إلى Samsung Wallet', 'Add to Samsung Wallet')}<small>${gt('يعمل على أجهزة سامسونج — يظهر في تطبيق المحفظة', 'Galaxy devices — lives in the Wallet app')}</small></span></button>`
+          : `<div class="wal-btn soon"><span class="ic">🔵</span><span class="tx">Samsung Wallet<small>${gt('يُفعّل بعد ربط حساب الشريك من لوحة المزود', 'Enabled once the partner account is linked in the provider console')}</small></span></div>`}
       </div>
       <div data-el="msg"></div>
     </div>`;
@@ -73,6 +77,18 @@
         else { msg.innerHTML = `<div class="wal-note">${gt('لم يكتمل ربط Google Wallet بعد. استخدم «أضف إلى الشاشة الرئيسية» الآن، وسنفعّل المحفظة بعد إكمال حساب المُصدِر.', 'Google Wallet is not linked yet. Use “Add to Home Screen” for now.')}</div>`; }
       } catch { msg.innerHTML = `<div class="wal-note">${gt('تعذّر تجهيز رابط المحفظة — حاول مرة أخرى.', 'Could not prepare the wallet link — try again.')}</div>`; }
       finally { gw.disabled = false; gw.innerHTML = old; }
+    });
+
+    const sw = el.querySelector('[data-el=sw]');
+    if (sw) sw.addEventListener('click', async () => {
+      sw.disabled = true; const old = sw.innerHTML;
+      try {
+        const r = await fetch(samsungApi, { headers: { 'X-Basma-Client': 'portal' }, credentials: 'same-origin' });
+        const j = await r.json();
+        if (j && j.enabled && j.save_url) { window.location.href = j.save_url; }
+        else { msg.innerHTML = `<div class="wal-note">${gt('لم يكتمل ربط Samsung Wallet بعد. استخدم «أضف إلى الشاشة الرئيسية» الآن.', 'Samsung Wallet is not linked yet. Use “Add to Home Screen” for now.')}</div>`; }
+      } catch { msg.innerHTML = `<div class="wal-note">${gt('تعذّر تجهيز رابط المحفظة — حاول مرة أخرى.', 'Could not prepare the wallet link — try again.')}</div>`; }
+      finally { sw.disabled = false; sw.innerHTML = old; }
     });
 
     const inst = el.querySelector('[data-el=install]');

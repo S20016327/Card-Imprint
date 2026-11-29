@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "routes": [
     {
-      "src": "/(server|wallet|cardart)\\.js",
+      "src": "/(server|wallet|cardart|samsung)\\.js",
       "status": 404
     },
     {

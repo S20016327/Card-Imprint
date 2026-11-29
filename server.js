@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const wallet = require('./wallet.js');
 const cardart = require('./cardart.js');
+const samsung = require('./samsung.js');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8010);
@@ -1069,6 +1070,19 @@ async function api(req, res, u) {
         return json(res, 200, { enabled: true, ...out });
       } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
     }
+    let sw = p.match(/^\/api\/customer\/wallet\/samsung\/([0-9a-f-]{36})$/);
+    if (sw && method === 'GET') {
+      const cs = requireCustomer(req);
+      const rows = await one(`customer_wallet?card_id=eq.${sw[1]}&phone=eq.${encodeURIComponent(cs.sub)}&select=*`);
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكارت غير موجود' });
+      if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
+      const cm = await merchantOr404(card.merchant_id);
+      const brs = card.origin_branch_id ? await one(`branches?id=eq.${card.origin_branch_id}&select=name,city,address,lat,lng`) : [];
+      try {
+        const out = samsung.saveUrl({ merchant: cm, origin: baseUrl(req), branch: brs[0] || null, card: { card_id: card.card_id, card_code: card.card_id, first_name: card.first_name, stamps_count: card.stamps_count, stamps_required: card.stamps_required, reward_text: card.reward_text, tier: card.tier } });
+        return json(res, 200, { enabled: true, ...out });
+      } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
+    }
     if ((p === '/api/customer/me' || p === '/api/customer/cards') && method === 'GET') {
       const s = requireCustomer(req);
       const cards = await one(`customer_wallet?phone=eq.${encodeURIComponent(s.sub)}&select=*&order=card_updated_at.desc`);
@@ -1111,7 +1125,7 @@ async function api(req, res, u) {
         if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng };
       }
       const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url`);
-      return json(res, 200, { card, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, wallet: { google_enabled: wallet.config().enabled } });
+      return json(res, 200, { card, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -1129,6 +1143,21 @@ async function api(req, res, u) {
     const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name`) : [];
     try {
       const out = wallet.saveUrl({ merchant, origin: baseUrl(req), card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, branch_name: brs[0] && brs[0].name } });
+      return json(res, 200, { enabled: true, ...out });
+    } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
+  }
+  let sm = p.match(/^\/api\/public\/wallet\/samsung\/([a-f0-9]{32})$/);
+  if (sm && method === 'GET') {
+    const links = await one(`card_links?token=eq.${sm[1]}&select=*`); const link = links && links[0];
+    if (!link) return json(res, 404, { error: 'الرابط غير موجود' });
+    if (link.status !== 'active' || new Date(link.expires_at) < new Date()) return json(res, 410, { error: 'انتهت صلاحية الرابط، اطلب رابطًا جديدًا' });
+    const merchant = await merchantOr404(link.merchant_id);
+    if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
+    const row = await customerRow(link.merchant_id, link.customer_id);
+    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كارت لهذا العميل' });
+    const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name,city,address,lat,lng`) : [];
+    try {
+      const out = samsung.saveUrl({ merchant, origin: baseUrl(req), branch: brs[0] || null, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier } });
       return json(res, 200, { enabled: true, ...out });
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }
@@ -1181,7 +1210,7 @@ async function api(req, res, u) {
       const branches = branchId ? await one(`branches?id=eq.${branchId}&select=name,city,address,lat,lng,circle_message,active`) : [];
       const br = branches[0];
       const branchOut = br && br.active !== false ? { name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, circle_message: br.circle_message } : null;
-      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, wallet: { google_enabled: wallet.config().enabled } });
+      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     if (method === 'POST' && action === 'activate') {
       guardCsrf(req); const now = new Date().toISOString();
@@ -1201,7 +1230,7 @@ async function api(req, res, u) {
 
 /* ---------------- Static ---------------- */
 /* ملفات الخادم والإعداد ليست أصولًا عامة — تُحجب على مسارَي Vercel وRender. */
-const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
+const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/samsung\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
   /^\/package(-lock)?\.json$/, /^\/Dockerfile$/, /^\/render\.yaml$/, /^\/vercel\.json$/, /^\/\.env/, /^\/\.git\//, /^\/supabase-schema\.sql$/];
 function serveStatic(req, res, u) {
   let pathname = decodeURIComponent(u.pathname);

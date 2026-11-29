@@ -7,6 +7,7 @@
    اختياري: GOOGLE_WALLET_ORIGINS (مفصولة بفواصل) — تُقيَّد روابط الحفظ بها.
    ملاحظة: حساب المُصدِر الجديد يبدأ في «الوضع التجريبي»: الحفظ يعمل لحسابات الاختبار فقط. */
 const crypto = require('crypto');
+const samsung = require('./samsung.js');
 
 const TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const API_BASE = 'https://walletobjects.googleapis.com/walletobjects/v1';
@@ -50,7 +51,7 @@ function status(origin) {
       origins: origins(origin)
     },
     apple: { enabled: false, requires: 'حساب Apple Developer (99$/سنة) + شهادة Pass Type ID' },
-    samsung: { enabled: false, requires: 'تسجيل شريك في بوابة Samsung Wallet وموافقة Samsung' }
+    samsung: samsung.status(origin)
   };
 }
 

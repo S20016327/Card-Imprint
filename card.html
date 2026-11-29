@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="c.title">كارت البصمة · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=15">
-<link rel="stylesheet" href="/assets/css/geo.css?v=15">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=15">
+<link rel="stylesheet" href="/assets/css/portal.css?v=16">
+<link rel="stylesheet" href="/assets/css/geo.css?v=16">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=16">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -48,10 +48,10 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=15"></script>
-<script src="/assets/js/geo.js?v=15"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=15"></script>
-<script src="/assets/js/wallet.js?v=15"></script>
+<script src="/assets/js/shared.js?v=16"></script>
+<script src="/assets/js/geo.js?v=16"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=16"></script>
+<script src="/assets/js/wallet.js?v=16"></script>
 <script>
 applyLang(); bindLang(); BasmaWallet.registerSW();
 const token = location.pathname.split('/').filter(Boolean).pop();
@@ -65,7 +65,7 @@ function render() {
     <div class="msg">${esc(r.card.reward_text || '')}</div>
     <div class="foot"><span>${tierBadge(r.card.tier)} · ${esc(r.branch?.name || '')}</span><span class="mono">${c}/${req}</span></div>`;
   $('#cBranchLoc').innerHTML = r.branch ? BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) : '';
-  BasmaWallet.render($('#cWallet'), { cardCode: r.card.card_code, googleEnabled: r.wallet && r.wallet.google_enabled, walletApi: `/api/public/wallet/google/${token}` });
+  BasmaWallet.render($('#cWallet'), { cardCode: r.card.card_code, googleEnabled: r.wallet && r.wallet.google_enabled, walletApi: `/api/public/wallet/google/${token}`, samsungEnabled: r.wallet && r.wallet.samsung_enabled, samsungApi: `/api/public/wallet/samsung/${token}` });
   $('#cActivateBox').classList.toggle('hidden', r.activated);
   $('#cActiveBox').classList.toggle('hidden', !r.activated);
   $('#cLoc').checked = !!r.customer.location_consent; $('#cContact').checked = !!r.customer.contact_consent;
