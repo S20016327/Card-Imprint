@@ -5,9 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=16">
-<link rel="stylesheet" href="/assets/css/geo.css?v=16">
+<link rel="stylesheet" href="/assets/css/console.css?v=17">
+<link rel="stylesheet" href="/assets/css/skin.css?v=17">
+<link rel="stylesheet" href="/assets/css/geo.css?v=17">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=17"></script>
 </head>
 <body>
 <div class="shell">
@@ -42,6 +45,7 @@
       <div class="actions">
         <span id="topPlan"></span>
         <button class="btn gold" id="addCustomerBtn" data-i18n="action.addCustomer">+ إضافة عميل</button>
+        <button class="btn ghost skin-btn" data-skin-btn title="تبديل التصميم">🎨</button>
         <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
         <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
       </div>
@@ -219,8 +223,8 @@
 </div></div>
 
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=16"></script>
-<script src="/assets/js/geo.js?v=16"></script>
-<script src="/assets/js/merchant.js?v=16"></script>
+<script src="/assets/js/console.js?v=17"></script>
+<script src="/assets/js/geo.js?v=17"></script>
+<script src="/assets/js/merchant.js?v=17"></script>
 </body>
 </html>

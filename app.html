@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>محفظة بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/portal.css?v=16">
-<link rel="stylesheet" href="/assets/css/app.css?v=16">
-<link rel="stylesheet" href="/assets/css/geo.css?v=16">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=16">
+<link rel="stylesheet" href="/assets/css/portal.css?v=17">
+<link rel="stylesheet" href="/assets/css/skin.css?v=17">
+<link rel="stylesheet" href="/assets/css/app.css?v=17">
+<link rel="stylesheet" href="/assets/css/geo.css?v=17">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=17">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -17,6 +18,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=17"></script>
 </head>
 <body>
 <div class="app-frame">
@@ -24,6 +27,7 @@
     <img src="/logo-mark.png" alt="بصمة ابداع">
     <div><div class="t" data-i18n="brand">بصمة ابداع</div><div class="s" data-i18n="a.walletSub">محفظة كروتك</div></div>
     <div class="spacer"></div>
+    <button class="btn ghost sm skin-btn" data-skin-btn title="تبديل التصميم">🎨</button>
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية">EN</button>
     <button class="btn ghost sm hidden" id="appLogout" data-i18n="a.signout">خروج</button>
   </header>
@@ -66,10 +70,10 @@
   <div class="app-foot" data-i18n="a.foot">بصمة ابداع · كل زيارة تترك بصمة ☕</div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=16"></script>
-<script src="/assets/js/geo.js?v=16"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=16"></script>
-<script src="/assets/js/wallet.js?v=16"></script>
-<script src="/assets/js/app.js?v=16"></script>
+<script src="/assets/js/shared.js?v=17"></script>
+<script src="/assets/js/geo.js?v=17"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=17"></script>
+<script src="/assets/js/wallet.js?v=17"></script>
+<script src="/assets/js/app.js?v=17"></script>
 </body>
 </html>

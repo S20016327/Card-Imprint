@@ -1,0 +1,61 @@
+/* بصمة إبداع · نظام التصميمين (فاخر / فاتح نظيف) + العلامة المائية
+   ------------------------------------------------------------------
+   يُحمّل بعد console.css أو portal.css. الافتراضي = فاخر (luxe).
+   التبديل عبر html[data-skin="clean"] ويُحفظ في localStorage basma_skin. */
+:root{--wm-logo:url('/logo-icon.png')}
+
+/* ===== التصميم الفاخر (luxe) — تحسينات فوق الهوية الأساسية ===== */
+html[data-skin="luxe"]{
+  --shadow:0 14px 34px rgba(19,86,67,.12);
+  --shadow-lg:0 26px 70px rgba(14,68,54,.20);
+}
+html[data-skin="luxe"] .stat{background:linear-gradient(180deg,#FFFFFF,#FBF6EA)}
+html[data-skin="luxe"] .stat::after{background:linear-gradient(180deg,var(--gold),var(--gold-deep))}
+
+/* ===== التصميم الفاتح النظيف العصري (clean) ===== */
+html[data-skin="clean"]{
+  --green:#135643; --green-2:#1A6B54; --dark:#0E4436;
+  --gold:#E0A93B; --gold-deep:#C29538; --cream:#FFFFFF;
+  --ink:#1A2B33; --text:#1A2B33; --muted:#6B7C86;
+  --line:#E7EDF2; --card:#FFFFFF; --bg:#F5F7FA; --soft:#F4F8F6;
+  --shadow:0 8px 24px rgba(20,40,50,.07);
+  --shadow-lg:0 20px 50px rgba(20,40,50,.12);
+}
+html[data-skin="clean"] body{background:
+  radial-gradient(1100px 500px at 100% -5%, #EEF3F8 0%, rgba(238,243,248,0) 60%),
+  var(--bg)}
+html[data-skin="clean"] .topbar{background:rgba(255,255,255,.92);border-bottom:1px solid var(--line)}
+html[data-skin="clean"] .sidebar{background:#FFFFFF;border-inline-end:1px solid var(--line)}
+html[data-skin="clean"] .sidebar::after{opacity:.05;filter:invert(38%) sepia(28%) saturate(700%) hue-rotate(110deg)}
+html[data-skin="clean"] .side-nav a.active,html[data-skin="clean"] .side-nav button.active{box-shadow:inset 3px 0 0 var(--gold),0 6px 16px rgba(19,86,67,.16)}
+html[data-skin="clean"] .card,html[data-skin="clean"] .stat{border:1px solid var(--line);box-shadow:var(--shadow)}
+html[data-skin="clean"] .stat{background:#FFFFFF}
+html[data-skin="clean"] .stat::after{display:none}
+/* أيقونات إحصائية ملوّنة في التصميم الفاتح */
+html[data-skin="clean"] .stat .kpi-ic{background:#E7F1EC}
+html[data-skin="clean"] .stats .stat:nth-child(1) .kpi-ic{background:#E7F1EC}
+html[data-skin="clean"] .stats .stat:nth-child(2) .kpi-ic{background:#E8F0FE}
+html[data-skin="clean"] .stats .stat:nth-child(3) .kpi-ic{background:#FBF1DC}
+html[data-skin="clean"] .stats .stat:nth-child(4) .kpi-ic{background:#F0EBFD}
+html[data-skin="clean"] .stats .stat:nth-child(5) .kpi-ic{background:#FDE8EF}
+html[data-skin="clean"] .stat .v{color:var(--green)}
+html[data-skin="clean"] .btn.ghost{background:#FFFFFF;border-color:var(--line)}
+html[data-skin="clean"] .badge.neutral{background:#EEF2F6;color:#5B6B75}
+html[data-skin="clean"] input,html[data-skin="clean"] select,html[data-skin="clean"] textarea{border-color:var(--line);background:#FFFFFF}
+html[data-skin="clean"] table.data thead th{background:#F4F7FA;color:#41525C}
+html[data-skin="clean"] table.data tbody tr:hover{background:#F6F9FC}
+
+/* ===== زر تبديل التصميم ===== */
+.skin-btn{position:relative;overflow:hidden}
+.skin-btn .skin-ic{font-size:15px;line-height:1}
+html[data-skin="clean"] .skin-btn{border-color:#D8E2EA}
+
+/* ===== العلامة المائية بالشعار (على كل الصفحات) ===== */
+.basma-wm{position:fixed;inset-inline-end:-46px;bottom:-46px;width:330px;height:330px;
+  background-image:var(--wm-logo);background-size:contain;background-repeat:no-repeat;background-position:center;
+  opacity:.05;pointer-events:none;z-index:0;filter:grayscale(15%)}
+html[data-skin="clean"] .basma-wm{opacity:.045}
+/* محتوى الصفحة فوق العلامة المائية */
+.shell,.app-top,.staff-top,.app-main,.card-wrap,.join-wrap,main{position:relative;z-index:1}
+@media(max-width:760px){.basma-wm{width:220px;height:220px;inset-inline-end:-40px;bottom:-40px;opacity:.04}}
+@media print{.basma-wm{opacity:.06}}

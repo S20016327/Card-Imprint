@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=16">
-<link rel="stylesheet" href="/assets/css/geo.css?v=16">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=16">
+<link rel="stylesheet" href="/assets/css/console.css?v=17">
+<link rel="stylesheet" href="/assets/css/skin.css?v=17">
+<link rel="stylesheet" href="/assets/css/geo.css?v=17">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=17">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
-<script>try{if(localStorage.getItem('basma_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=17"></script>
 </head>
 <body>
 <div class="shell">
@@ -34,7 +36,7 @@
       <div class="spacer"></div>
       <div class="actions">
         <button class="btn gold" id="goOnboard" data-i18n="action.onboard">+ تسجيل</button>
-        <button class="btn ghost" id="themeBtn" title="الوضع الليلي" aria-label="تبديل الوضع الليلي/النهاري">🌙</button>
+        <button class="btn ghost skin-btn" data-skin-btn title="تبديل التصميم">🎨</button>
         <button class="btn ghost lang-toggle" id="langBtn" title="English / العربية">EN</button>
         <button class="btn ghost" id="logoutBtn" data-i18n="action.signout">خروج</button>
       </div>
@@ -127,8 +129,8 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=16"></script>
-<script src="/assets/js/geo.js?v=16"></script>
-<script src="/assets/js/provider.js?v=16"></script>
+<script src="/assets/js/console.js?v=17"></script>
+<script src="/assets/js/geo.js?v=17"></script>
+<script src="/assets/js/provider.js?v=17"></script>
 </body>
 </html>

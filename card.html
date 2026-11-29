@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="c.title">كارت البصمة · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=16">
-<link rel="stylesheet" href="/assets/css/geo.css?v=16">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=16">
+<link rel="stylesheet" href="/assets/css/portal.css?v=17">
+<link rel="stylesheet" href="/assets/css/skin.css?v=17">
+<link rel="stylesheet" href="/assets/css/geo.css?v=17">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=17">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -16,11 +17,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=17"></script>
 </head>
 <body>
 <div class="public-wrap">
   <div class="public-card" style="width:min(560px,100%);position:relative">
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5">EN</button>
+    <button class="btn ghost sm skin-btn" data-skin-btn title="تبديل التصميم" style="position:absolute;top:12px;inset-inline-start:12px;z-index:5">🎨</button>
     <div class="bd">
       <div id="cAlert"></div>
       <div id="cLoading" class="skeleton" style="height:220px"></div>
@@ -48,10 +52,10 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=16"></script>
-<script src="/assets/js/geo.js?v=16"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=16"></script>
-<script src="/assets/js/wallet.js?v=16"></script>
+<script src="/assets/js/shared.js?v=17"></script>
+<script src="/assets/js/geo.js?v=17"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=17"></script>
+<script src="/assets/js/wallet.js?v=17"></script>
 <script>
 applyLang(); bindLang(); BasmaWallet.registerSW();
 const token = location.pathname.split('/').filter(Boolean).pop();
