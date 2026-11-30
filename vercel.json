@@ -24,6 +24,14 @@
       "status": 404
     },
     {
+      "src": "/معاينة-(.*)",
+      "status": 404
+    },
+    {
+      "src": "/%D9%85%D8%B9%D8%A7%D9%8A%D9%86%D8%A9-(.*)",
+      "status": 404
+    },
+    {
       "src": "/(Dockerfile|render\\.yaml|vercel\\.json|supabase-schema\\.sql|package\\.json|package-lock\\.json)",
       "status": 404
     },

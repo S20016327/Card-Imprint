@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="c.title">كرت البصمة · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=25">
-<link rel="stylesheet" href="/assets/css/skin.css?v=25">
-<link rel="stylesheet" href="/assets/css/geo.css?v=25">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=25">
+<link rel="stylesheet" href="/assets/css/portal.css?v=26">
+<link rel="stylesheet" href="/assets/css/skin.css?v=26">
+<link rel="stylesheet" href="/assets/css/geo.css?v=26">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=26">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,7 +18,7 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=25"></script>
+<script src="/assets/js/skin.js?v=26"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -26,6 +26,7 @@
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5">EN</button>
     <button class="btn ghost sm skin-btn" data-skin-btn title="تبديل التصميم" style="position:absolute;top:12px;inset-inline-start:12px;z-index:5">🎨</button>
     <div class="bd">
+      <div id="cBrand" style="text-align:center;margin:-2px 0 16px"><img src="/logo-mark-light.png" alt="بصمة إبداع" style="height:46px;width:auto"></div>
       <div id="cAlert"></div>
       <div id="cLoading" class="skeleton" style="height:220px"></div>
       <div id="cContent" class="hidden">
@@ -52,10 +53,10 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=25"></script>
-<script src="/assets/js/geo.js?v=25"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=25"></script>
-<script src="/assets/js/wallet.js?v=25"></script>
+<script src="/assets/js/shared.js?v=26"></script>
+<script src="/assets/js/geo.js?v=26"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=26"></script>
+<script src="/assets/js/wallet.js?v=26"></script>
 <script>
 applyLang(); bindLang(); BasmaWallet.registerSW();
 const token = location.pathname.split('/').filter(Boolean).pop();
@@ -76,7 +77,7 @@ function render() {
 }
 function onLangChange() { if (DATA) render(); }
 async function load() {
-  try { DATA = await api(`/api/public/card/${token}`); $('#cLoading').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
+  try { DATA = await api(`/api/public/card/${token}`); $('#cLoading').classList.add('hidden'); $('#cBrand').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
   catch (e) { $('#cLoading').classList.add('hidden'); $('#cAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
 }
 $('#cActivate').addEventListener('click', async () => { try { await api(`/api/public/card/${token}/activate`, { method: 'POST', body: {} }); DATA.activated = true; render(); toast(t('c.activatedToast'), 'ok'); } catch (e) { toast(e.message, 'bad'); } });
@@ -84,6 +85,6 @@ $('#cSaveConsent').addEventListener('click', async () => { try { await api(`/api
 load();
 </script>
 <div style="text-align:center;padding:14px 16px;font-size:12px;color:#6B7C86"><a href="/privacy.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الخصوصية</a>·<a href="/terms.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الشروط</a>·<a href="/delete-data.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">حذف البيانات</a></div>
-<script src="/assets/js/monitor.js?v=25"></script>
+<script src="/assets/js/monitor.js?v=26"></script>
 </body>
 </html>
