@@ -5,13 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=28">
-<link rel="stylesheet" href="/assets/css/skin.css?v=28">
-<link rel="stylesheet" href="/assets/css/geo.css?v=28">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=28">
+<link rel="stylesheet" href="/assets/css/console.css?v=29">
+<link rel="stylesheet" href="/assets/css/skin.css?v=29">
+<link rel="stylesheet" href="/assets/css/geo.css?v=29">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=29">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=28"></script>
+<script src="/assets/js/skin.js?v=29"></script>
+<style id="task44bnform">
+.bngrid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}
+.bnmain{min-width:0}
+.bnhead{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:15px;border-bottom:1px solid var(--line)}
+.bnhead .hic{width:46px;height:46px;border-radius:14px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:23px;flex-shrink:0}
+.bnhead h3{font-size:18px}.bnhead .mini{margin-top:2px}
+.bnsec{margin-bottom:20px}
+.bnsec-h{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:800;color:var(--green);margin-bottom:12px}
+.bnsec-h .si{width:26px;height:26px;border-radius:8px;background:var(--gold-soft,#FBF1DC);color:var(--gold-deep,#C29538);display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0}
+.bnsec-h .ln{flex:1;height:1px;background:var(--line)}
+.bnrow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bnsec .field{margin-bottom:12px}
+.bnsec .field:last-child{margin-bottom:0}
+.btype{border:2px solid var(--line);border-radius:13px;padding:14px 10px;cursor:pointer;text-align:center;transition:.16s;background:#fff}
+.btype:hover{border-color:var(--green-2)}
+.btype .ti{font-size:26px;line-height:1}
+.btype b{font-size:13.5px;color:var(--green);display:block;margin:6px 0 3px}
+.btype .mini{font-size:10.5px;line-height:1.5}
+.bnimg{border:1.5px dashed var(--line);border-radius:13px;padding:14px;background:var(--soft);transition:.2s}
+.bnimg.has{border-style:solid;border-color:var(--green-2)}
+.bnimg .prev{height:118px;border-radius:10px;background-size:cover;background-position:center;background-color:#E9F2EE;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;margin-bottom:11px;text-align:center;padding:0 12px}
+.bnimg .acts{display:flex;gap:8px;flex-wrap:wrap}
+.bnswitch{display:flex;align-items:center;gap:11px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;user-select:none}
+.bnswitch input{display:none}
+.bnswitch .track{width:44px;height:25px;border-radius:99px;background:var(--line);position:relative;transition:.2s;flex-shrink:0}
+.bnswitch .track::after{content:'';position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.bnswitch input:checked + .track{background:var(--green)}
+.bnswitch input:checked + .track::after{left:22px}
+.bnswitch .swl b{font-size:13px;display:block}.bnswitch .swl span{font-size:11px;color:var(--muted)}
+.bnpreview{position:sticky;top:0}
+.bnpreview .pvh{font-size:12.5px;font-weight:800;color:var(--green);margin-bottom:10px;display:flex;align-items:center;gap:7px}
+.bnpreview .pvbox{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--soft);box-shadow:0 6px 18px rgba(19,86,67,.06)}
+.bnpreview .pvhint{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.8;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.bnfoot{display:flex;gap:9px;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:760px){.bngrid{grid-template-columns:1fr}.bnpreview{position:static;order:-1}.bnrow{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -196,9 +232,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=28"></script>
-<script src="/assets/js/geo.js?v=28"></script>
-<script src="/assets/js/provider.js?v=28"></script>
-<script src="/assets/js/monitor.js?v=28"></script>
+<script src="/assets/js/console.js?v=29"></script>
+<script src="/assets/js/geo.js?v=29"></script>
+<script src="/assets/js/provider.js?v=29"></script>
+<script src="/assets/js/monitor.js?v=29"></script>
 </body>
 </html>

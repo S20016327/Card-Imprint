@@ -466,50 +466,62 @@ function renderBanners() {
 function showBannerForm(b) {
   b = b || {};
   let imgData = b.image_data || null, dtype = b.display_type || 'carousel';
-  const ov = billModal(`<h3 style="margin-bottom:4px">${b.id ? t('bnr.edit') : t('bnr.add')}</h3>
-    <div class="mini" style="margin-bottom:14px">${t('bnr.formSub')}</div>
-    <div class="field"><label>${t('bnr.type')}</label>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="bnTypeWrap">
-        <div class="btype" data-type="carousel" style="border:2px solid var(--line);border-radius:13px;padding:13px;cursor:pointer;text-align:center"><div style="font-size:24px">🎠</div><b style="font-size:13.5px;color:var(--green)">${t('bnr.carousel')}</b><div class="mini">${t('bnr.carouselDesc')}</div></div>
-        <div class="btype" data-type="spotlight" style="border:2px solid var(--line);border-radius:13px;padding:13px;cursor:pointer;text-align:center"><div style="font-size:24px">🌟</div><b style="font-size:13.5px;color:var(--green)">${t('bnr.spotlight')}</b><div class="mini">${t('bnr.spotlightDesc')}</div></div>
+  const secH = (icon, key) => `<div class="bnsec-h"><span class="si">${icon}</span><span>${t(key)}</span><span class="ln"></span></div>`;
+  const ov = billModal(`<div class="bngrid">
+    <div class="bnmain">
+      <div class="bnhead"><div class="hic">🖼️</div><div><h3>${b.id ? t('bnr.edit') : t('bnr.add')}</h3><div class="mini">${t('bnr.formSub')}</div></div></div>
+      <div class="bnsec">${secH('🎯', 'bnr.secType')}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="bnTypeWrap">
+          <div class="btype" data-type="carousel"><div class="ti">🎠</div><b>${t('bnr.carousel')}</b><div class="mini">${t('bnr.carouselDesc')}</div></div>
+          <div class="btype" data-type="spotlight"><div class="ti">🌟</div><b>${t('bnr.spotlight')}</b><div class="mini">${t('bnr.spotlightDesc')}</div></div>
+        </div>
       </div>
-    </div>
-    <div class="field"><label>${t('bnr.image')}</label>
-      <div id="bnImgBox" style="border:1.5px dashed var(--line);border-radius:12px;padding:12px;background:var(--soft)">
-        <div id="bnImgPrev" style="height:96px;border-radius:9px;background-size:cover;background-position:center;background-color:#E9F2EE;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;margin-bottom:10px">${t('bnr.noImage')}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm ghost" style="cursor:pointer">${t('bnr.upload')}<input type="file" id="bnFile" accept="image/*" style="display:none"></label><button class="btn sm ghost" id="bnSample" type="button">${t('bnr.useSample')}</button><button class="btn sm ghost" id="bnClear" type="button">${t('bnr.removeImg')}</button></div>
-        <div class="hint" style="margin-top:7px">${t('bnr.imgHint')}</div>
+      <div class="bnsec">${secH('🖼️', 'bnr.secImage')}
+        <div class="bnimg" id="bnImgBox">
+          <div class="prev" id="bnImgPrev">${t('bnr.noImage')}</div>
+          <div class="acts"><label class="btn sm" style="cursor:pointer">${t('bnr.upload')}<input type="file" id="bnFile" accept="image/*" style="display:none"></label><button class="btn sm ghost" id="bnSample" type="button">${t('bnr.useSample')}</button><button class="btn sm ghost" id="bnClear" type="button">${t('bnr.removeImg')}</button></div>
+          <div class="hint" style="margin-top:9px">${t('bnr.imgHint')}</div>
+        </div>
       </div>
+      <div class="bnsec">${secH('✍️', 'bnr.secContent')}
+        <div class="field"><label>${t('bnr.titleField')} *</label><input id="bnTitle" maxlength="120" value="${esc(b.title || '')}" placeholder="${t('bnr.titlePh')}"></div>
+        <div class="field"><label>${t('bnr.subtitle')}</label><input id="bnSubtitle" maxlength="200" value="${esc(b.subtitle || '')}" placeholder="${t('bnr.subtitlePh')}"></div>
+        <div class="bnrow">
+          <div class="field"><label>${t('bnr.cta')}</label><input id="bnCta" maxlength="40" value="${esc(b.cta_text || '')}" placeholder="${t('bnr.ctaPh')}"></div>
+          <div class="field"><label>${t('bnr.link')}</label><input id="bnLink" class="ltr" maxlength="300" value="${esc(b.link_url || '')}" placeholder="/pay?plan=ibdaa"></div>
+        </div>
+      </div>
+      <div class="bnsec">${secH('📅', 'bnr.secSchedule')}
+        <div class="bnrow">
+          <div class="field" id="bnOrderField"><label>${t('bnr.order')}</label><input id="bnOrder" class="ltr" type="number" min="1" value="${b.slide_order || 1}"><span class="hint">${t('bnr.orderHint')}</span></div>
+          <div class="field"><label>${t('bnr.target')}</label><select id="bnTarget"><option value="">${t('bnr.allMerchants')}</option></select></div>
+        </div>
+        <div class="bnrow">
+          <div class="field"><label>${t('bnr.starts')}</label><input id="bnStarts" class="ltr" type="date" value="${b.starts_at ? String(b.starts_at).slice(0, 10) : ''}"></div>
+          <div class="field"><label>${t('bnr.expires')}</label><input id="bnExpires" class="ltr" type="date" value="${b.expires_at ? String(b.expires_at).slice(0, 10) : ''}"></div>
+        </div>
+        <label class="bnswitch"><input type="checkbox" id="bnActive" ${b.active === false ? '' : 'checked'}><span class="track"></span><span class="swl"><b>${t('bnr.activeNow')}</b><span>${t('bnr.activeHint')}</span></span></label>
+      </div>
+      <div class="bnfoot"><button class="btn" id="bnSave" style="flex:1">${b.id ? t('bill.save') : t('bnr.create')}</button><button class="btn ghost" id="bnCancel">${t('bill.cancel')}</button></div>
+      <div id="bnResult" style="margin-top:12px"></div>
     </div>
-    <div class="field"><label>${t('bnr.titleField')} *</label><input id="bnTitle" maxlength="120" value="${esc(b.title || '')}" placeholder="${t('bnr.titlePh')}"></div>
-    <div class="field"><label>${t('bnr.subtitle')}</label><input id="bnSubtitle" maxlength="200" value="${esc(b.subtitle || '')}" placeholder="${t('bnr.subtitlePh')}"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field"><label>${t('bnr.cta')}</label><input id="bnCta" maxlength="40" value="${esc(b.cta_text || '')}" placeholder="${t('bnr.ctaPh')}"></div>
-      <div class="field"><label>${t('bnr.link')}</label><input id="bnLink" class="ltr" maxlength="300" value="${esc(b.link_url || '')}" placeholder="/pay?plan=ibdaa"></div>
+    <div class="bnpreview">
+      <div class="pvh">👁️ ${t('bnr.livePreview')}</div>
+      <div class="pvbox"><div id="bnLive"></div></div>
+      <div class="pvhint" id="bnPvHint"></div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field" id="bnOrderField"><label>${t('bnr.order')}</label><input id="bnOrder" class="ltr" type="number" min="1" value="${b.slide_order || 1}"><span class="hint">${t('bnr.orderHint')}</span></div>
-      <div class="field"><label>${t('bnr.target')}</label><select id="bnTarget"><option value="">${t('bnr.allMerchants')}</option></select></div>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field"><label>${t('bnr.starts')}</label><input id="bnStarts" class="ltr" type="date" value="${b.starts_at ? String(b.starts_at).slice(0, 10) : ''}"></div>
-      <div class="field"><label>${t('bnr.expires')}</label><input id="bnExpires" class="ltr" type="date" value="${b.expires_at ? String(b.expires_at).slice(0, 10) : ''}"></div>
-    </div>
-    <label class="check" style="margin:6px 0 12px"><input type="checkbox" id="bnActive" ${b.active === false ? '' : 'checked'}><span>${t('bnr.activeNow')}</span></label>
-    <div class="field"><label>${t('bnr.livePreview')}</label><div id="bnLive" style="border-radius:12px;overflow:hidden;border:1px solid var(--line)"></div></div>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="bnSave">${b.id ? t('bill.save') : t('bnr.create')}</button><button class="btn ghost" id="bnCancel">${t('bill.cancel')}</button></div>
-    <div id="bnResult" style="margin-top:12px"></div>`);
-  ov.firstChild.style.maxWidth = '700px';
+  </div>`);
+  ov.firstChild.style.maxWidth = '900px';
   const q = s => ov.querySelector(s);
-  // populate target merchants
   api('/api/provider/merchants').then(r => { const sel = q('#bnTarget'); (r.rows || []).forEach(m => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; if (b.target_merchant_id === m.id) o.selected = true; sel.appendChild(o); }); }).catch(() => {});
   function syncType() {
     $$('#bnTypeWrap .btype').forEach(c => { const on = c.dataset.type === dtype; c.style.borderColor = on ? 'var(--green)' : 'var(--line)'; c.style.background = on ? 'var(--soft)' : '#fff'; });
     q('#bnOrderField').style.display = dtype === 'carousel' ? 'block' : 'none';
+    q('#bnPvHint').innerHTML = dtype === 'carousel' ? t('bnr.previewHintCarousel') : t('bnr.previewHintSpotlight');
     livePreview();
   }
   $$('#bnTypeWrap .btype').forEach(c => c.onclick = () => { dtype = c.dataset.type; syncType(); });
-  function setImg(d) { imgData = d; const p = q('#bnImgPrev'); if (d) { p.style.backgroundImage = 'url(' + d + ')'; p.textContent = ''; } else { p.style.backgroundImage = 'none'; p.textContent = t('bnr.noImage'); } livePreview(); }
+  function setImg(d) { imgData = d; const p = q('#bnImgPrev'), box = q('#bnImgBox'); if (d) { p.style.backgroundImage = 'url(' + d + ')'; p.textContent = ''; box.classList.add('has'); } else { p.style.backgroundImage = 'none'; p.textContent = t('bnr.noImage'); box.classList.remove('has'); } livePreview(); }
   q('#bnFile').onchange = function () { const f = this.files[0]; if (!f) return; if (f.size > 400000) { toast(t('bnr.imgTooBig'), 'bad'); this.value = ''; return; } const rd = new FileReader(); rd.onload = () => setImg(rd.result); rd.readAsDataURL(f); };
   q('#bnSample').onclick = async () => { try { const resp = await fetch('/assets/img/sample-banner.jpg'); const blob = await resp.blob(); const rd = new FileReader(); rd.onload = () => { setImg(rd.result); if (!q('#bnTitle').value) { q('#bnTitle').value = t('bnr.sampleTitle'); q('#bnSubtitle').value = t('bnr.sampleSub'); q('#bnCta').value = t('bnr.sampleCta'); q('#bnLink').value = '/pay'; livePreview(); } }; rd.readAsDataURL(blob); } catch (e) { toast(t('bnr.sampleFail'), 'bad'); } };
   q('#bnClear').onclick = () => setImg(null);
@@ -517,9 +529,9 @@ function showBannerForm(b) {
     const title = q('#bnTitle').value || t('bnr.titlePh'), sub = q('#bnSubtitle').value, cta = q('#bnCta').value;
     const bg = imgData ? 'background-image:url(' + imgData + ');background-size:cover;background-position:center' : 'background:linear-gradient(120deg,#0E4436,#1A6B54)';
     if (dtype === 'spotlight') {
-      q('#bnLive').innerHTML = '<div style="background:rgba(14,36,30,.5);padding:18px;display:flex;justify-content:center"><div style="width:300px;background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.25)"><div style="height:96px;' + bg + '"></div><div style="padding:13px;text-align:center"><div style="font-weight:800;color:var(--green);font-size:14px">' + esc(title) + '</div>' + (sub ? '<div class="mini" style="margin:4px 0">' + esc(sub) + '</div>' : '') + (cta ? '<div style="margin-top:8px;background:var(--green);color:#fff;border-radius:99px;padding:6px 14px;font-size:11.5px;font-weight:700;display:inline-block">' + esc(cta) + '</div>' : '') + '</div></div></div>';
+      q('#bnLive').innerHTML = '<div style="background:rgba(14,36,30,.5);padding:16px;display:flex;justify-content:center"><div style="width:230px;background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.25)"><div style="height:104px;' + bg + '"></div><div style="padding:13px;text-align:center"><div style="font-weight:800;color:var(--green);font-size:13.5px;line-height:1.4">' + esc(title) + '</div>' + (sub ? '<div class="mini" style="margin:5px 0;line-height:1.6">' + esc(sub) + '</div>' : '') + (cta ? '<div style="margin-top:9px;background:var(--green);color:#fff;border-radius:99px;padding:6px 14px;font-size:11px;font-weight:700;display:inline-block">' + esc(cta) + '</div>' : '') + '</div></div></div>';
     } else {
-      q('#bnLive').innerHTML = '<div style="height:104px;position:relative;' + bg + '"><div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:14px 18px;max-width:64%;background:linear-gradient(90deg,rgba(14,68,54,.82),rgba(14,68,54,.45) 60%,transparent)"><div style="color:#fff;font-weight:800;font-size:15px">' + esc(title) + '</div>' + (sub ? '<div style="color:#EAF3EE;font-size:11px;margin:3px 0 7px">' + esc(sub) + '</div>' : '') + (cta ? '<div style="align-self:flex-start;background:#fff;color:var(--green);border-radius:99px;padding:5px 13px;font-size:11px;font-weight:800">' + esc(cta) + '</div>' : '') + '</div></div>';
+      q('#bnLive').innerHTML = '<div style="height:134px;position:relative;' + bg + '"><div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:13px 15px;max-width:74%;background:linear-gradient(90deg,rgba(14,68,54,.85),rgba(14,68,54,.5) 60%,transparent)"><div style="color:#fff;font-weight:800;font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(title) + '</div>' + (sub ? '<div style="color:#EAF3EE;font-size:10px;margin:4px 0 8px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(sub) + '</div>' : '') + (cta ? '<div style="align-self:flex-start;background:#fff;color:var(--green);border-radius:99px;padding:5px 12px;font-size:10.5px;font-weight:800">' + esc(cta) + '</div>' : '') + '</div><div style="position:absolute;bottom:8px;inset-inline-start:50%;transform:translateX(50%);display:flex;gap:5px"><i style="width:16px;height:6px;border-radius:99px;background:#fff"></i><i style="width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.5)"></i></div></div>';
     }
   }
   ['#bnTitle', '#bnSubtitle', '#bnCta'].forEach(s => q(s).addEventListener('input', livePreview));
