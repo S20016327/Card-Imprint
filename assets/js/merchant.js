@@ -13,7 +13,7 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'plan'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'plan', 'tickets'];
 function initialMerchantPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return MERCHANT_PAGES.includes(h) ? h : 'overview';
@@ -37,6 +37,7 @@ function bindNav() {
   $('#qaInactive').addEventListener('click', () => { $('#fStatus').value = 'inactive'; showPage('customers'); });
   $('#qaReward').addEventListener('click', () => showPage('program'));
   $('#exportBtn').addEventListener('click', exportCsv);
+  bindTask46Merchant();
 }
 async function loadSettings() {
   const s = await api('/api/merchant/settings');
@@ -65,6 +66,7 @@ async function showPage(page) {
   if (page === 'team') await loadTeam();
   if (page === 'api') await loadApi();
   if (page === 'plan') renderPlan();
+  if (page === 'tickets') await loadMerchantTickets();
 }
 /* ----- فريق المتجر (ميزة team_roles — باقة سلاسل) ----- */
 let teamBound = false;
@@ -539,3 +541,41 @@ function renderPlan() {
   $('#featureGrid').innerHTML = Object.keys(FEAT_ICON).map(k => { const on = !!FEATURES[k]; return `<div class="feature ${on ? '' : 'locked'}"><span class="ic">${FEAT_ICON[k]}</span><div><div class="t">${t('feat.' + k)}</div><div class="d">${t('feat.' + k + 'D')}</div></div><span class="lock">${on ? '✅' : '🔒'}</span></div>`; }).join('');
 }
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });
+
+/* ----- Task-46: تذاكر الدعم الفني (بوابة المتجر) ----- */
+let MT_TICKETS = [], MT_CURRENT = null;
+function mtTicketStatusBadge(s) { const map = { open: ['warn', t('tickets.open')], in_progress: ['info', t('tickets.inProgress')], resolved: ['ok', t('tickets.resolved')], closed: ['neutral', t('tickets.closed')] }; const x = map[s] || ['neutral', s]; return badge(x[1], x[0]); }
+function mtTicketPriorityBadge(p) { const map = { urgent: ['bad', t('tickets.urgent')], high: ['warn', t('tickets.high')], normal: ['neutral', t('tickets.normal')], low: ['neutral', t('tickets.low')] }; const x = map[p] || ['neutral', p]; return badge(x[1], x[0]); }
+function mtTicketCategoryName(c) { return t('tickets.cat_' + c) || c; }
+async function loadMerchantTickets() {
+  $('#mtTicketStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  try { const r = await api('/api/merchant/tickets'); MT_TICKETS = r.rows || []; const st = r.stats || {};
+    $('#mtTicketStats').innerHTML = statCard(t('tickets.statTotal'), st.total || 0, t('tickets.title'), '🛟') + statCard(t('tickets.statOpen'), st.open || 0, t('tickets.open'), '📂') + statCard(t('tickets.statResolved'), st.resolved || 0, t('tickets.resolved'), '✅');
+    $('#mtTicketBody').innerHTML = MT_TICKETS.map(x => `<tr data-mticket="${x.id}" style="cursor:pointer"><td class="mono ltr">${esc(x.ref)}</td><td class="name">${esc(x.subject)}</td><td>${mtTicketCategoryName(x.category)}</td><td>${mtTicketPriorityBadge(x.priority)}</td><td>${mtTicketStatusBadge(x.status)}</td><td class="mini">${fmtDateTime(x.last_message_at)}</td><td class="rowactions"><button class="btn xs ghost">${t('tickets.openFile')}</button></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty"><div class="big">🛟</div>${t('tickets.none')}</div></td></tr>`;
+    $$('#mtTicketBody tr[data-mticket]').forEach(tr => tr.onclick = () => openMerchantTicket(tr.dataset.mticket));
+  } catch (e) { $('#mtTicketBody').innerHTML = '<tr><td colspan="7"><div class="alert bad">' + esc(e.message) + '</div></td></tr>'; }
+}
+async function openMerchantTicket(id) { try { MT_CURRENT = await api('/api/merchant/tickets/' + id); renderMerchantTicketDrawer(); drawer('mtTicketDrawer', true); } catch (e) { toast(e.message, 'bad'); } }
+function renderMerchantTicketDrawer() {
+  const x = MT_CURRENT.ticket; $('#mtTicketDTitle').textContent = x.ref + ' · ' + x.subject; $('#mtTicketDStatus').innerHTML = mtTicketStatusBadge(x.status);
+  $('#mtTicketDMeta').innerHTML = mtTicketCategoryName(x.category) + ' ' + mtTicketPriorityBadge(x.priority) + `<span class="mini">${fmtDateTime(x.created_at)}</span>`;
+  $('#mtTicketDThread').innerHTML = MT_CURRENT.messages.map(m => `<div class="thread-msg ${m.author_role}"><div class="who"><span>${m.author_role === 'provider' ? t('tickets.provider') : t('tickets.you')}</span><span>${esc(m.author_label || '')}</span><span class="when">${fmtDateTime(m.created_at)}</span></div><div class="body">${esc(m.body)}</div></div>`).join('') || `<div class="empty">${t('tickets.emptyThread')}</div>`;
+  $('#mtTicketDReply').value = '';
+}
+async function createMerchantTicket() {
+  const subject = $('#mtTicketSubject').value.trim(), body = $('#mtTicketDetails').value.trim();
+  if (subject.length < 5 || body.length < 10) return toast(t('tickets.needFields'), 'bad');
+  const btn = $('#mtTicketCreate'); btn.disabled = true;
+  try { const r = await api('/api/merchant/tickets', { method: 'POST', body: { subject, body, category: $('#mtTicketCategory').value, priority: $('#mtTicketPriority').value } }); toast(t('tickets.created'), 'ok'); $('#ticketNewModal').classList.remove('show'); $('#mtTicketSubject').value = ''; $('#mtTicketDetails').value = ''; await loadMerchantTickets(); openMerchantTicket(r.ticket.id); } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; }
+}
+async function sendMerchantTicketReply() { const body = $('#mtTicketDReply').value.trim(); if (!body) return toast(t('tickets.needReply'), 'bad'); const btn = $('#mtTicketDSend'); btn.disabled = true; try { await api('/api/merchant/tickets/' + MT_CURRENT.ticket.id + '/messages', { method: 'POST', body: { body } }); $('#mtTicketDReply').value = ''; toast(t('tickets.replied'), 'ok'); await openMerchantTicket(MT_CURRENT.ticket.id); loadMerchantTickets(); } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; } }
+async function closeMerchantTicket() { try { await api('/api/merchant/tickets/' + MT_CURRENT.ticket.id, { method: 'PATCH', body: { status: 'closed' } }); toast(t('tickets.closedMsg'), 'ok'); openMerchantTicket(MT_CURRENT.ticket.id); loadMerchantTickets(); } catch (e) { toast(e.message, 'bad'); } }
+function bindTask46Merchant() {
+  $('#mtNewTicketBtn').addEventListener('click', () => $('#ticketNewModal').classList.add('show'));
+  $('#mtTicketCreate').addEventListener('click', createMerchantTicket);
+  $$('#ticketNewModal [data-close]').forEach(b => b.addEventListener('click', () => $('#ticketNewModal').classList.remove('show')));
+  $('#mtTicketDClose').addEventListener('click', () => drawer('mtTicketDrawer', false));
+  $('#mtTicketDCloseFt').addEventListener('click', () => drawer('mtTicketDrawer', false));
+  $('#mtTicketDSend').addEventListener('click', sendMerchantTicketReply);
+  $('#mtTicketDCloseTicket').addEventListener('click', closeMerchantTicket);
+}

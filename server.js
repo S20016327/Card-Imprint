@@ -47,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v31';
+const APP_VERSION = 'v32';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -60,6 +60,10 @@ const TRIAL_DAYS = 14;
 const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
 const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لكل IP */
 function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
+function addDaysISO(d, days) { return new Date(d.getTime() + days * 86400000).toISOString(); }
+function subscriptionPatchForPayment(pr, nowISO) { const days = pr.billing_cycle === 'yearly' ? 365 : 30; return { plan: pr.plan, status: 'active', trial_ends_at: null, subscription_cycle: pr.billing_cycle, subscription_started_at: nowISO, subscription_ends_at: addDaysISO(new Date(nowISO), days), last_payment_request_id: pr.id }; }
+async function logAccountEvent(merchant_id, type, actor, payment_request_id, details) { if (!merchant_id) return; await one('account_events', { method: 'POST', body: { merchant_id, type, actor: actor || 'system', payment_request_id: payment_request_id || null, details: details || {} } }).catch(() => {}); }
+function ticketStatusPatch(status) { const patch = { status, updated_at: new Date().toISOString() }; patch.resolved_at = (status === 'resolved' || status === 'closed') ? new Date().toISOString() : null; return patch; }
 const discountIp = new Map(); /* حد التحقق من كود الخصم: 30/ساعة لكل IP */
 function computeDiscount(dc, base) {
   let discount = dc.type === 'percent' ? Math.round(base * (Number(dc.value) / 100) * 100) / 100 : Math.min(Number(dc.value), base);
@@ -907,6 +911,53 @@ async function api(req, res, u) {
       await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'api_key_delete', entity: 'merchant_api_keys', entity_id: m[1], merchant_id: mid, details: {} } }).catch(() => {});
       return json(res, 200, { ok: true });
     }
+    /* ----- Task-46: تذاكر الدعم الفني (بوابة المتجر) ----- */
+    if (p === '/api/merchant/tickets' && method === 'GET') {
+      const rows = await one(`support_tickets?merchant_id=eq.${mid}&select=*&order=last_message_at.desc&limit=100`);
+      const stats = { total: rows.length, open: rows.filter(r => r.status === 'open' || r.status === 'in_progress').length, resolved: rows.filter(r => r.status === 'resolved' || r.status === 'closed').length };
+      return json(res, 200, { rows, stats });
+    }
+    if (p === '/api/merchant/tickets' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const subject = String(b.subject || '').trim().slice(0, 160); const body = String(b.body || '').trim().slice(0, 4000);
+      const category = ['billing','technical','account','feature','other'].includes(b.category) ? b.category : 'technical';
+      const priority = ['low','normal','high','urgent'].includes(b.priority) ? b.priority : 'normal';
+      if (subject.length < 5 || body.length < 10) return json(res, 400, { error: 'أدخل عنوانًا واضحًا ووصفًا لا يقل عن 10 أحرف' });
+      const ticket = (await one('support_tickets', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, created_by: s.sub, subject, category, priority } }))[0];
+      await one('ticket_messages', { method: 'POST', body: { ticket_id: ticket.id, author_role: 'merchant', author_id: s.sub, author_label: s.label || merchant.name, body } });
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'ticket.create', entity: 'support_tickets', entity_id: ticket.id, merchant_id: mid, details: { ref: ticket.ref, category, priority } } }).catch(() => {});
+      return json(res, 201, { ticket });
+    }
+    let mt = p.match(/^\/api\/merchant\/tickets\/([0-9a-f-]{36})$/);
+    if (mt && method === 'GET') {
+      const rows = await one(`support_tickets?id=eq.${mt[1]}&merchant_id=eq.${mid}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const messages = await one(`ticket_messages?ticket_id=eq.${ticket.id}&select=*&order=created_at.asc`);
+      return json(res, 200, { ticket, messages });
+    }
+    if (mt && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req);
+      const rows = await one(`support_tickets?id=eq.${mt[1]}&merchant_id=eq.${mid}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const status = b.status === 'closed' ? 'closed' : (b.status === 'open' ? 'open' : null);
+      if (!status) return json(res, 400, { error: 'حالة غير صالحة' });
+      const upd = (await one(`support_tickets?id=eq.${ticket.id}`, { method: 'PATCH', prefer: 'return=representation', body: ticketStatusPatch(status) }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'ticket.status', entity: 'support_tickets', entity_id: ticket.id, merchant_id: mid, details: { status } } }).catch(() => {});
+      return json(res, 200, { ticket: upd });
+    }
+    mt = p.match(/^\/api\/merchant\/tickets\/([0-9a-f-]{36})\/messages$/);
+    if (mt && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const body = String(b.body || '').trim().slice(0, 4000);
+      if (body.length < 2) return json(res, 400, { error: 'اكتب ردًا أولًا' });
+      const rows = await one(`support_tickets?id=eq.${mt[1]}&merchant_id=eq.${mid}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const msg = (await one('ticket_messages', { method: 'POST', prefer: 'return=representation', body: { ticket_id: ticket.id, author_role: 'merchant', author_id: s.sub, author_label: s.label || merchant.name, body } }))[0];
+      const patch = { last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+      if (ticket.status === 'resolved' || ticket.status === 'closed') { patch.status = 'open'; patch.resolved_at = null; }
+      await one(`support_tickets?id=eq.${ticket.id}`, { method: 'PATCH', body: patch });
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'ticket.reply', entity: 'support_tickets', entity_id: ticket.id, merchant_id: mid, details: {} } }).catch(() => {});
+      return json(res, 201, { message: msg });
+    }
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -1138,7 +1189,13 @@ async function api(req, res, u) {
       const invoice_no = 'INV-' + new Date().getFullYear() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
       const upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
       let activated = null;
-      if (pr.merchant_id) { const mrows = await one(`merchants?id=eq.${pr.merchant_id}`, { method: 'PATCH', prefer: 'return=representation', body: { plan: pr.plan, status: 'active', trial_ends_at: null } }); activated = mrows[0] || null; }
+      if (pr.merchant_id) {
+        const beforeRows = await one(`merchants?id=eq.${pr.merchant_id}&select=id,status,subscription_ends_at`); const before = beforeRows && beforeRows[0];
+        const nowISO = new Date().toISOString();
+        const mrows = await one(`merchants?id=eq.${pr.merchant_id}`, { method: 'PATCH', prefer: 'return=representation', body: subscriptionPatchForPayment(pr, nowISO) }); activated = mrows[0] || null;
+        const evType = before && before.status === 'active' && before.subscription_ends_at && new Date(before.subscription_ends_at) > new Date(nowISO) ? 'renewed' : 'activated';
+        await logAccountEvent(pr.merchant_id, evType, `provider:${ps.sub}`, pr.id, { ref: pr.ref, invoice_no, plan: pr.plan, cycle: pr.billing_cycle, amount: pr.amount, subscription_ends_at: activated && activated.subscription_ends_at });
+      }
       if (pr.discount_code) { const dcr = await one(`discount_codes?code=ilike.${encodeURIComponent(pr.discount_code)}&select=id,used_count`); if (dcr && dcr[0]) await sb(`discount_codes?id=eq.${dcr[0].id}`, { method: 'PATCH', body: { used_count: (dcr[0].used_count || 0) + 1 } }); }
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
@@ -1168,7 +1225,8 @@ async function api(req, res, u) {
       if (ex && ex.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا كمستخدم — اربطه يدويًا' });
       const isFree = sg.plan === 'seed';
       const trialEnds = isFree ? null : new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
-      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds } }))[0];
+      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds, subscription_cycle: sg.billing_cycle || 'monthly' } }))[0];
+      await logAccountEvent(merchant.id, isFree ? 'activated' : 'trial_started', `provider:${ps.sub}`, null, { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds });
       const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(b.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, ...geo.geo } }))[0];
       await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
       await one('campaigns', { method: 'POST', body: [
@@ -1249,6 +1307,7 @@ async function api(req, res, u) {
       if (!obCity) return json(res, 400, { error: 'المدينة مطلوبة' });
       const obGeo = parseGeoBody(b, { required: true }); if (obGeo.error) return json(res, 400, { error: obGeo.error });
       const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
+      await logAccountEvent(merchant.id, 'trial_started', `provider:${ps.sub}`, null, { plan, source: 'manual_onboard' });
       const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, ...obGeo.geo } }))[0];
       await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
       await one('campaigns', { method: 'POST', body: [
@@ -1277,7 +1336,11 @@ async function api(req, res, u) {
         const accs = await one(`portal_accounts?merchant_id=eq.${m[1]}&select=id,session_version`);
         for (const a of accs || []) { await sb(`portal_accounts?id=eq.${a.id}`, { method: 'PATCH', body: { active: true, session_version: (a.session_version || 0) + 1 } }); accountCache.delete(a.id); }
         await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'merchant_restore', entity: 'merchants', entity_id: m[1], merchant_id: m[1], details: {} } }).catch(() => {});
+        await logAccountEvent(m[1], 'restored', `provider:${ps.sub}`, null, {});
       }
+      if (patch.status && patch.status !== before.status) await logAccountEvent(m[1], patch.status === 'suspended' ? 'suspended' : (patch.status === 'active' ? 'reactivated' : 'trial_started'), `provider:${ps.sub}`, null, { from: before.status, to: patch.status });
+      if (patch.plan && patch.plan !== before.plan) await logAccountEvent(m[1], 'plan_changed', `provider:${ps.sub}`, null, { from: before.plan, to: patch.plan });
+      if (patch.trial_ends_at !== undefined && String(patch.trial_ends_at || '') !== String(before.trial_ends_at || '')) await logAccountEvent(m[1], 'trial_extended', `provider:${ps.sub}`, null, { trial_ends_at: patch.trial_ends_at });
       return json(res, 200, { merchant: rows[0], restored: restoring });
     }
     if (m && method === 'DELETE') {
@@ -1288,6 +1351,7 @@ async function api(req, res, u) {
       const accs = await one(`portal_accounts?merchant_id=eq.${mid}&select=id,session_version`);
       for (const a of accs || []) { await sb(`portal_accounts?id=eq.${a.id}`, { method: 'PATCH', body: { active: false, session_version: (a.session_version || 0) + 1 } }); accountCache.delete(a.id); }
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'merchant_archive', entity: 'merchants', entity_id: mid, merchant_id: mid, details: {} } }).catch(() => {});
+      await logAccountEvent(mid, 'archived', `provider:${ps.sub}`, null, {});
       return json(res, 200, { ok: true, archived: true, merchant: rows[0] });
     }
     m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/access-code$/);
@@ -1331,6 +1395,152 @@ async function api(req, res, u) {
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'at.desc'); params.set('limit', String(limit));
       if (action) params.set('action', `eq.${action}`); if (mid) params.set('merchant_id', `eq.${mid}`);
       const rows = await one(`audit_log?${params}`); return json(res, 200, { rows });
+    }
+    /* ----- Task-46: مركز الحسابات والتفعيل + التذاكر + روابط الدفع ----- */
+    if (p === '/api/provider/accounts' && method === 'GET') {
+      const q = cleanSearch(u.searchParams.get('search')); const plan = u.searchParams.get('plan'); const cycle = u.searchParams.get('cycle'); const state = u.searchParams.get('state');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
+      if (plan) params.set('plan', `eq.${plan}`); if (q) params.set('name', `ilike.*${q}*`);
+      let ms = await one(`merchants?${params}`) || [];
+      if (u.searchParams.get('include_archived') !== '1') ms = ms.filter(x => !x.archived_at);
+      const ids = ms.map(x => x.id);
+      let stats = [], pays = [], accs = [], tcks = [], evs = [];
+      if (ids.length) {
+        const inq = ids.join(',');
+        [stats, pays, accs, tcks, evs] = await Promise.all([
+          one(`merchant_stats?id=in.(${inq})&select=id,customers_total,cards_active,stamps_today,links_activated`),
+          one(`payment_requests?merchant_id=in.(${inq})&select=id,merchant_id,ref,status,amount,plan,billing_cycle,created_at,invoice_no&order=created_at.desc`),
+          one(`portal_accounts?merchant_id=in.(${inq})&select=id,merchant_id,role,active`),
+          one(`support_tickets?merchant_id=in.(${inq})&select=id,merchant_id,status,priority`),
+          one(`account_events?merchant_id=in.(${inq})&select=merchant_id,type,created_at&order=created_at.desc&limit=1000`)
+        ]);
+      }
+      const now = new Date(); const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      const rows = ms.map(m => {
+        const st = (stats || []).find(x => x.id === m.id) || {};
+        const mp = (pays || []).filter(x => x.merchant_id === m.id);
+        const lastConfirmed = mp.find(x => x.status === 'confirmed') || null;
+        const lastAny = mp[0] || null;
+        const pending = mp.filter(x => x.status === 'pending').length;
+        const users = (accs || []).filter(x => x.merchant_id === m.id && x.role !== 'provider').length;
+        const openTickets = (tcks || []).filter(x => x.merchant_id === m.id && (x.status === 'open' || x.status === 'in_progress')).length;
+        const lastEvent = (evs || []).find(x => x.merchant_id === m.id) || null;
+        let account_state = m.status;
+        if (m.archived_at) account_state = 'archived';
+        else if (m.status === 'suspended') account_state = 'suspended';
+        else if (m.status === 'trial') account_state = 'trial';
+        else if (m.plan === 'seed') account_state = 'free';
+        else if (m.subscription_ends_at && new Date(m.subscription_ends_at) < now) account_state = 'expired';
+        else account_state = 'active';
+        const ends = m.status === 'trial' ? m.trial_ends_at : m.subscription_ends_at;
+        const expiring = ends && new Date(ends) > now && (new Date(ends).getTime() - now.getTime()) <= 7 * 86400000;
+        return { ...m, archived: !!m.archived_at, customers_total: st.customers_total || 0, cards_active: st.cards_active || 0, users_count: users, open_tickets: openTickets, pending_payments: pending, last_payment: lastConfirmed || lastAny, last_event: lastEvent, account_state, expiring_soon: !!expiring, ends_at: ends || null };
+      }).filter(r => (!state || r.account_state === state) && (!cycle || r.subscription_cycle === cycle));
+      const allPays = pays || [];
+      const statsOut = {
+        total: rows.length,
+        active: rows.filter(r => r.account_state === 'active' || r.account_state === 'free').length,
+        trial: rows.filter(r => r.account_state === 'trial').length,
+        pending_transfers: allPays.filter(r => r.status === 'pending').length,
+        expiring_7d: rows.filter(r => r.expiring_soon).length,
+        revenue_month: allPays.filter(r => r.status === 'confirmed' && new Date(r.created_at).getTime() >= monthStart).reduce((a, r) => a + Number(r.amount || 0), 0),
+        activations_month: (evs || []).filter(e => ['activated','renewed','trial_started'].includes(e.type) && new Date(e.created_at).getTime() >= monthStart).length,
+        open_tickets: (tcks || []).filter(t => t.status === 'open' || t.status === 'in_progress').length
+      };
+      return json(res, 200, { rows, stats: statsOut });
+    }
+    let acm = p.match(/^\/api\/provider\/accounts\/([0-9a-f-]{36})$/);
+    if (acm && method === 'GET') {
+      const m = await merchantOr404(acm[1]);
+      const [stats, payments, events, users, tickets, audit, branches, links] = await Promise.all([
+        one(`merchant_stats?id=eq.${m.id}&select=*`),
+        one(`payment_requests?merchant_id=eq.${m.id}&select=*&order=created_at.desc&limit=50`),
+        one(`account_events?merchant_id=eq.${m.id}&select=*&order=created_at.desc&limit=50`),
+        one(`portal_accounts?merchant_id=eq.${m.id}&select=id,role,label,email,active,last_login_at,created_at&order=created_at.asc`),
+        one(`support_tickets?merchant_id=eq.${m.id}&select=*&order=last_message_at.desc&limit=50`),
+        one(`audit_log?merchant_id=eq.${m.id}&select=*&order=at.desc&limit=50`),
+        one(`branches?merchant_id=eq.${m.id}&select=id,name,city,active`),
+        one(`payment_links?merchant_id=eq.${m.id}&select=*&order=created_at.desc&limit=20`)
+      ]);
+      return json(res, 200, { merchant: m, stats: (stats || [])[0] || {}, payments: payments || [], events: events || [], users: users || [], tickets: tickets || [], audit: audit || [], branches: branches || [], payment_links: links || [] });
+    }
+    acm = p.match(/^\/api\/provider\/accounts\/([0-9a-f-]{36})\/payment-link$/);
+    if (acm && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const m = await merchantOr404(acm[1]);
+      const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : m.plan;
+      const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+      const days = Math.max(1, Math.min(90, Number(b.expires_days || 30)));
+      const note = String(b.note || '').trim().slice(0, 300) || null;
+      const link = (await one('payment_links', { method: 'POST', prefer: 'return=representation', body: { merchant_id: m.id, plan, billing_cycle: cycle, note, created_by: ps.sub, expires_at: addDaysISO(new Date(), days) } }))[0];
+      await logAccountEvent(m.id, 'payment_link_created', `provider:${ps.sub}`, null, { plan, cycle, link_id: link.id });
+      const url = `${baseUrl(req)}/pay?link=${link.token}`;
+      const amount = planAmount(plan, cycle);
+      const message = `السلام عليكم،\nهذا رابط دفع باقة ${PLANS[plan].ar} (${cycle === 'yearly' ? 'سنوي' : 'شهري'}) بمبلغ ${amount} ر.س لنشاط ${m.name}:\n${url}\nبعد التحويل أرفق رقم الحوالة والإيصال ليتم التفعيل بعد المراجعة.`;
+      return json(res, 201, { link, url, amount, message });
+    }
+    acm = p.match(/^\/api\/provider\/accounts\/([0-9a-f-]{36})\/payment-links$/);
+    if (acm && method === 'GET') { await merchantOr404(acm[1]); const rows = await one(`payment_links?merchant_id=eq.${acm[1]}&select=*&order=created_at.desc&limit=50`); return json(res, 200, { rows: rows || [] }); }
+    acm = p.match(/^\/api\/provider\/accounts\/([0-9a-f-]{36})\/extend-trial$/);
+    if (acm && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const m = await merchantOr404(acm[1]);
+      const days = Math.max(1, Math.min(30, Number(b.days || 7)));
+      if (m.status !== 'trial') return json(res, 400, { error: 'تمديد التجربة متاح للحسابات التجريبية فقط' });
+      const base = m.trial_ends_at && new Date(m.trial_ends_at) > new Date() ? new Date(m.trial_ends_at) : new Date();
+      const ends = addDaysISO(base, days);
+      const rows = await one(`merchants?id=eq.${m.id}`, { method: 'PATCH', prefer: 'return=representation', body: { trial_ends_at: ends } });
+      await logAccountEvent(m.id, 'trial_extended', `provider:${ps.sub}`, null, { days, trial_ends_at: ends });
+      return json(res, 200, { merchant: rows[0], trial_ends_at: ends });
+    }
+    if (p === '/api/provider/activations' && method === 'GET') {
+      const mid = u.searchParams.get('merchant_id'); const type = u.searchParams.get('type');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
+      if (mid) params.set('merchant_id', `eq.${mid}`); if (type) params.set('type', `eq.${type}`);
+      const rows = await one(`account_events?${params}`) || [];
+      const ids = [...new Set(rows.map(r => r.merchant_id))]; let mmap = {};
+      if (ids.length) { const ms = await one(`merchants?id=in.(${ids.join(',')})&select=id,name`); for (const m of ms || []) mmap[m.id] = m.name; }
+      return json(res, 200, { rows: rows.map(r => ({ ...r, merchant_name: mmap[r.merchant_id] || '—' })) });
+    }
+    if (p === '/api/provider/tickets' && method === 'GET') {
+      const status = u.searchParams.get('status'); const priority = u.searchParams.get('priority'); const mid = u.searchParams.get('merchant_id'); const q = cleanSearch(u.searchParams.get('search'));
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'last_message_at.desc'); params.set('limit', '200');
+      if (status) params.set('status', `eq.${status}`); if (priority) params.set('priority', `eq.${priority}`); if (mid) params.set('merchant_id', `eq.${mid}`);
+      let rows = await one(`support_tickets?${params}`) || [];
+      const ids = [...new Set(rows.map(r => r.merchant_id))]; let mmap = {};
+      if (ids.length) { const ms = await one(`merchants?id=in.(${ids.join(',')})&select=id,name`); for (const m of ms || []) mmap[m.id] = m.name; }
+      rows = rows.map(r => ({ ...r, merchant_name: mmap[r.merchant_id] || '—' })).filter(r => !q || r.subject.includes(q) || r.ref.includes(q) || r.merchant_name.includes(q));
+      const stats = { total: rows.length, open: rows.filter(r => r.status === 'open').length, in_progress: rows.filter(r => r.status === 'in_progress').length, urgent: rows.filter(r => r.priority === 'urgent' || r.priority === 'high').length, resolved: rows.filter(r => r.status === 'resolved' || r.status === 'closed').length };
+      return json(res, 200, { rows, stats });
+    }
+    let pt = p.match(/^\/api\/provider\/tickets\/([0-9a-f-]{36})$/);
+    if (pt && method === 'GET') {
+      const rows = await one(`support_tickets?id=eq.${pt[1]}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const [messages, ms] = await Promise.all([one(`ticket_messages?ticket_id=eq.${ticket.id}&select=*&order=created_at.asc`), one(`merchants?id=eq.${ticket.merchant_id}&select=id,name,plan,status`)]);
+      return json(res, 200, { ticket, messages: messages || [], merchant: (ms || [])[0] || null });
+    }
+    if (pt && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req);
+      const rows = await one(`support_tickets?id=eq.${pt[1]}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const patch = { updated_at: new Date().toISOString() };
+      if (b.status !== undefined) { if (!['open','in_progress','resolved','closed'].includes(b.status)) return json(res, 400, { error: 'حالة غير صالحة' }); Object.assign(patch, ticketStatusPatch(b.status)); }
+      if (b.priority !== undefined) { if (!['low','normal','high','urgent'].includes(b.priority)) return json(res, 400, { error: 'أولوية غير صالحة' }); patch.priority = b.priority; }
+      const upd = (await one(`support_tickets?id=eq.${ticket.id}`, { method: 'PATCH', prefer: 'return=representation', body: patch }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'ticket.update', entity: 'support_tickets', entity_id: ticket.id, merchant_id: ticket.merchant_id, details: patch } }).catch(() => {});
+      return json(res, 200, { ticket: upd });
+    }
+    pt = p.match(/^\/api\/provider\/tickets\/([0-9a-f-]{36})\/messages$/);
+    if (pt && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const body = String(b.body || '').trim().slice(0, 4000);
+      if (body.length < 2) return json(res, 400, { error: 'اكتب ردًا أولًا' });
+      const rows = await one(`support_tickets?id=eq.${pt[1]}&select=*`); const ticket = rows && rows[0];
+      if (!ticket) return json(res, 404, { error: 'التذكرة غير موجودة' });
+      const msg = (await one('ticket_messages', { method: 'POST', prefer: 'return=representation', body: { ticket_id: ticket.id, author_role: 'provider', author_id: ps.sub, author_label: 'مزود الخدمة', body } }))[0];
+      const patch = { last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+      if (ticket.status === 'open') patch.status = 'in_progress';
+      await one(`support_tickets?id=eq.${ticket.id}`, { method: 'PATCH', body: patch });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'ticket.reply', entity: 'support_tickets', entity_id: ticket.id, merchant_id: ticket.merchant_id, details: {} } }).catch(() => {});
+      return json(res, 201, { message: msg });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -1642,14 +1852,29 @@ async function api(req, res, u) {
     const c = computeDiscount(r.dc, base);
     return json(res, 200, { valid: true, code: r.dc.code, type: r.dc.type, value: Number(r.dc.value), original_amount: base, discount_amount: c.discount, final_amount: c.final, description: r.dc.description || null });
   }
+  let plm = p.match(/^\/api\/public\/payment-link\/([a-f0-9]{32})$/);
+  if (plm && method === 'GET') {
+    const rows = await one(`payment_links?token=eq.${plm[1]}&select=*`); const lk = rows && rows[0];
+    if (!lk || !lk.active) return json(res, 404, { error: 'رابط الدفع غير موجود أو معطّل' });
+    if (lk.expires_at && new Date(lk.expires_at) < new Date()) return json(res, 410, { error: 'انتهت صلاحية رابط الدفع' });
+    const ms = await one(`merchants?id=eq.${lk.merchant_id}&select=id,name,archived_at`); const mm = ms && ms[0];
+    if (!mm || mm.archived_at) return json(res, 404, { error: 'النشاط غير متاح' });
+    return json(res, 200, { ok: true, merchant_id: mm.id, merchant_name: mm.name, plan: lk.plan, billing_cycle: lk.billing_cycle, amount: planAmount(lk.plan, lk.billing_cycle), currency: 'SAR', note: lk.note || null, expires_at: lk.expires_at || null });
+  }
   if (p === '/api/public/payment-request' && method === 'POST') {
     guardCsrf(req);
     const ip = clientIp(req); const now = Date.now(); const rec = payReqIp.get(ip) || { n: 0, reset: now + 3600000 };
     if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 10) return json(res, 429, { error: 'طلبات كثيرة، حاول لاحقًا' }); rec.n++; payReqIp.set(ip, rec);
     const b = await readBody(req).catch(() => ({}));
+    let link = null;
+    if (b.payment_link_token) {
+      const lrows = await one(`payment_links?token=eq.${String(b.payment_link_token).trim()}&select=*`); link = lrows && lrows[0];
+      if (!link || !link.active) return json(res, 400, { error: 'رابط الدفع غير صالح' });
+      if (link.expires_at && new Date(link.expires_at) < new Date()) return json(res, 400, { error: 'انتهت صلاحية رابط الدفع' });
+    }
     const business = String(b.business_name || '').trim().slice(0, 120), contact = String(b.contact || '').trim().slice(0, 120);
-    const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
-    const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    const plan = link ? link.plan : (PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed');
+    const cycle = link ? link.billing_cycle : (b.billing_cycle === 'yearly' ? 'yearly' : 'monthly');
     if (!business || !contact) return json(res, 400, { error: 'اسم المنشأة ووسيلة التواصل مطلوبان' });
     const base = planAmount(plan, cycle);
     let amount = base, discount_amount = 0, discount_code = null;
@@ -1657,8 +1882,9 @@ async function api(req, res, u) {
     const transfer_ref = String(b.transfer_ref || '').trim().slice(0, 80);
     if (amount > 0 && !transfer_ref) return json(res, 400, { error: 'أدخل رقم الحوالة/المرجع للتحويل' });
     let receipt = null; if (typeof b.receipt_data === 'string' && b.receipt_data.length <= 560000 && /^data:image\//.test(b.receipt_data)) receipt = b.receipt_data;
-    const merchant_id = (typeof b.merchant_id === 'string' && /^[0-9a-f-]{36}$/.test(b.merchant_id)) ? b.merchant_id : null;
-    const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: { merchant_id, business_name: business, contact, plan, billing_cycle: cycle, amount, original_amount: base, discount_amount, discount_code, currency: 'SAR', payer_name: String(b.payer_name || '').trim().slice(0, 120) || null, transfer_ref: transfer_ref || null, receipt_data: receipt, note: String(b.note || '').trim().slice(0, 500) || null, status: 'pending' } }))[0];
+    const merchant_id = link ? link.merchant_id : ((typeof b.merchant_id === 'string' && /^[0-9a-f-]{36}$/.test(b.merchant_id)) ? b.merchant_id : null);
+    const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: { merchant_id, business_name: business, contact, plan, billing_cycle: cycle, amount, original_amount: base, discount_amount, discount_code, currency: 'SAR', payer_name: String(b.payer_name || '').trim().slice(0, 120) || null, transfer_ref: transfer_ref || null, receipt_data: receipt, note: String(b.note || '').trim().slice(0, 500) || null, status: 'pending', payment_link_id: link ? link.id : null } }))[0];
+    if (link) await sb(`payment_links?id=eq.${link.id}`, { method: 'PATCH', body: { used_count: (link.used_count || 0) + 1, last_used_at: new Date().toISOString() } }).catch(() => {});
     await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'payment_request', entity: 'payment_requests', entity_id: row.id, merchant_id, details: { plan, cycle, amount, ref: row.ref } } }).catch(() => {});
     return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, discount_amount, discount_code, status: 'pending' });
   }

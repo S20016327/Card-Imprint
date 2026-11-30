@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=31">
-<link rel="stylesheet" href="/assets/css/skin.css?v=31">
-<link rel="stylesheet" href="/assets/css/geo.css?v=31">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=31">
+<link rel="stylesheet" href="/assets/css/console.css?v=32">
+<link rel="stylesheet" href="/assets/css/skin.css?v=32">
+<link rel="stylesheet" href="/assets/css/geo.css?v=32">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=32">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=31"></script>
+<script src="/assets/js/skin.js?v=32"></script>
 <style id="task44bnform">
 .bngrid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}
 .bnmain{min-width:0}
@@ -48,6 +48,23 @@
 .bnfoot{display:flex;gap:9px;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:760px){.bngrid{grid-template-columns:1fr}.bnpreview{position:static;order:-1}.bnrow{grid-template-columns:1fr}}
 </style>
+<style id="task46">
+.drawer.wide{width:min(760px,100%)}
+.acct-inbox{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.acct-q{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:14px;display:flex;flex-direction:column;gap:8px}
+.acct-q .top{display:flex;align-items:center;gap:8px}.acct-q .top .ic{width:30px;height:30px;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center}
+.acct-q b{font-size:13.5px}.acct-q .meta{font-size:12px;color:var(--muted)}
+.ticket-thread{display:flex;flex-direction:column;gap:10px;margin:14px 0;max-height:420px;overflow:auto;padding-inline-end:4px}
+.thread-msg{border:1px solid var(--line);border-radius:13px;padding:12px 14px;background:var(--soft)}
+.thread-msg.provider{background:#F0F6F3;border-color:#CFE3DB}
+.thread-msg .who{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--green);margin-bottom:6px}
+.thread-msg .who .when{margin-inline-start:auto;color:var(--muted);font-weight:400}
+.thread-msg .body{font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ticket-meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.acct-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.acct-kpis .settingcard{margin-bottom:0}
+@media(max-width:760px){.acct-kpis{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -57,6 +74,7 @@
     <nav class="side-nav">
       <a href="#overview" data-page="overview" class="active"><span class="ic">◆</span> <span data-i18n="nav.overview">نظرة عامة</span></a>
       <a href="#merchants" data-page="merchants"><span class="ic">🏬</span> <span data-i18n="nav.merchants">التجار</span></a>
+      <a href="#accounts" data-page="accounts"><span class="ic">🧾</span> <span data-i18n="nav.accounts">الحسابات والتفعيل</span></a>
       <a href="#onboard" data-page="onboard"><span class="ic">＋</span> <span data-i18n="nav.onboard">تسجيل تاجر</span></a>
       <a href="#wallets" data-page="wallets"><span class="ic">📲</span> <span data-i18n="nav.wallets">محافظ الجوال</span></a>
       <a href="#cardart" data-page="cardart"><span class="ic">🎨</span> <span data-i18n="nav.cardart">تصاميم الكروت</span></a>
@@ -66,6 +84,7 @@
       <a href="#discounts" data-page="discounts"><span class="ic">🎟️</span> <span data-i18n="nav.discounts">أكواد الخصم</span></a>
       <a href="#signups" data-page="signups"><span class="ic">📝</span> <span data-i18n="nav.signups">طلبات التسجيل</span></a>
       <a href="#users" data-page="users"><span class="ic">👥</span> <span data-i18n="nav.users">المستخدمون</span></a>
+      <a href="#tickets" data-page="tickets"><span class="ic">🛟</span> <span data-i18n="nav.tickets">التذاكر</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
     </nav>
     <div class="side-foot"><div class="merchant" data-i18n="side.provider">مزود الخدمة</div><div data-i18n="side.platform">إدارة المنصة</div></div>
@@ -213,6 +232,37 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
           </div>
         </div>
       </section>
+      <section class="page" id="page-accounts">
+        <div class="stats" id="acctStats"></div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="acct.title">مركز الحسابات والتفعيل</h3><span class="sub" data-i18n="acct.sub">كل حساب تاجر: اشتراكه، تحويلاته، تفعيلاته، ومستخدموه — مع صندوق مراجعة للمعلّقات</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="acctRefresh" data-i18n="action.refresh">تحديث</button></div>
+          <div class="bd">
+            <div class="tabs" id="acctTabs">
+              <button data-tab="accounts" class="active" data-i18n="acct.tabAccounts">الحسابات</button>
+              <button data-tab="transfers" data-i18n="acct.tabTransfers">التحويلات</button>
+              <button data-tab="activations" data-i18n="acct.tabActivations">التفعيلات</button>
+              <button data-tab="inbox"><span data-i18n="acct.tabInbox">بانتظار المراجعة</span> <span class="badge gold" id="acctInboxCount">0</span></button>
+            </div>
+            <div class="tabpane active" id="acct-accounts">
+              <div class="toolbar"><div class="search"><span class="ic">🔍</span><input type="text" id="acctSearch" data-i18n-ph="acct.searchPh" placeholder="ابحث باسم التاجر…"></div><div class="filters"><select id="acctState"><option value="" data-i18n="acct.allStates">كل الحالات</option><option value="active" data-i18n="acct.st_active">نشط</option><option value="trial" data-i18n="acct.st_trial">تجريبي</option><option value="expired" data-i18n="acct.st_expired">منتهي</option><option value="suspended" data-i18n="acct.st_suspended">موقوف</option><option value="free" data-i18n="acct.st_free">مجاني</option></select><select id="acctPlan"><option value="" data-i18n="pv.allPlans">كل الباقات</option><option value="seed" data-i18n="planName.seed">بذرة</option><option value="athar" data-i18n="planName.athar">أثر</option><option value="ibdaa" data-i18n="planName.ibdaa">إبداع</option><option value="chains" data-i18n="planName.chains">سلاسل</option></select><select id="acctCycle"><option value="" data-i18n="acct.allCycles">كل الدورات</option><option value="monthly" data-i18n="bill.cycleMonthly">شهري</option><option value="yearly" data-i18n="bill.cycleYearly">سنوي</option></select></div></div>
+              <div class="tablewrap"><table class="data"><thead><tr><th data-i18n="th.merchant">التاجر</th><th data-i18n="th.plan">الباقة</th><th data-i18n="acct.state">حالة الحساب</th><th data-i18n="acct.ends">ينتهي/يتجدد</th><th data-i18n="acct.lastTransfer">آخر تحويل</th><th data-i18n="acct.users">المستخدمون</th><th data-i18n="acct.tickets">تذاكر مفتوحة</th><th></th></tr></thead><tbody id="acctBody"></tbody></table></div>
+            </div>
+            <div class="tabpane" id="acct-transfers"><div class="tablewrap"><table class="data"><thead><tr><th data-i18n="bill.thRef">المرجع</th><th data-i18n="bill.thBusiness">التاجر</th><th data-i18n="bill.thPlan">الباقة</th><th data-i18n="bill.thAmount">المبلغ</th><th data-i18n="bill.thStatus">الحالة</th><th data-i18n="bill.thDate">التاريخ</th><th></th></tr></thead><tbody id="acctTransfersBody"></tbody></table></div></div>
+            <div class="tabpane" id="acct-activations"><div class="tablewrap"><table class="data"><thead><tr><th data-i18n="acct.evMerchant">التاجر</th><th data-i18n="acct.evType">الحدث</th><th data-i18n="acct.evActor">المنفّذ</th><th data-i18n="acct.evWhen">الوقت</th><th data-i18n="acct.evDetails">تفاصيل</th></tr></thead><tbody id="acctActivationsBody"></tbody></table></div></div>
+            <div class="tabpane" id="acct-inbox"><div class="acct-inbox" id="acctInbox"></div></div>
+          </div>
+        </div>
+      </section>
+      <section class="page" id="page-tickets">
+        <div class="stats" id="pvTicketStats"></div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="tickets.title">تذاكر الدعم الفني</h3><span class="sub" data-i18n="tickets.providerSub">طلبات الدعم الواردة من بوابات المتاجر — راجعها وردّ عليها</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="pvTicketRefresh" data-i18n="action.refresh">تحديث</button></div>
+          <div class="bd">
+            <div class="toolbar"><div class="search"><span class="ic">🔍</span><input type="text" id="pvTicketSearch" data-i18n-ph="tickets.searchPh" placeholder="ابحث بالعنوان أو المرجع أو التاجر…"></div><div class="filters"><select id="pvTicketStatus"><option value="" data-i18n="tickets.allStatuses">كل الحالات</option><option value="open" data-i18n="tickets.open">مفتوحة</option><option value="in_progress" data-i18n="tickets.inProgress">قيد المعالجة</option><option value="resolved" data-i18n="tickets.resolved">محلولة</option><option value="closed" data-i18n="tickets.closed">مغلقة</option></select><select id="pvTicketPriority"><option value="" data-i18n="tickets.allPriorities">كل الأولويات</option><option value="urgent" data-i18n="tickets.urgent">عاجلة</option><option value="high" data-i18n="tickets.high">عالية</option><option value="normal" data-i18n="tickets.normal">عادية</option><option value="low" data-i18n="tickets.low">منخفضة</option></select></div></div>
+            <div class="tablewrap"><table class="data"><thead><tr><th data-i18n="tickets.ref">المرجع</th><th data-i18n="tickets.merchant">التاجر</th><th data-i18n="tickets.subject">العنوان</th><th data-i18n="tickets.category">التصنيف</th><th data-i18n="tickets.priority">الأولوية</th><th data-i18n="tickets.status">الحالة</th><th data-i18n="tickets.lastMessage">آخر رسالة</th><th></th></tr></thead><tbody id="pvTicketBody"></tbody></table></div>
+          </div>
+        </div>
+      </section>
       <section class="page" id="page-audit">
         <div class="card"><div class="hd"><h3 data-i18n="audit.title">سجلّ تدقيق المنصّة</h3><span class="sub" data-i18n="audit.sub">كل إجراءات الإعداد والهوية عبر المنصّة</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="auditRefresh" data-i18n="action.refresh">تحديث</button></div>
         <div class="bd"><div class="tablewrap" id="auditBody"></div></div></div>
@@ -231,10 +281,41 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   </div>
   <div class="ft" id="mdActions"></div>
 </aside>
+<aside class="drawer wide" id="acctDrawer">
+  <div class="hd"><div class="avatar" id="acctDAvatar">ت</div><h3 id="acctDName">التاجر</h3><button class="iconbtn" id="acctDClose">✕</button></div>
+  <div class="bd">
+    <div class="tabs" id="acctDTabs">
+      <button data-tab="summary" class="active" data-i18n="acct.summary">ملخص</button>
+      <button data-tab="subscription" data-i18n="acct.subscription">الاشتراك</button>
+      <button data-tab="transfers" data-i18n="acct.transfers">التحويلات</button>
+      <button data-tab="activations" data-i18n="acct.activations">التفعيلات</button>
+      <button data-tab="users" data-i18n="acct.usersTab">المستخدمون</button>
+      <button data-tab="tickets" data-i18n="acct.ticketsTab">التذاكر</button>
+      <button data-tab="audit" data-i18n="acct.auditTab">السجل</button>
+    </div>
+    <div class="tabpane active" id="acctD-summary"></div>
+    <div class="tabpane" id="acctD-subscription"></div>
+    <div class="tabpane" id="acctD-transfers"></div>
+    <div class="tabpane" id="acctD-activations"></div>
+    <div class="tabpane" id="acctD-users"></div>
+    <div class="tabpane" id="acctD-tickets"></div>
+    <div class="tabpane" id="acctD-audit"></div>
+  </div>
+  <div class="ft" id="acctDActions"></div>
+</aside>
+<aside class="drawer wide" id="ticketDrawer">
+  <div class="hd"><h3 id="ticketDTitle">التذكرة</h3><span id="ticketDStatus"></span><button class="iconbtn" id="ticketDClose">✕</button></div>
+  <div class="bd">
+    <div class="ticket-meta" id="ticketDMeta"></div>
+    <div class="ticket-thread" id="ticketDThread"></div>
+    <div class="field"><label data-i18n="tickets.reply">ردّ المزوّد</label><textarea id="ticketDReply" maxlength="4000" data-i18n-ph="tickets.replyPh" placeholder="اكتب ردًا واضحًا للتاجر…"></textarea></div>
+  </div>
+  <div class="ft"><select id="ticketDStatusSel" style="width:auto;min-width:150px"><option value="open" data-i18n="tickets.open">مفتوحة</option><option value="in_progress" data-i18n="tickets.inProgress">قيد المعالجة</option><option value="resolved" data-i18n="tickets.resolved">محلولة</option><option value="closed" data-i18n="tickets.closed">مغلقة</option></select><button class="btn" id="ticketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="ticketDCloseFt" data-i18n="action.close">إغلاق</button></div>
+</aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=31"></script>
-<script src="/assets/js/geo.js?v=31"></script>
-<script src="/assets/js/provider.js?v=31"></script>
-<script src="/assets/js/monitor.js?v=31"></script>
+<script src="/assets/js/console.js?v=32"></script>
+<script src="/assets/js/geo.js?v=32"></script>
+<script src="/assets/js/provider.js?v=32"></script>
+<script src="/assets/js/monitor.js?v=32"></script>
 </body>
 </html>

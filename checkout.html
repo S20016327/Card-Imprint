@@ -6,7 +6,7 @@
 <title>الباقات والدفع — بصمة إبداع</title>
 <meta name="description" content="اختر باقة بصمة إبداع وادفع عبر التحويل البنكي. قارن الميزات، وابدأ تجربة 14 يومًا مجانًا بلا بطاقة.">
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/skin.css?v=31">
+<link rel="stylesheet" href="/assets/css/skin.css?v=32">
 <style>
 :root{--green:#135643;--green2:#1A6B54;--dark:#0E4436;--gold:#E0A93B;--goldD:#C29538;--goldS:#FBF1DC;--bg:#F5F7FA;--card:#FFF;--ink:#1A2B33;--muted:#6B7C86;--line:#E7EDF2;--soft:#F4F8F6;--ok:#1A7A52;--okS:#EAF5EF;--blue:#2A6F97;--blueS:#EEF4F8}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -171,6 +171,7 @@ footer a{color:var(--green2);text-decoration:none;margin:0 8px}
  <div class="modal">
   <div id="ckForm">
    <div class="mh"><h3 class="disp">إتمام الاشتراك بالتحويل</h3><button class="x" onclick="closeCheckout()">×</button></div>
+   <div class="notice" id="ckLinkNotice" style="display:none"></div>
    <div class="summary"><div class="pl"><b id="ckPlan">—</b><span id="ckCycle">—</span></div><div class="amt" id="ckAmount">—</div></div>
    <div class="discbreak" id="ckDiscBreak" style="display:none"><span>قبل الخصم: <b id="ckOrig">—</b></span><span>الخصم: <b id="ckDisc">—</b></span></div>
    <div class="field" style="margin-bottom:6px"><label>كود الخصم (اختياري)</label><div class="discrow"><input id="ckDiscCode" maxlength="40" dir="ltr" placeholder="مثال: CR27" autocomplete="off"><button type="button" id="ckDiscBtn" onclick="applyDiscount()">تطبيق</button></div><div class="discmsg" id="ckDiscMsg"></div></div>
@@ -196,16 +197,16 @@ footer a{color:var(--green2);text-decoration:none;margin:0 8px}
 </div>
 
 <div id="toast" style="position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--dark);color:#fff;padding:11px 22px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .3s;z-index:60;pointer-events:none"></div>
-<script src="/assets/js/monitor.js?v=31"></script>
+<script src="/assets/js/monitor.js?v=32"></script>
 <script>
-var DATA=null, CYCLE='monthly', SELECTED=null, MERCHANT_ID=null, RECEIPT=null, DISCOUNT=null;
+var DATA=null, CYCLE='monthly', SELECTED=null, MERCHANT_ID=null, RECEIPT=null, DISCOUNT=null, LINK=null, LINK_TOKEN=null;
 var FEAT={customers:'دليل العملاء',custom_links:'روابط الكروت',circle_notifications:'الدائرة الذكية',wallet_passes:'كروت المحفظة',basic_reports:'تقارير أساسية',campaigns:'مناسبات تلقائية',ai_taste:'بصمة الذوق AI',pos_integrations:'ربط الكاشير',advanced_reports:'تحليلات متقدمة',api_access:'وصول API',team_roles:'أدوار الفريق',unlimited_branches:'فروع غير محدودة',custom_card_art:'تصميم الكرت المخصص'};
 var FEATD={customers:'ملفات عملاء غير محدودة',custom_links:'إرسال وتتبّع الروابط',circle_notifications:'تنبيهات سياج بموافقة',wallet_passes:'Samsung وGoogle Wallet',basic_reports:'إحصاءات واتجاهات',campaigns:'ميلاد وراتب ووطني',ai_taste:'تحليل نمط الزبون ورسالة مقترحة',pos_integrations:'Foodics وسلة وزد',advanced_reports:'أفواج واحتفاظ وذروة وفروع',api_access:'اربط أنظمتك الخاصة',team_roles:'صلاحيات الموظفين',unlimited_branches:'توسّع عبر المواقع',custom_card_art:'يرفعه المزوّد للكروت'};
 function num(n){return Number(n||0).toLocaleString('en-US')}
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.opacity='1';setTimeout(function(){t.style.opacity='0'},2200)}
 function copyText(x){navigator.clipboard&&navigator.clipboard.writeText(x).then(function(){toast('نُسخ ✓')}).catch(function(){toast(x)})}
 function priceOf(pl){return CYCLE==='yearly'?pl.yearly:pl.monthly}
-function setCycle(c){CYCLE=c;document.getElementById('btMonthly').classList.toggle('on',c==='monthly');document.getElementById('btYearly').classList.toggle('on',c==='yearly');renderPlans()}
+function setCycle(c){if(LINK)return;CYCLE=c;document.getElementById('btMonthly').classList.toggle('on',c==='monthly');document.getElementById('btYearly').classList.toggle('on',c==='yearly');renderPlans()}
 function renderPlans(){
  if(!DATA)return;
  var g=document.getElementById('plansGrid');g.innerHTML='';
@@ -236,7 +237,11 @@ function renderCompare(){
  t.innerHTML=head+body;
 }
 function openCheckout(key){
+ if(LINK){key=LINK.plan;CYCLE=LINK.billing_cycle;}
  SELECTED=DATA.plans.find(function(p){return p.key===key});if(!SELECTED)return;
+ var ln=document.getElementById('ckLinkNotice');
+ if(LINK){ln.style.display='block';ln.innerHTML='🔗 <b>رابط دفع خاص بـ '+esc(LINK.merchant_name)+'</b> — باقة '+esc(SELECTED.name)+' ('+(CYCLE==='yearly'?'سنوي':'شهري')+').'+(LINK.note?'<br>'+esc(LINK.note):'')+'<br><span style="font-size:12px">بعد التحويل أدخل رقم الحوالة وأرفق الإيصال؛ سيصل الطلب للمزوّد للمراجعة والتفعيل.</span>';document.getElementById('ckBusiness').value=LINK.merchant_name;document.getElementById('btMonthly').disabled=true;document.getElementById('btYearly').disabled=true;}
+ else{ln.style.display='none';}
  var price=priceOf(SELECTED),free=SELECTED.monthly===0;
  document.getElementById('ckPlan').textContent='باقة '+SELECTED.name;
  document.getElementById('ckCycle').textContent=free?'تجربة مجانية 14 يومًا':(CYCLE==='yearly'?'اشتراك سنوي (شهران مجانًا)':'اشتراك شهري');
@@ -293,7 +298,7 @@ function submitPayment(){
  if(!free&&!ref){msg.className='msg bad';msg.textContent='أدخل رقم الحوالة/المرجع.';return;}
  btn.disabled=true;btn.textContent='جارٍ الإرسال…';msg.className='msg';
  fetch('/api/public/payment-request',{method:'POST',headers:{'Content-Type':'application/json','X-Basma-Client':'portal'},credentials:'same-origin',
-  body:JSON.stringify({business_name:business,contact:contact,payer_name:document.getElementById('ckPayer').value.trim(),plan:SELECTED.key,billing_cycle:CYCLE,discount_code:DISCOUNT?DISCOUNT.code:null,transfer_ref:ref,receipt_data:RECEIPT,note:document.getElementById('ckNote').value.trim(),merchant_id:MERCHANT_ID})
+  body:JSON.stringify({business_name:business,contact:contact,payer_name:document.getElementById('ckPayer').value.trim(),plan:SELECTED.key,billing_cycle:CYCLE,discount_code:DISCOUNT?DISCOUNT.code:null,transfer_ref:ref,receipt_data:RECEIPT,note:document.getElementById('ckNote').value.trim(),merchant_id:MERCHANT_ID,payment_link_token:LINK_TOKEN})
  }).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(res){
   if(res.ok&&res.j.ok){document.getElementById('ckForm').style.display='none';document.getElementById('ckSuccess').style.display='block';document.getElementById('ckSuccessRef').textContent=res.j.ref;}
   else{msg.className='msg bad';msg.textContent=(res.j&&res.j.error)||'تعذّر الإرسال، حاول لاحقًا.';btn.disabled=false;btn.textContent='إرسال طلب الاشتراك';}
@@ -301,8 +306,14 @@ function submitPayment(){
 }
 document.getElementById('ckOverlay').addEventListener('click',function(e){if(e.target===this)closeCheckout()});
 // init
-var params=new URLSearchParams(location.search);MERCHANT_ID=params.get('merchant');var preselect=params.get('plan');
-fetch('/api/public/plans',{headers:{'X-Basma-Client':'portal'}}).then(function(r){return r.json()}).then(function(d){DATA=d;renderPlans();renderCompare();if(preselect&&d.plans.some(function(p){return p.key===preselect}))openCheckout(preselect);}).catch(function(){document.getElementById('plansGrid').innerHTML='<div class="notice">تعذّر تحميل الباقات، حدّث الصفحة.</div>'});
+var params=new URLSearchParams(location.search);MERCHANT_ID=params.get('merchant');var preselect=params.get('plan');var linkToken=params.get('link');
+fetch('/api/public/plans',{headers:{'X-Basma-Client':'portal'}}).then(function(r){return r.json()}).then(function(d){DATA=d;renderPlans();renderCompare();
+ if(linkToken){fetch('/api/public/payment-link/'+encodeURIComponent(linkToken),{headers:{'X-Basma-Client':'portal'}}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(res){
+   if(res.ok&&res.j.ok){LINK=res.j;LINK_TOKEN=linkToken;MERCHANT_ID=res.j.merchant_id;CYCLE=res.j.billing_cycle;openCheckout(res.j.plan);}
+   else{toast((res.j&&res.j.error)||'رابط الدفع غير صالح');if(preselect&&d.plans.some(function(p){return p.key===preselect}))openCheckout(preselect);}
+ }).catch(function(){toast('تعذّر تحميل رابط الدفع');});}
+ else if(preselect&&d.plans.some(function(p){return p.key===preselect}))openCheckout(preselect);
+}).catch(function(){document.getElementById('plansGrid').innerHTML='<div class="notice">تعذّر تحميل الباقات، حدّث الصفحة.</div>'});
 </script>
 </body>
 </html>

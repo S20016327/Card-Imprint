@@ -242,6 +242,14 @@ html[dir=rtl] .drawer{transform:translateX(105%)}
 .hbar .track{height:9px;border-radius:99px;background:#EDE5D4;overflow:hidden}.hbar .fill{height:100%;border-radius:99px;background:var(--green)}
 .hbar .n{font-weight:700;color:var(--green);text-align:end}
 .sectiontitle{font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.4px;margin:0 0 12px}
+.timeline{position:relative;padding-inline-start:20px;margin:6px 0}
+.timeline::before{content:'';position:absolute;inset-inline-start:6px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.tl-item{position:relative;padding:0 0 16px}
+.tl-item::before{content:'';position:absolute;inset-inline-start:-18px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--green);border:2px solid var(--card);box-shadow:0 0 0 2px var(--green)}
+.tl-item.bad::before{background:#C0392B;box-shadow:0 0 0 2px #C0392B}
+.tl-item .t{font-weight:700;font-size:13.5px;color:var(--text)}
+.tl-item .d{font-size:12px;color:var(--muted);margin-top:2px}
+html[data-theme="dark"] .tl-item::before{border-color:var(--card)}
 .mini{font-size:12px;color:var(--muted)}
 .login-foot{margin-top:18px;text-align:center;font-size:13px}.login-foot a{font-weight:700}
 .divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:18px 0}

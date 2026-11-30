@@ -34,6 +34,7 @@ function bindNav() {
   $('#discAddBtn').addEventListener('click', () => showDiscForm());
   $('#bannerAddBtn').addEventListener('click', () => showBannerForm(null));
   $('#signupFilter').addEventListener('change', e => { signupStatus = e.target.value; loadSignups(); });
+  bindTask46();
 }
 async function showPage(page) {
   currentPage = page;
@@ -53,9 +54,11 @@ async function showPage(page) {
   if (page === 'signups') await loadSignups();
   if (page === 'discounts') await loadDiscounts();
   if (page === 'banners') await loadBanners();
+  if (page === 'accounts') await loadAccounts();
+  if (page === 'tickets') await loadProviderTickets();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -778,3 +781,134 @@ async function submitOnboard(e) {
   } catch (err) { $('#obResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
 }
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });
+
+/* ----- Task-46: مركز الحسابات والتفعيل + التذاكر + روابط الدفع ----- */
+let ACCOUNTS = null, ACCT_DATA = null, PV_TICKETS = [], CURRENT_TICKET = null;
+const ACCT_STATE_BADGE = { active: ['نشط', 'ok'], free: ['مجاني', 'ok'], trial: ['تجريبي', 'info'], expired: ['منتهي', 'bad'], suspended: ['موقوف', 'bad'], archived: ['مؤرشف', 'neutral'] };
+const ACCT_EVENT_AR = { trial_started: 'بدء تجربة', activated: 'تفعيل', renewed: 'تجديد', suspended: 'إيقاف', reactivated: 'إعادة تفعيل', trial_extended: 'تمديد تجربة', archived: 'أرشفة', restored: 'استعادة', payment_link_created: 'رابط دفع', plan_changed: 'تغيير باقة' };
+function acctStateBadge(s) { const x = ACCT_STATE_BADGE[s] || [s, 'neutral']; return badge(t('acct.st_' + s) || x[0], x[1]); }
+function acctEventName(type) { return t('acct.ev_' + type) || ACCT_EVENT_AR[type] || type; }
+async function loadAccounts() {
+  $('#acctStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#acctBody').innerHTML = '<tr><td colspan="8"><div class="skeleton" style="height:60px"></div></td></tr>';
+  const p = new URLSearchParams();
+  if ($('#acctSearch').value.trim()) p.set('search', $('#acctSearch').value.trim());
+  if ($('#acctState').value) p.set('state', $('#acctState').value);
+  if ($('#acctPlan').value) p.set('plan', $('#acctPlan').value);
+  if ($('#acctCycle').value) p.set('cycle', $('#acctCycle').value);
+  try {
+    const [a, pr, sg, tk, ev] = await Promise.all([
+      api('/api/provider/accounts?' + p), api('/api/provider/payment-requests'), api('/api/provider/signups'), api('/api/provider/tickets'), api('/api/provider/activations')
+    ]);
+    ACCOUNTS = a; SIGNUPS = sg.signups || [];
+    const st = a.stats || {};
+    $('#acctStats').innerHTML = stat(t('acct.statActive'), st.active || 0, t('acct.statTotal') + ': ' + num(st.total || 0), '✅') + stat(t('acct.statTrial'), st.trial || 0, t('acct.statExpiring') + ': ' + num(st.expiring_7d || 0), '⏳') + stat(t('acct.statPending'), st.pending_transfers || 0, t('acct.tabTransfers'), '💸') + stat(t('acct.statRevenue'), st.revenue_month || 0, t('bill.sar'), '💰') + stat(t('acct.statTickets'), st.open_tickets || 0, t('tickets.title'), '🛟');
+    renderAcctAccounts(a.rows || []); renderAcctTransfers(pr.rows || []); renderAcctActivations(ev.rows || []); renderAcctInbox(a.rows || [], pr.rows || [], sg.signups || [], tk.rows || []);
+  } catch (e) { $('#acctBody').innerHTML = '<tr><td colspan="8"><div class="alert bad">' + esc(e.message) + '</div></td></tr>'; }
+}
+function renderAcctAccounts(rows) {
+  $('#acctBody').innerHTML = rows.map(m => `<tr data-acct="${m.id}" style="cursor:pointer"><td><div class="cellperson"><span class="avatar">${esc(initials(m.name))}</span><div><div class="name">${esc(m.name)}</div><div class="mini">${m.pending_payments ? badge(t('acct.pendingN', { n: m.pending_payments }), 'warn') : ''}</div></div></div></td><td>${badge(planName(m.plan), 'gold')}<div class="mini">${m.subscription_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</div></td><td>${acctStateBadge(m.account_state)}${m.expiring_soon ? ' ' + badge(t('acct.soon'), 'warn') : ''}</td><td class="mini">${fmtDate(m.ends_at)}</td><td class="mono ltr">${m.last_payment ? esc(m.last_payment.ref) : '—'}<div class="mini">${m.last_payment ? num(m.last_payment.amount) + ' ' + t('bill.sar') : ''}</div></td><td class="mono">${num(m.users_count)}</td><td class="mono">${m.open_tickets ? badge(num(m.open_tickets), 'warn') : '0'}</td><td class="rowactions"><button class="btn xs ghost">${t('acct.openFile')}</button></td></tr>`).join('') || `<tr><td colspan="8"><div class="empty">${t('acct.none')}</div></td></tr>`;
+  $$('#acctBody tr[data-acct]').forEach(tr => tr.onclick = () => openAccount(tr.dataset.acct));
+}
+function renderAcctTransfers(rows) {
+  const stMap = { pending: ['warn', t('bill.pending')], confirmed: ['ok', t('bill.confirmed')], rejected: ['bad', t('bill.rejected')] };
+  $('#acctTransfersBody').innerHTML = rows.map(x => `<tr><td class="mono ltr">${esc(x.ref)}</td><td class="name">${esc(x.business_name)}</td><td>${badge(planName(x.plan), 'gold')}<div class="mini">${x.billing_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</div></td><td class="mono">${num(x.amount)} ${t('bill.sar')}</td><td>${badge(stMap[x.status][1], stMap[x.status][0])}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td class="rowactions">${x.status === 'pending' ? `<button class="btn xs" onclick="reviewRequest('${x.id}','confirm')">${t('bill.confirm')}</button>` : (x.invoice_no ? `<span class="mini mono">${esc(x.invoice_no)}</span>` : '')}</td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">${t('bill.noRequests')}</div></td></tr>`;
+}
+function renderAcctActivations(rows) {
+  $('#acctActivationsBody').innerHTML = rows.map(e => `<tr><td class="name">${esc(e.merchant_name)}</td><td>${badge(acctEventName(e.type), e.type === 'suspended' || e.type === 'archived' ? 'bad' : e.type === 'renewed' || e.type === 'activated' ? 'ok' : 'info')}</td><td class="mini">${esc(e.actor)}</td><td class="mini">${fmtDateTime(e.created_at)}</td><td class="mini">${esc(JSON.stringify(e.details || {}))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('acct.noEvents')}</div></td></tr>`;
+}
+function renderAcctInbox(accounts, pays, signups, tickets) {
+  const items = [];
+  pays.filter(x => x.status === 'pending').forEach(x => items.push({ icon: '💸', title: t('acct.inboxTransfer'), name: x.business_name, sub: `${planName(x.plan)} · ${num(x.amount)} ${t('bill.sar')}`, meta: x.ref, action: `<button class="btn xs" onclick="reviewRequest('${x.id}','confirm')">${t('acct.review')}</button>` }));
+  signups.filter(x => x.status === 'pending').forEach(x => items.push({ icon: '📝', title: t('acct.inboxSignup'), name: x.business_name, sub: `${planName(x.plan)} · ${esc(x.city || '')}`, meta: x.ref, action: `<button class="btn xs" onclick="showApproveFormById('${x.id}')">${t('acct.review')}</button>` }));
+  accounts.filter(x => x.expiring_soon).forEach(x => items.push({ icon: '⏰', title: x.account_state === 'trial' ? t('acct.inboxTrial') : t('acct.inboxRenewal'), name: x.name, sub: fmtDate(x.ends_at), meta: x.id, action: `<button class="btn xs gold" onclick="showPaymentLinkForm('${x.id}')">${t('acct.paymentLink')}</button>` }));
+  tickets.filter(x => x.status === 'open' || x.status === 'in_progress').forEach(x => items.push({ icon: '🛟', title: t('acct.inboxTicket'), name: x.merchant_name, sub: x.subject, meta: x.ref, action: `<button class="btn xs" onclick="openProviderTicket('${x.id}')">${t('tickets.openFile')}</button>` }));
+  $('#acctInboxCount').textContent = num(items.length);
+  $('#acctInbox').innerHTML = items.map(i => `<div class="acct-q"><div class="top"><span class="ic">${i.icon}</span><b>${esc(i.title)}</b></div><div class="name" style="font-weight:700">${esc(i.name)}</div><div class="meta">${esc(i.sub)}</div><div class="mini mono ltr">${esc(i.meta)}</div><div>${i.action}</div></div>`).join('') || `<div class="empty" style="grid-column:1/-1"><div class="big">✅</div>${t('acct.inboxEmpty')}</div>`;
+}
+function showApproveFormById(id) { const sg = SIGNUPS.find(x => x.id === id); if (sg) showApproveForm(sg); else loadSignups().then(() => { const s2 = SIGNUPS.find(x => x.id === id); if (s2) showApproveForm(s2); }); }
+async function openAccount(id) {
+  try { ACCT_DATA = await api('/api/provider/accounts/' + id); renderAcctDrawer(); drawer('acctDrawer', true); } catch (e) { toast(e.message, 'bad'); }
+}
+function renderAcctDrawer() {
+  const d = ACCT_DATA, m = d.merchant; $('#acctDAvatar').textContent = initials(m.name); $('#acctDName').textContent = m.name;
+  const ends = m.status === 'trial' ? m.trial_ends_at : m.subscription_ends_at;
+  $('#acctD-summary').innerHTML = `<div class="acct-kpis">
+    <div class="settingcard"><div class="sub">${t('th.plan')}</div><h4>${planName(m.plan)} · ${m.subscription_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</h4><div class="mini">${acctStateBadge(m.account_state || m.status)}</div></div>
+    <div class="settingcard"><div class="sub">${t('acct.ends')}</div><h4>${fmtDate(ends)}</h4><div class="mini">${m.status === 'trial' ? t('acct.trialEnds') : t('acct.subscriptionEnds')}</div></div>
+    <div class="settingcard"><div class="sub">${t('acct.lastTransfer')}</div><h4 class="mono ltr">${d.payments[0] ? esc(d.payments[0].ref) : '—'}</h4><div class="mini">${d.payments[0] ? num(d.payments[0].amount) + ' ' + t('bill.sar') : ''}</div></div>
+  </div>
+  <div class="kv"><span class="k">${t('th.customers')}</span><span class="v mono">${num(d.stats.customers_total)}</span><span class="k">${t('th.activeCards')}</span><span class="v mono">${num(d.stats.cards_active)}</span><span class="k">${t('acct.users')}</span><span class="v mono">${num(d.users.length)}</span><span class="k">${t('acct.openTickets')}</span><span class="v mono">${num(d.tickets.filter(x => x.status === 'open' || x.status === 'in_progress').length)}</span><span class="k">${t('md.branches')}</span><span class="v mono">${num(d.branches.length)}</span></div>
+  <div class="sectiontitle" style="margin-top:18px">${t('acct.quickActions')}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="showPaymentLinkForm('${m.id}')">${t('acct.paymentLink')}</button>${m.status === 'trial' ? `<button class="btn gold" onclick="extendTrial('${m.id}')">${t('acct.extendTrial')}</button>` : ''}<button class="btn ghost" onclick="openMerchant('${m.id}');drawer('acctDrawer',false)">${t('acct.editMerchant')}</button></div>`;
+  $('#acctD-subscription').innerHTML = `<div class="kv" style="margin-bottom:16px"><span class="k">${t('th.plan')}</span><span class="v">${planName(m.plan)}</span><span class="k">${t('acct.cycle')}</span><span class="v">${m.subscription_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</span><span class="k">${t('th.status')}</span><span class="v">${acctStateBadge(m.account_state || m.status)}</span><span class="k">${t('acct.subscriptionStart')}</span><span class="v">${fmtDate(m.subscription_started_at)}</span><span class="k">${t('acct.subscriptionEnds')}</span><span class="v">${fmtDate(m.subscription_ends_at)}</span><span class="k">${t('acct.trialEnds')}</span><span class="v">${fmtDate(m.trial_ends_at)}</span><span class="k">${t('acct.paymentMethod')}</span><span class="v">${t('acct.bankTransferOnly')}</span></div>
+  <div class="sectiontitle">${t('acct.paymentLinks')}</div>
+  <div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('acct.linkPlan')}</th><th>${t('bill.thAmount')}</th><th>${t('acct.linkExpires')}</th><th>${t('acct.linkUses')}</th><th></th></tr></thead><tbody>${(d.payment_links || []).map(l => `<tr><td>${planName(l.plan)} · ${l.billing_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</td><td class="mono">${num(planAmountClient(l.plan, l.billing_cycle))} ${t('bill.sar')}</td><td class="mini">${fmtDate(l.expires_at)}</td><td class="mono">${num(l.used_count)}</td><td class="rowactions"><button class="btn xs ghost" onclick="copyText('${location.origin}/pay?link=${l.token}')">${t('action.copy')}</button></td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('acct.noLinks')}</div></td></tr>`}</tbody></table></div>`;
+  $('#acctD-transfers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:640px"><thead><tr><th>${t('bill.thRef')}</th><th>${t('bill.thAmount')}</th><th>${t('bill.thStatus')}</th><th>${t('bill.thDate')}</th><th></th></tr></thead><tbody>${d.payments.map(x => `<tr><td class="mono ltr">${esc(x.ref)}</td><td class="mono">${num(x.amount)} ${t('bill.sar')}</td><td>${badge(x.status === 'pending' ? t('bill.pending') : x.status === 'confirmed' ? t('bill.confirmed') : t('bill.rejected'), x.status === 'pending' ? 'warn' : x.status === 'confirmed' ? 'ok' : 'bad')}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td class="rowactions">${x.status === 'pending' ? `<button class="btn xs" onclick="reviewRequest('${x.id}','confirm')">${t('bill.confirm')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('bill.noRequests')}</div></td></tr>`}</tbody></table></div>`;
+  $('#acctD-activations').innerHTML = `<div class="timeline">${d.events.map(e => `<div class="tl-item ${e.type === 'suspended' || e.type === 'archived' ? 'bad' : 'ok'}"><div class="t">${acctEventName(e.type)}</div><div class="d">${fmtDateTime(e.created_at)} · ${esc(e.actor)}</div></div>`).join('') || `<div class="empty">${t('acct.noEvents')}</div>`}</div>`;
+  $('#acctD-users').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('users.label')}</th><th>${t('users.role')}</th><th>${t('f.email')}</th><th>${t('th.status')}</th></tr></thead><tbody>${d.users.map(u => `<tr><td class="name">${esc(u.label || '—')}</td><td>${badge(u.role === 'merchant' ? t('users.merchant') : t('users.staff'), u.role === 'merchant' ? 'dark' : 'neutral')}</td><td class="ltr mini">${esc(u.email || '—')}</td><td>${badge(u.active ? t('bill.activeShort') : t('bill.inactive'), u.active ? 'ok' : 'bad')}</td></tr>`).join('') || `<tr><td colspan="4"><div class="empty">${t('users.none')}</div></td></tr>`}</tbody></table></div>`;
+  $('#acctD-tickets').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('tickets.ref')}</th><th>${t('tickets.subject')}</th><th>${t('tickets.status')}</th><th></th></tr></thead><tbody>${d.tickets.map(x => `<tr><td class="mono ltr">${esc(x.ref)}</td><td class="name">${esc(x.subject)}</td><td>${ticketStatusBadge(x.status)}</td><td class="rowactions"><button class="btn xs ghost" onclick="openProviderTicket('${x.id}')">${t('tickets.openFile')}</button></td></tr>`).join('') || `<tr><td colspan="4"><div class="empty">${t('tickets.none')}</div></td></tr>`}</tbody></table></div>`;
+  $('#acctD-audit').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('audit.when')}</th><th>${t('audit.actor')}</th><th>${t('audit.action')}</th></tr></thead><tbody>${d.audit.map(a => `<tr><td class="mini">${fmtDateTime(a.at)}</td><td class="mini">${esc(a.actor)}</td><td class="mono">${esc(a.action)}</td></tr>`).join('') || `<tr><td colspan="3"><div class="empty">${t('audit.none')}</div></td></tr>`}</tbody></table></div>`;
+  $('#acctDActions').innerHTML = `<button class="btn" onclick="showPaymentLinkForm('${m.id}')">${t('acct.paymentLink')}</button>${m.status === 'trial' ? `<button class="btn gold" onclick="extendTrial('${m.id}')">${t('acct.extendTrial')}</button>` : ''}<div style="flex:1"></div><button class="btn ghost" onclick="drawer('acctDrawer',false)">${t('action.close')}</button>`;
+}
+function planAmountClient(plan, cycle) { const P = { seed: 0, athar: 149, ibdaa: 349, chains: 899 }; const Y = { seed: 0, athar: 1490, ibdaa: 3490, chains: 8990 }; return cycle === 'yearly' ? (Y[plan] || 0) : (P[plan] || 0); }
+function showPaymentLinkForm(mid) {
+  const m = ACCT_DATA && ACCT_DATA.merchant.id === mid ? ACCT_DATA.merchant : (ACCOUNTS && ACCOUNTS.rows.find(x => x.id === mid)) || { plan: 'ibdaa', name: '' };
+  const ov = billModal(`<div class="bnhead"><div class="hic">🔗</div><div><h3>${t('acct.paymentLink')}</h3><div class="mini">${t('acct.linkHint')}</div></div></div>
+  <div class="bnsec"><div class="bnsec-h"><span class="si">🏷️</span><span>${t('acct.linkPlan')}</span><span class="ln"></span></div>
+    <div class="bnrow"><div class="field"><label>${t('th.plan')}</label><select id="plPlan">${['seed', 'athar', 'ibdaa', 'chains'].map(p => `<option value="${p}" ${p === m.plan ? 'selected' : ''}>${planName(p)}</option>`).join('')}</select></div><div class="field"><label>${t('acct.cycle')}</label><select id="plCycle"><option value="monthly">${t('bill.cycleMonthly')}</option><option value="yearly">${t('bill.cycleYearly')}</option></select></div></div>
+    <div class="bnrow"><div class="field"><label>${t('acct.linkExpires')}</label><input type="number" id="plDays" min="1" max="90" value="30"></div><div class="field"><label>${t('acct.linkNote')}</label><input type="text" id="plNote" maxlength="300" placeholder="${t('acct.linkNotePh')}"></div></div>
+  </div>
+  <div class="bnfoot"><button class="btn" id="plCreate" style="flex:1">${t('acct.createLink')}</button><button class="btn ghost" id="plCancel">${t('action.cancel')}</button></div><div id="plResult" style="margin-top:14px"></div>`);
+  ov.firstChild.style.maxWidth = '560px';
+  ov.querySelector('#plCancel').onclick = () => ov.remove();
+  ov.querySelector('#plCreate').onclick = async () => {
+    const btn = ov.querySelector('#plCreate'); btn.disabled = true;
+    try {
+      const r = await api('/api/provider/accounts/' + mid + '/payment-link', { method: 'POST', body: { plan: ov.querySelector('#plPlan').value, billing_cycle: ov.querySelector('#plCycle').value, expires_days: Number(ov.querySelector('#plDays').value || 30), note: ov.querySelector('#plNote').value.trim() } });
+      ov.querySelector('#plResult').innerHTML = `<div class="alert ok">${t('acct.linkCreated')}</div><div class="copybox"><code class="ltr">${esc(r.url)}</code><button class="btn xs ghost" id="plCopy">${t('action.copy')}</button></div><div class="field" style="margin-top:12px"><label>${t('acct.linkMessage')}</label><textarea id="plMsg" readonly style="min-height:120px">${esc(r.message)}</textarea></div><button class="btn ghost sm" id="plCopyMsg">${t('acct.copyMessage')}</button>`;
+      ov.querySelector('#plCopy').onclick = () => copyText(r.url); ov.querySelector('#plCopyMsg').onclick = () => copyText(r.message);
+      if (ACCT_DATA && ACCT_DATA.merchant.id === mid) openAccount(mid);
+      toast(t('acct.linkCreated'), 'ok');
+    } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+  };
+}
+async function extendTrial(mid) { const days = prompt(t('acct.extendPrompt'), '7'); if (days === null) return; try { const r = await api('/api/provider/accounts/' + mid + '/extend-trial', { method: 'POST', body: { days: Number(days) } }); toast(t('acct.trialExtended'), 'ok'); if (ACCT_DATA && ACCT_DATA.merchant.id === mid) openAccount(mid); loadAccounts(); } catch (e) { toast(e.message, 'bad'); } }
+function ticketStatusBadge(s) { const map = { open: ['warn', t('tickets.open')], in_progress: ['info', t('tickets.inProgress')], resolved: ['ok', t('tickets.resolved')], closed: ['neutral', t('tickets.closed')] }; const x = map[s] || ['neutral', s]; return badge(x[1], x[0]); }
+function ticketPriorityBadge(p) { const map = { urgent: ['bad', t('tickets.urgent')], high: ['warn', t('tickets.high')], normal: ['neutral', t('tickets.normal')], low: ['neutral', t('tickets.low')] }; const x = map[p] || ['neutral', p]; return badge(x[1], x[0]); }
+function ticketCategoryName(c) { return t('tickets.cat_' + c) || c; }
+async function loadProviderTickets() {
+  $('#pvTicketStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  const p = new URLSearchParams(); if ($('#pvTicketSearch').value.trim()) p.set('search', $('#pvTicketSearch').value.trim()); if ($('#pvTicketStatus').value) p.set('status', $('#pvTicketStatus').value); if ($('#pvTicketPriority').value) p.set('priority', $('#pvTicketPriority').value);
+  try { const r = await api('/api/provider/tickets?' + p); PV_TICKETS = r.rows || []; const st = r.stats || {};
+    $('#pvTicketStats').innerHTML = stat(t('tickets.statTotal'), st.total || 0, t('tickets.title'), '🛟') + stat(t('tickets.statOpen'), st.open || 0, t('tickets.open'), '📂') + stat(t('tickets.statInProgress'), st.in_progress || 0, t('tickets.inProgress'), '🔧') + stat(t('tickets.statUrgent'), st.urgent || 0, t('tickets.urgent'), '🚨') + stat(t('tickets.statResolved'), st.resolved || 0, t('tickets.resolved'), '✅');
+    $('#pvTicketBody').innerHTML = PV_TICKETS.map(x => `<tr data-ticket="${x.id}" style="cursor:pointer"><td class="mono ltr">${esc(x.ref)}</td><td class="name">${esc(x.merchant_name)}</td><td>${esc(x.subject)}</td><td>${ticketCategoryName(x.category)}</td><td>${ticketPriorityBadge(x.priority)}</td><td>${ticketStatusBadge(x.status)}</td><td class="mini">${fmtDateTime(x.last_message_at)}</td><td class="rowactions"><button class="btn xs ghost">${t('tickets.openFile')}</button></td></tr>`).join('') || `<tr><td colspan="8"><div class="empty">${t('tickets.none')}</div></td></tr>`;
+    $$('#pvTicketBody tr[data-ticket]').forEach(tr => tr.onclick = () => openProviderTicket(tr.dataset.ticket));
+  } catch (e) { $('#pvTicketBody').innerHTML = '<tr><td colspan="8"><div class="alert bad">' + esc(e.message) + '</div></td></tr>'; }
+}
+async function openProviderTicket(id) {
+  try { const r = await api('/api/provider/tickets/' + id); CURRENT_TICKET = r; renderTicketDrawer(); drawer('ticketDrawer', true); } catch (e) { toast(e.message, 'bad'); }
+}
+function renderTicketDrawer() {
+  const r = CURRENT_TICKET, x = r.ticket; $('#ticketDTitle').textContent = x.ref + ' · ' + x.subject; $('#ticketDStatus').innerHTML = ticketStatusBadge(x.status);
+  $('#ticketDMeta').innerHTML = badge(r.merchant ? r.merchant.name : '—', 'dark') + ticketCategoryName(x.category) + ' ' + ticketPriorityBadge(x.priority) + `<span class="mini">${fmtDateTime(x.created_at)}</span>`;
+  $('#ticketDThread').innerHTML = r.messages.map(m => `<div class="thread-msg ${m.author_role}"><div class="who"><span>${m.author_role === 'provider' ? t('tickets.provider') : t('tickets.merchantRole')}</span><span>${esc(m.author_label || '')}</span><span class="when">${fmtDateTime(m.created_at)}</span></div><div class="body">${esc(m.body)}</div></div>`).join('') || `<div class="empty">${t('tickets.emptyThread')}</div>`;
+  $('#ticketDStatusSel').value = x.status; $('#ticketDReply').value = '';
+}
+async function sendProviderTicketReply() { const body = $('#ticketDReply').value.trim(); if (!body) return toast(t('tickets.needReply'), 'bad'); const btn = $('#ticketDSend'); btn.disabled = true; try { await api('/api/provider/tickets/' + CURRENT_TICKET.ticket.id + '/messages', { method: 'POST', body: { body } }); $('#ticketDReply').value = ''; toast(t('tickets.replied'), 'ok'); await openProviderTicket(CURRENT_TICKET.ticket.id); loadProviderTickets(); } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; } }
+async function setProviderTicketStatus(status) { try { await api('/api/provider/tickets/' + CURRENT_TICKET.ticket.id, { method: 'PATCH', body: { status } }); toast(t('tickets.updated'), 'ok'); await openProviderTicket(CURRENT_TICKET.ticket.id); loadProviderTickets(); } catch (e) { toast(e.message, 'bad'); } }
+function bindTask46() {
+  $('#acctRefresh').addEventListener('click', loadAccounts);
+  $('#acctSearch').addEventListener('input', debounce(loadAccounts, 350));
+  ['acctState', 'acctPlan', 'acctCycle'].forEach(id => $('#' + id).addEventListener('change', loadAccounts));
+  $$('#acctTabs button').forEach(b => b.onclick = () => { $$('#acctTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('#page-accounts .tabpane').forEach(p => p.classList.remove('active')); $('#acct-' + b.dataset.tab).classList.add('active'); });
+  $$('#acctDTabs button').forEach(b => b.onclick = () => { $$('#acctDTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('#acctDrawer .tabpane').forEach(p => p.classList.remove('active')); $('#acctD-' + b.dataset.tab).classList.add('active'); });
+  $('#acctDClose').addEventListener('click', () => drawer('acctDrawer', false));
+  $('#pvTicketRefresh').addEventListener('click', loadProviderTickets);
+  $('#pvTicketSearch').addEventListener('input', debounce(loadProviderTickets, 350));
+  ['pvTicketStatus', 'pvTicketPriority'].forEach(id => $('#' + id).addEventListener('change', loadProviderTickets));
+  $('#ticketDClose').addEventListener('click', () => drawer('ticketDrawer', false));
+  $('#ticketDCloseFt').addEventListener('click', () => drawer('ticketDrawer', false));
+  $('#ticketDSend').addEventListener('click', sendProviderTicketReply);
+  $('#ticketDStatusSel').addEventListener('change', e => setProviderTicketStatus(e.target.value));
+}
