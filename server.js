@@ -47,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -58,6 +58,7 @@ const PLANS = {
 };
 const TRIAL_DAYS = 14;
 const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
+const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لكل IP */
 function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
 const clientErrIp = new Map();  /* حد بلاغات أخطاء المتصفح: 30/دقيقة لكل IP */
 const delReqIp = new Map();     /* حد طلبات حذف البيانات: 5/ساعة لكل IP */
@@ -1043,6 +1044,45 @@ async function api(req, res, u) {
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
     }
+    /* ----- Task-42: طلبات التسجيل الذاتي للأنشطة الجديدة (معلّقة حتى الموافقة) ----- */
+    if (p === '/api/provider/signups' && method === 'GET') {
+      const st = ['pending', 'approved', 'rejected'].includes(u.searchParams.get('status')) ? u.searchParams.get('status') : null;
+      const filter = st ? `status=eq.${st}&` : '';
+      const rows = (await one(`merchant_signups?${filter}select=id,ref,business_name,owner_name,email,phone,city,business_type,address,lat,lng,plan,billing_cycle,email_verified,status,provider_note,merchant_id,created_at,reviewed_at&order=created_at.desc`)) || [];
+      return json(res, 200, { signups: rows });
+    }
+    let sgm = p.match(/^\/api\/provider\/signups\/([0-9a-f-]{36})\/(approve|reject)$/);
+    if (sgm && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req).catch(() => ({}));
+      const rows = await one(`merchant_signups?id=eq.${sgm[1]}&select=*`); const sg = rows && rows[0];
+      if (!sg) return json(res, 404, { error: 'الطلب غير موجود' });
+      if (sg.status !== 'pending') return json(res, 400, { error: 'الطلب مُعالج مسبقًا' });
+      if (sgm[2] === 'reject') {
+        const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'rejected', provider_note: String(b.note || '').slice(0, 500) || null, reviewed_at: new Date().toISOString() } }))[0];
+        await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'signup_rejected', entity: 'merchant_signups', entity_id: sg.id, details: { ref: sg.ref, email: sg.email } } }).catch(() => {});
+        return json(res, 200, { signup: upd });
+      }
+      /* الموافقة: موقع فرع حقيقي إلزامي (لا إحداثيات افتراضية)، ثم تجهيز التاجر بالكامل */
+      const city = String(b.city || sg.city || '').trim(); if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
+      const geo = parseGeoBody(b, { required: true }); if (geo.error) return json(res, 400, { error: geo.error });
+      const ex = await one(`portal_accounts?email=ilike.${encodeURIComponent(sg.email)}&select=id`);
+      if (ex && ex.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا كمستخدم — اربطه يدويًا' });
+      const isFree = sg.plan === 'seed';
+      const trialEnds = isFree ? null : new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
+      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds } }))[0];
+      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(b.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, ...geo.geo } }))[0];
+      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
+      await one('campaigns', { method: 'POST', body: [
+        { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
+        { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
+        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false }
+      ] });
+      const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
+      await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
+      const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'approved', merchant_id: merchant.id, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'signup_approved', entity: 'merchant_signups', entity_id: sg.id, merchant_id: merchant.id, details: { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds } } }).catch(() => {});
+      return json(res, 200, { signup: upd, merchant, branch, access_code: code, join_url: `${baseUrl(req)}/join/${branch.join_slug}`, trial_ends_at: trialEnds });
+    }
     /* ----- Task-41: إدارة المستخدمين (مزوّدون/تجار/موظفون) — الدخول الموحّد عبر الداتابيس ----- */
     if (p === '/api/provider/users' && method === 'GET') {
       const rows = (await one('portal_accounts?select=id,role,label,email,active,merchant_id,last_login_at,created_at,password_hash&order=created_at.asc')) || [];
@@ -1493,6 +1533,65 @@ async function api(req, res, u) {
     return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, status: 'pending' });
   }
 
+  /* ----- Task-42: التسجيل الذاتي للأنشطة الجديدة (طلب معلّق حتى موافقة المزوّد) ----- */
+  if (p === '/api/public/signup' && method === 'POST') {
+    guardCsrf(req);
+    const ip = clientIp(req); const now = Date.now(); const rec = signupIp.get(ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 6) return json(res, 429, { error: 'طلبات كثيرة، حاول لاحقًا' }); rec.n++; signupIp.set(ip, rec);
+    const b = await readBody(req).catch(() => ({}));
+    const business = String(b.business_name || '').trim().slice(0, 120);
+    const owner = String(b.owner_name || '').trim().slice(0, 120) || null;
+    const city = String(b.city || '').trim().slice(0, 120);
+    const password = String(b.password || '');
+    let email; try { email = normEmail(b.email); } catch (e) { return json(res, 400, { error: e.message }); }
+    if (!business || !city) return json(res, 400, { error: 'اسم المنشأة والمدينة مطلوبان' });
+    if (password.length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' });
+    const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
+    const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    const exAcc = await one(`portal_accounts?email=ilike.${encodeURIComponent(email)}&select=id`);
+    if (exAcc && exAcc.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا — سجّل الدخول بدلًا من ذلك' });
+    const exReq = await one(`merchant_signups?email=ilike.${encodeURIComponent(email)}&status=eq.pending&select=id,ref`);
+    if (exReq && exReq.length) return json(res, 409, { error: 'لديك طلب قيد المراجعة بالفعل', ref: exReq[0].ref });
+    const geo = parseGeoBody(b, { required: false }); if (geo.error) return json(res, 400, { error: geo.error });
+    const row = (await one('merchant_signups', { method: 'POST', prefer: 'return=representation', body: { business_name: business, owner_name: owner, email, password_hash: hashPassword(password), phone: String(b.phone || '').trim().slice(0, 40) || null, city, business_type: String(b.business_type || '').trim().slice(0, 80) || null, address: geo.geo.address || null, lat: geo.geo.lat ?? null, lng: geo.geo.lng ?? null, plan, billing_cycle: cycle, status: 'pending' } }))[0];
+    await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'merchant_signup', entity: 'merchant_signups', entity_id: row.id, details: { ref: row.ref, plan, city } } }).catch(() => {});
+    return json(res, 201, { ok: true, ref: row.ref, status: 'pending', plan, trial_days: TRIAL_DAYS });
+  }
+  if (p === '/api/public/signup/status' && method === 'GET') {
+    const ref = String(u.searchParams.get('ref') || '').trim().toUpperCase().slice(0, 20);
+    if (!/^REG-[A-F0-9]{8}$/.test(ref)) return json(res, 400, { error: 'مرجع غير صالح' });
+    const rows = await one(`merchant_signups?ref=eq.${encodeURIComponent(ref)}&select=ref,business_name,plan,billing_cycle,status,email_verified,provider_note,created_at,reviewed_at`);
+    const sg = rows && rows[0]; if (!sg) return json(res, 404, { error: 'الطلب غير موجود' });
+    return json(res, 200, { signup: sg, trial_days: TRIAL_DAYS });
+  }
+  if (p === '/api/public/signup/otp' && method === 'POST') {
+    guardCsrf(req); const b = await readBody(req).catch(() => ({}));
+    let email; try { email = normEmail(b.email); } catch (e) { return json(res, 400, { error: e.message }); }
+    const ok1 = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `email:${email}`, p_max: 5, p_window: '15 minutes' } });
+    if (ok1 === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+    const ipOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `ip:${clientIp(req)}`, p_max: 10, p_window: '1 hour' } });
+    if (ipOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+    if (!DEV_EMAIL && !emailSenderConfigured()) return json(res, 503, { error: 'خدمة البريد غير مُهيّأة — التحقق اختياري، يمكنك المتابعة' });
+    const code = otpCode(); const now = Date.now();
+    await sb(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.signup&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
+    await one('customer_otps', { method: 'POST', body: { email, channel: 'signup', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
+    const out = { ok: true, expires_in: 600 }; if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+    return json(res, 200, out);
+  }
+  if (p === '/api/public/signup/verify' && method === 'POST') {
+    guardCsrf(req); const b = await readBody(req).catch(() => ({})); const code = String(b.code || '').trim();
+    if (!/^\d{6}$/.test(code)) return json(res, 400, { error: 'أدخل الرمز المكوّن من 6 أرقام' });
+    let email; try { email = normEmail(b.email); } catch (e) { return json(res, 400, { error: e.message }); }
+    const rows = await one(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.signup&consumed_at=is.null&order=created_at.desc&limit=1&select=*`);
+    const otp = rows && rows[0]; if (!otp) return json(res, 400, { error: 'اطلب رمزًا أولًا' });
+    if (new Date(otp.expires_at) < new Date()) return json(res, 400, { error: 'انتهت صلاحية الرمز' });
+    if (otp.attempts >= 5) return json(res, 429, { error: 'محاولات كثيرة، اطلب رمزًا جديدًا' });
+    if (otp.code_hash !== keyHash(code)) { await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { attempts: otp.attempts + 1 } }); return json(res, 401, { error: 'الرمز غير صحيح' }); }
+    await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { consumed_at: new Date().toISOString() } });
+    await sb(`merchant_signups?email=ilike.${encodeURIComponent(email)}&status=eq.pending`, { method: 'PATCH', body: { email_verified: true } });
+    return json(res, 200, { ok: true, email_verified: true });
+  }
+
   /* ----- Public monitoring + PDPL data-deletion requests (Task-39) ----- */
   if (p === '/api/public/client-error' && method === 'POST') {
     const ip = clientIp(req); const now = Date.now(); const rec = clientErrIp.get(ip) || { n: 0, reset: now + 60000 };
@@ -1615,6 +1714,7 @@ function serveStatic(req, res, u) {
   if (pathname.startsWith('/join/')) pathname = '/join.html';
   if (pathname.startsWith('/card/')) pathname = '/card.html';
   if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';
+  if (pathname === '/signup' || pathname === '/register') pathname = '/signup.html';
   const safe = path.normalize(path.join(ROOT, pathname));
   if (!safe.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(safe, (err, st) => {

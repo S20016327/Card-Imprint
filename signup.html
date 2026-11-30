@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-skin="clean">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>سجّل نشاطك — بصمة إبداع</title>
+<meta name="description" content="سجّل نشاطك في بصمة إبداع، اختر الباقة الأنسب، وابدأ تجربة 14 يومًا بعد الموافقة. دفع بالتحويل البنكي.">
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/skin.css?v=25">
+<style>
+:root{--green:#135643;--green2:#1A6B54;--dark:#0E4436;--gold:#E0A93B;--goldD:#C29538;--goldS:#FBF1DC;--bg:#F5F7FA;--card:#FFF;--ink:#1A2B33;--muted:#6B7C86;--line:#E7EDF2;--soft:#F4F8F6;--ok:#1A7A52;--okS:#EAF5EF;--bad:#B23A48;--badS:#FBECEE}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'IBM Plex Sans Arabic',Tahoma,'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.8;background-image:radial-gradient(800px 400px at 92% -4%,#E9F2EE 0%,transparent 60%),radial-gradient(700px 380px at -4% 12%,#FBF1DC 0%,transparent 55%)}
+.disp{font-family:'Cairo','IBM Plex Sans Arabic',Tahoma,sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:0 22px}
+.top{background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30}
+.top .wrap{display:flex;align-items:center;gap:12px;padding:13px 22px}
+.top img{height:42px}.top .nm{font-weight:800;font-size:18px;color:var(--green);line-height:1.1}.top .sb{font-size:9.5px;letter-spacing:3px;color:var(--goldD)}
+.top .sp{margin-inline-start:auto;display:flex;gap:8px;align-items:center}
+.top a.back,.langbtn{font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:7px 16px;background:#fff;cursor:pointer;font-family:inherit}
+.top a.back:hover,.langbtn:hover{color:var(--green);border-color:var(--green)}
+.hero{padding:38px 0 8px;text-align:center}
+.hero .kick{display:inline-flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 18px;font-size:13px;font-weight:600;color:var(--green);box-shadow:0 6px 18px rgba(19,86,67,.06)}
+.hero .kick i{width:9px;height:9px;border-radius:50%;background:var(--gold)}
+.hero h1{font-size:32px;color:var(--green);font-weight:800;margin:16px 0 10px;line-height:1.3}
+.hero p{max-width:620px;margin:0 auto;color:var(--muted);font-size:15px}
+.steps{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:20px 0 6px}
+.step{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:7px 15px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.step b{width:22px;height:22px;border-radius:50%;background:var(--goldS);color:var(--goldD);display:flex;align-items:center;justify-content:center;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px;box-shadow:0 10px 30px rgba(19,86,67,.05);margin:18px 0}
+.card h3{color:var(--green);font-size:18px;font-weight:800;margin-bottom:4px}
+.card .sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink)}
+.field input,.field select{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-family:inherit;font-size:14px;background:#fff;color:var(--ink);transition:border .15s}
+.field input:focus,.field select:focus{outline:none;border-color:var(--green)}
+.field .hint{font-size:11.5px;color:var(--muted);margin-top:4px;display:block}
+.ltr{direction:ltr;text-align:left}
+.btn{border:none;background:var(--green);color:#fff;font-family:inherit;font-size:15px;font-weight:700;padding:13px 26px;border-radius:12px;cursor:pointer;transition:background .15s}
+.btn:hover{background:var(--dark)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.block{width:100%}.btn.gold{background:var(--gold);color:var(--dark)}.btn.gold:hover{background:var(--goldD)}
+.btn.ghost{background:#fff;color:var(--green);border:1px solid var(--line)}.btn.ghost:hover{border-color:var(--green)}
+.btn.sm{font-size:13px;padding:9px 18px}
+/* plan picker */
+.billtoggle{display:flex;justify-content:center;margin:6px 0 16px}
+.billtoggle .bt{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px}
+.billtoggle button{border:none;background:none;font-family:inherit;font-size:13.5px;font-weight:700;color:var(--muted);padding:8px 20px;border-radius:999px;cursor:pointer}
+.billtoggle button.on{background:var(--green);color:#fff}
+.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.plan{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:18px 14px;cursor:pointer;position:relative;transition:all .18s;text-align:center}
+.plan:hover{border-color:var(--green2);transform:translateY(-3px)}
+.plan.sel{border-color:var(--gold);box-shadow:0 12px 30px rgba(224,169,59,.18);background:var(--goldS)}
+.plan .nm{font-weight:800;color:var(--green);font-size:16px}
+.plan .tg{font-size:11px;color:var(--muted);margin:2px 0 8px}
+.plan .pr{font-size:24px;font-weight:800;color:var(--ink)}.plan .pr small{font-size:11px;color:var(--muted);font-weight:600}
+.plan .free{font-size:11px;color:var(--ok);font-weight:700}
+.plan .hot{position:absolute;top:-10px;inset-inline-start:50%;transform:translateX(50%);background:var(--gold);color:var(--dark);font-size:10px;font-weight:800;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.plan .ck{position:absolute;top:8px;inset-inline-end:8px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:#fff;display:none;align-items:center;justify-content:center;font-size:12px}
+.plan.sel .ck{display:flex}
+.msg{border-radius:12px;padding:12px 16px;font-size:13.5px;font-weight:600;margin:12px 0}
+.msg.bad{background:var(--badS);color:var(--bad)}.msg.ok{background:var(--okS);color:var(--ok)}
+.note{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:12.5px;color:var(--muted);margin-top:14px}
+.hidden{display:none!important}
+/* success / status */.refbox{background:var(--goldS);border:1px dashed var(--goldD);border-radius:14px;padding:18px;text-align:center;margin:16px 0}
+.refbox .rl{font-size:12px;color:var(--goldD);font-weight:700}
+.refbox .rv{font-size:26px;font-weight:800;color:var(--dark);letter-spacing:2px;direction:ltr;margin:6px 0}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 14px;font-size:12.5px;font-weight:700}
+.badge.pending{background:var(--goldS);color:var(--goldD)}.badge.approved{background:var(--okS);color:var(--ok)}.badge.rejected{background:var(--badS);color:var(--bad)}
+.otp-row{display:flex;gap:8px;justify-content:center;direction:ltr;margin:12px 0}
+.otp-row input{width:42px;height:50px;text-align:center;font-size:22px;font-weight:700;border:1px solid var(--line);border-radius:10px}
+.tabs{display:flex;justify-content:center;gap:8px;margin:18px 0}
+.tabs button{border:1px solid var(--line);background:#fff;font-family:inherit;font-size:13.5px;font-weight:700;color:var(--muted);padding:9px 22px;border-radius:999px;cursor:pointer}
+.tabs button.on{background:var(--green);color:#fff;border-color:var(--green)}
+.foot{text-align:center;color:var(--muted);font-size:12.5px;padding:26px 0 40px}
+.foot a{color:var(--green);font-weight:700;text-decoration:none}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}.plans{grid-template-columns:1fr 1fr}.hero h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <img src="/شعار-بصمة-إبداع.svg" alt="بصمة إبداع" onerror="this.style.display='none'">
+  <div><div class="nm disp">بصمة إبداع</div><div class="sb">IMPRINT CREATIVE</div></div>
+  <div class="sp"><button class="langbtn" id="langBtn">EN</button><a class="back" href="/" data-i18n="back">← الرئيسية</a></div>
+</div></div>
+
+<div class="wrap">
+  <div class="hero">
+    <span class="kick"><i></i> <span data-i18n="kick">انضم إلى بصمة إبداع</span></span>
+    <h1 class="disp" data-i18n="title">سجّل نشاطك وابدأ رحلة الولاء</h1>
+    <p data-i18n="lede">قدّم طلبك ببريدك، اختر الباقة الأنسب، وبعد موافقة فريقنا تبدأ تجربة 14 يومًا مجانًا. الدفع بالتحويل البنكي — بلا بوابات خارجية.</p>
+    <div class="steps">
+      <div class="step"><b>1</b> <span data-i18n="s1">قدّم الطلب</span></div>
+      <div class="step"><b>2</b> <span data-i18n="s2">مراجعة المزوّد</span></div>
+      <div class="step"><b>3</b> <span data-i18n="s3">تفعيل + تجربة</span></div>
+      <div class="step"><b>4</b> <span data-i18n="s4">ادفع وثبّت باقتك</span></div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button id="tabNew" class="on" data-i18n="tabNew">طلب تسجيل جديد</button>
+    <button id="tabStatus" data-i18n="tabStatus">تتبّع طلب سابق</button>
+  </div>
+
+  <!-- ===== NEW REGISTRATION ===== -->
+  <div id="newPanel">
+    <form id="signupForm">
+      <div class="card">
+        <h3 data-i18n="bizTitle">بيانات النشاط</h3>
+        <div class="sub" data-i18n="bizSub">عرّفنا على نشاطك لنجهّز حسابك.</div>
+        <div class="grid2">
+          <div class="field"><label data-i18n="fBusiness">اسم المنشأة *</label><input id="business_name" maxlength="120" required></div>
+          <div class="field"><label data-i18n="fOwner">اسم المسؤول</label><input id="owner_name" maxlength="120"></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label data-i18n="fCity">المدينة *</label><input id="city" maxlength="120" required placeholder="الرياض، جدة، الدمام…"></div>
+          <div class="field"><label data-i18n="fType">نوع النشاط</label><input id="business_type" maxlength="80" placeholder="مقهى، مطعم، صالون…"></div>
+        </div>
+        <div class="field"><label data-i18n="fAddress">العنوان (اختياري)</label><input id="address" maxlength="300"></div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="accTitle">بيانات الدخول</h3>
+        <div class="sub" data-i18n="accSub">بريدك وكلمة مرورك للدخول لاحقًا إلى لوحتك.</div>
+        <div class="grid2">
+          <div class="field"><label data-i18n="fEmail">البريد الإلكتروني *</label><input id="email" class="ltr" type="email" required placeholder="you@email.com" autocomplete="email"></div>
+          <div class="field"><label data-i18n="fPhone">الجوال (اختياري)</label><input id="phone" class="ltr" type="tel" placeholder="+9665xxxxxxxx"></div>
+        </div>
+        <div class="field"><label data-i18n="fPassword">كلمة المرور *</label><input id="password" class="ltr" type="password" required minlength="8" autocomplete="new-password"><span class="hint" data-i18n="pwHint">8 أحرف على الأقل — تُخزّن مُجزّأة ولا تُرسل لأحد.</span></div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="planTitle">اختر باقتك</h3>
+        <div class="sub" data-i18n="planSub">يمكنك تغييرها لاحقًا. الباقة المجانية تبدأ فور الموافقة.</div>
+        <div class="billtoggle"><div class="bt">
+          <button type="button" id="btMonthly" class="on" data-i18n="monthly">شهري</button>
+          <button type="button" id="btYearly" data-i18n="yearly">سنوي · وفّر شهرين</button>
+        </div></div>
+        <div class="plans" id="plansGrid"><div class="note" data-i18n="loading">جارٍ تحميل الباقات…</div></div>
+        <div class="note" data-i18n="planNote">💡 بعد الموافقة تبدأ تجربة 14 يومًا للباقات المدفوعة، ثم تدفع بالتحويل البنكي لتثبيت الباقة. الباقة المجانية (بذرة) تُفعّل فورًا.</div>
+      </div>
+
+      <div id="formMsg"></div>
+      <button class="btn gold block" id="submitBtn" type="submit" data-i18n="submit">قدّم طلب التسجيل</button>
+      <div class="note" style="text-align:center" data-i18n="reviewNote">🔐 يُراجع فريقنا كل طلب قبل التفعيل. ستصلك الحالة عبر هذه الصفحة (احتفظ بمرجع الطلب).</div>
+    </form>
+
+    <!-- success -->
+    <div id="successPanel" class="card hidden" style="text-align:center">
+      <div style="font-size:46px">✅</div>
+      <h3 data-i18n="successTitle">استُلم طلبك بنجاح</h3>
+      <div class="sub" data-i18n="successSub">طلبك الآن قيد المراجعة. احتفظ بالمرجع لتتبّع الحالة.</div>
+      <div class="refbox"><div class="rl" data-i18n="yourRef">مرجع طلبك</div><div class="rv" id="successRef">REG-XXXXXXXX</div>
+        <button class="btn ghost sm" id="copyRef" data-i18n="copy">نسخ المرجع</button></div>
+      <div id="verifyBlock">
+        <div class="note" data-i18n="verifyOptional">✉️ التحقق من البريد اختياري — يؤكّد بريدك ويسرّع المراجعة.</div>
+        <button class="btn ghost sm" id="verifyBtn" style="margin-top:10px" data-i18n="verifyEmail">تحقّق من بريدي (اختياري)</button>
+        <div id="verifyDone" class="msg ok hidden" style="margin-top:12px"></div>
+        <div id="verifyForm" class="hidden" style="margin-top:14px">
+          <div id="verifyDev" class="msg ok hidden"></div>
+          <div class="otp-row" id="verifyOtp"><input inputmode="numeric" maxlength="1"><input inputmode="numeric" maxlength="1"><input inputmode="numeric" maxlength="1"><input inputmode="numeric" maxlength="1"><input inputmode="numeric" maxlength="1"><input inputmode="numeric" maxlength="1"></div>
+          <button class="btn sm" id="verifySubmit" data-i18n="verifyConfirm">تأكيد الرمز</button>
+          <div id="verifyMsg"></div>
+        </div>
+      </div>
+      <div style="margin-top:18px"><button class="btn sm" id="trackBtn" data-i18n="trackStatus">تتبّع حالة الطلب</button></div>
+    </div>
+  </div>
+
+  <!-- ===== STATUS ===== -->
+  <div id="statusPanel" class="card hidden">
+    <h3 data-i18n="statusTitle">تتبّع حالة الطلب</h3>
+    <div class="sub" data-i18n="statusSub">أدخل مرجع الطلب الذي استلمته عند التسجيل.</div>
+    <div class="field"><label data-i18n="refLabel">مرجع الطلب</label><input id="statusRef" class="ltr" placeholder="REG-XXXXXXXX" maxlength="12"></div>
+    <button class="btn block" id="statusBtn" data-i18n="checkStatus">عرض الحالة</button>
+    <div id="statusMsg"></div>
+    <div id="statusResult" class="hidden" style="margin-top:18px;text-align:center">
+      <div id="statusBadge"></div>
+      <div class="refbox" style="margin-top:14px"><div class="rl" id="srBusiness"></div><div class="rv" id="srRef" style="font-size:20px"></div><div id="srPlan" style="font-size:13px;color:var(--muted)"></div></div>
+      <div id="srNote" class="note hidden"></div>
+      <div id="srNext" class="note hidden" style="background:var(--okS);border-color:var(--ok)"></div>
+    </div>
+  </div>
+
+  <div class="foot"><span data-i18n="foot">بصمة إبداع · كل زيارة تترك بصمة</span> · <a href="/pay" data-i18n="footPlans">استعرض الباقات</a> · <a href="/login.html" data-i18n="footLogin">دخول التجار</a></div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/monitor.js?v=25"></script>
+<script>
+var I18N={
+ ar:{back:'← الرئيسية',kick:'انضم إلى بصمة إبداع',title:'سجّل نشاطك وابدأ رحلة الولاء',lede:'قدّم طلبك ببريدك، اختر الباقة الأنسب، وبعد موافقة فريقنا تبدأ تجربة 14 يومًا مجانًا. الدفع بالتحويل البنكي — بلا بوابات خارجية.',s1:'قدّم الطلب',s2:'مراجعة المزوّد',s3:'تفعيل + تجربة',s4:'ادفع وثبّت باقتك',tabNew:'طلب تسجيل جديد',tabStatus:'تتبّع طلب سابق',bizTitle:'بيانات النشاط',bizSub:'عرّفنا على نشاطك لنجهّز حسابك.',fBusiness:'اسم المنشأة *',fOwner:'اسم المسؤول',fCity:'المدينة *',fType:'نوع النشاط',fAddress:'العنوان (اختياري)',accTitle:'بيانات الدخول',accSub:'بريدك وكلمة مرورك للدخول لاحقًا إلى لوحتك.',fEmail:'البريد الإلكتروني *',fPhone:'الجوال (اختياري)',fPassword:'كلمة المرور *',pwHint:'8 أحرف على الأقل — تُخزّن مُجزّأة ولا تُرسل لأحد.',planTitle:'اختر باقتك',planSub:'يمكنك تغييرها لاحقًا. الباقة المجانية تبدأ فور الموافقة.',monthly:'شهري',yearly:'سنوي · وفّر شهرين',loading:'جارٍ تحميل الباقات…',planNote:'💡 بعد الموافقة تبدأ تجربة 14 يومًا للباقات المدفوعة، ثم تدفع بالتحويل البنكي لتثبيت الباقة. الباقة المجانية (بذرة) تُفعّل فورًا.',submit:'قدّم طلب التسجيل',reviewNote:'🔐 يُراجع فريقنا كل طلب قبل التفعيل. ستصلك الحالة عبر هذه الصفحة (احتفظ بمرجع الطلب).',successTitle:'استُلم طلبك بنجاح',successSub:'طلبك الآن قيد المراجعة. احتفظ بالمرجع لتتبّع الحالة.',yourRef:'مرجع طلبك',copy:'نسخ المرجع',verifyOptional:'✉️ التحقق من البريد اختياري — يؤكّد بريدك ويسرّع المراجعة.',verifyEmail:'تحقّق من بريدي (اختياري)',verifyConfirm:'تأكيد الرمز',trackStatus:'تتبّع حالة الطلب',statusTitle:'تتبّع حالة الطلب',statusSub:'أدخل مرجع الطلب الذي استلمته عند التسجيل.',refLabel:'مرجع الطلب',checkStatus:'عرض الحالة',foot:'بصمة إبداع · كل زيارة تترك بصمة',footPlans:'استعرض الباقات',footLogin:'دخول التجار',perMonth:'/شهر',perYear:'/سنة',free:'مجاني دائمًا',popular:'الأكثر طلبًا',copied:'نُسخ المرجع',devCode:'رمز التجربة:',verified:'تم التحقق من بريدك ✓',verifySkipped:'البريد غير مُهيّأة بعد — يمكنك المتابعة بلا تحقق.',stPending:'قيد المراجعة',stApproved:'مقبول — حسابك جاهز',stRejected:'مرفوض',nextApproved:'🎉 حسابك جاهز! سجّل الدخول ببريدك وكلمة مرورك، ثم ادفع بالتحويل البنكي لتثبيت باقتك.',nextPending:'⏳ طلبك قيد المراجعة. سنفعّل حسابك قريبًا — تابع هنا.',nextRejected:'نأسف، رُفض طلبك. يمكنك التقديم مجددًا أو التواصل معنا.',planLabel:'الباقة المطلوبة:',needFields:'أكمل الحقول المطلوبة (الاسم، المدينة، البريد، كلمة المرور 8+).',loadErr:'تعذّر تحميل الباقات، حدّث الصفحة.',submitting:'جارٍ الإرسال…'},
+ en:{back:'← Home',kick:'Join Imprint Creative',title:'Register your business & start loyalty',lede:'Submit your request with your email, pick the best plan, and after our team approves you start a 14-day free trial. Pay by bank transfer — no external gateways.',s1:'Submit request',s2:'Provider review',s3:'Activate + trial',s4:'Pay & lock your plan',tabNew:'New registration',tabStatus:'Track a request',bizTitle:'Business details',bizSub:'Tell us about your business so we can set up your account.',fBusiness:'Business name *',fOwner:'Owner name',fCity:'City *',fType:'Business type',fAddress:'Address (optional)',accTitle:'Login details',accSub:'Your email and password to sign in to your panel later.',fEmail:'Email *',fPhone:'Phone (optional)',fPassword:'Password *',pwHint:'At least 8 characters — stored hashed, never shared.',planTitle:'Choose your plan',planSub:'You can change it later. The free plan starts right after approval.',monthly:'Monthly',yearly:'Yearly · save 2 months',loading:'Loading plans…',planNote:'💡 After approval, a 14-day trial starts for paid plans, then you pay by bank transfer to lock the plan. The free plan (Seed) activates instantly.',submit:'Submit registration',reviewNote:'🔐 Our team reviews every request before activation. Track status here (keep your reference).',successTitle:'Request received',successSub:'Your request is under review. Keep the reference to track status.',yourRef:'Your reference',copy:'Copy reference',verifyOptional:'✉️ Email verification is optional — it confirms your email and speeds review.',verifyEmail:'Verify my email (optional)',verifyConfirm:'Confirm code',trackStatus:'Track request status',statusTitle:'Track request status',statusSub:'Enter the reference you received at registration.',refLabel:'Request reference',checkStatus:'Show status',foot:'Imprint Creative · every visit leaves an imprint',footPlans:'View plans',footLogin:'Merchant login',perMonth:'/mo',perYear:'/yr',free:'Free forever',popular:'Most popular',copied:'Reference copied',devCode:'Demo code:',verified:'Your email is verified ✓',verifySkipped:'Email not configured yet — you can continue without verification.',stPending:'Under review',stApproved:'Approved — account ready',stRejected:'Rejected',nextApproved:'🎉 Your account is ready! Sign in with your email and password, then pay by bank transfer to lock your plan.',nextPending:'⏳ Your request is under review. We will activate your account soon — check back here.',nextRejected:'Sorry, your request was rejected. You may re-apply or contact us.',planLabel:'Requested plan:',needFields:'Complete required fields (name, city, email, password 8+).',loadErr:'Could not load plans, refresh the page.',submitting:'Submitting…'}
+};
+var LANG='ar', DATA=null, CYCLE='monthly', SELECTED='seed', LAST_REF=null, LAST_EMAIL=null;
+function t(k){return (I18N[LANG]&&I18N[LANG][k])||I18N.ar[k]||k;}
+function applyLang(){document.documentElement.lang=LANG;document.documentElement.dir=LANG==='ar'?'rtl':'ltr';document.querySelectorAll('[data-i18n]').forEach(function(el){el.textContent=t(el.getAttribute('data-i18n'));});document.getElementById('langBtn').textContent=LANG==='ar'?'EN':'ع';if(DATA)renderPlans();}
+document.getElementById('langBtn').onclick=function(){LANG=LANG==='ar'?'en':'ar';applyLang();};
+function toast(m){var el=document.getElementById('toast');el.textContent=m;el.style.cssText='position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--dark);color:#fff;padding:12px 22px;border-radius:12px;font-size:13.5px;font-weight:600;z-index:99;box-shadow:0 12px 30px rgba(0,0,0,.25)';setTimeout(function(){el.style.cssText='';},2600);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function api(path,opts){opts=opts||{};return fetch(path,{method:opts.method||'GET',headers:{'Content-Type':'application/json','X-Basma-Client':'portal'},credentials:'same-origin',body:opts.body?JSON.stringify(opts.body):undefined}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;});});}
+/* tabs */
+function setTab(which){var nw=which==='new';document.getElementById('newPanel').classList.toggle('hidden',!nw);document.getElementById('statusPanel').classList.toggle('hidden',nw);document.getElementById('tabNew').classList.toggle('on',nw);document.getElementById('tabStatus').classList.toggle('on',!nw);}
+document.getElementById('tabNew').onclick=function(){setTab('new');};
+document.getElementById('tabStatus').onclick=function(){setTab('status');};
+/* plans */
+function renderPlans(){var g=document.getElementById('plansGrid');g.innerHTML=DATA.plans.map(function(p){var price=CYCLE==='yearly'?p.yearly:p.monthly;var sel=p.key===SELECTED;var nm=LANG==='ar'?p.name:p.name_en;var tg=LANG==='ar'?p.tag:p.tag_en;var hot=p.key==='ibdaa';return '<div class="plan'+(sel?' sel':'')+'" data-key="'+p.key+'">'+(hot?'<span class="hot">'+t('popular')+'</span>':'')+'<span class="ck">✓</span><div class="nm">'+esc(nm)+'</div><div class="tg">'+esc(tg)+'</div>'+(price===0?'<div class="pr">0</div><div class="free">'+t('free')+'</div>':'<div class="pr">'+price+' <small>'+t(CYCLE==='yearly'?'perYear':'perMonth')+'</small></div>')+'</div>';}).join('');
+ g.querySelectorAll('.plan').forEach(function(el){el.onclick=function(){SELECTED=el.getAttribute('data-key');renderPlans();};});}
+document.getElementById('btMonthly').onclick=function(){CYCLE='monthly';this.classList.add('on');document.getElementById('btYearly').classList.remove('on');renderPlans();};
+document.getElementById('btYearly').onclick=function(){CYCLE='yearly';this.classList.add('on');document.getElementById('btMonthly').classList.remove('on');renderPlans();};
+api('/api/public/plans').then(function(d){DATA=d;renderPlans();}).catch(function(){document.getElementById('plansGrid').innerHTML='<div class="msg bad">'+t('loadErr')+'</div>';});
+/* submit */
+document.getElementById('signupForm').addEventListener('submit',function(e){e.preventDefault();
+ var body={business_name:val('business_name'),owner_name:val('owner_name'),city:val('city'),business_type:val('business_type'),address:val('address'),email:val('email'),phone:val('phone'),password:val('password'),plan:SELECTED,billing_cycle:CYCLE};
+ var msg=document.getElementById('formMsg');
+ if(!body.business_name||!body.city||!body.email||body.password.length<8){msg.innerHTML='<div class="msg bad">'+t('needFields')+'</div>';return;}
+ var btn=document.getElementById('submitBtn');btn.disabled=true;btn.textContent=t('submitting');msg.innerHTML='';
+ api('/api/public/signup',{method:'POST',body:body}).then(function(r){LAST_REF=r.ref;LAST_EMAIL=body.email;document.getElementById('signupForm').classList.add('hidden');document.getElementById('successPanel').classList.remove('hidden');document.getElementById('successRef').textContent=r.ref;window.scrollTo({top:0,behavior:'smooth'});}).catch(function(err){msg.innerHTML='<div class="msg bad">'+esc(err.message)+'</div>';btn.disabled=false;btn.textContent=t('submit');});
+});
+function val(id){return document.getElementById(id).value.trim();}
+document.getElementById('copyRef').onclick=function(){if(navigator.clipboard)navigator.clipboard.writeText(LAST_REF||'');toast(t('copied'));};
+document.getElementById('trackBtn').onclick=function(){setTab('status');document.getElementById('statusRef').value=LAST_REF||'';checkStatus();};
+/* optional verify */
+document.getElementById('verifyBtn').onclick=function(){
+ api('/api/public/signup/otp',{method:'POST',body:{email:LAST_EMAIL}}).then(function(r){document.getElementById('verifyForm').classList.remove('hidden');document.getElementById('verifyBtn').classList.add('hidden');if(r.dev_code){var dv=document.getElementById('verifyDev');dv.classList.remove('hidden');dv.textContent=t('devCode')+' '+r.dev_code;}document.querySelectorAll('#verifyOtp input')[0].focus();}).catch(function(err){var dv=document.getElementById('verifyDev');dv.classList.remove('hidden');dv.className='msg ok';dv.textContent=t('verifySkipped');document.getElementById('verifyBtn').classList.add('hidden');});
+};
+document.querySelectorAll('#verifyOtp input').forEach(function(inp,i,arr){inp.addEventListener('input',function(){if(inp.value&&arr[i+1])arr[i+1].focus();});});
+document.getElementById('verifySubmit').onclick=function(){var code=Array.prototype.map.call(document.querySelectorAll('#verifyOtp input'),function(x){return x.value;}).join('');var vm=document.getElementById('verifyMsg');
+ api('/api/public/signup/verify',{method:'POST',body:{email:LAST_EMAIL,code:code}}).then(function(){document.getElementById('verifyForm').classList.add('hidden');var vd=document.getElementById('verifyDone');vd.classList.remove('hidden');vd.textContent=t('verified');}).catch(function(err){vm.innerHTML='<div class="msg bad">'+esc(err.message)+'</div>';});};
+/* status */
+function checkStatus(){var ref=val('statusRef').toUpperCase();var sm=document.getElementById('statusMsg');var res=document.getElementById('statusResult');sm.innerHTML='';res.classList.add('hidden');
+ if(!/^REG-[A-F0-9]{8}$/.test(ref)){sm.innerHTML='<div class="msg bad">'+t('refLabel')+' REG-XXXXXXXX</div>';return;}
+ api('/api/public/signup/status?ref='+encodeURIComponent(ref)).then(function(r){var sg=r.signup;res.classList.remove('hidden');
+  var cls=sg.status==='approved'?'approved':sg.status==='rejected'?'rejected':'pending';var lbl=t(sg.status==='approved'?'stApproved':sg.status==='rejected'?'stRejected':'stPending');
+  document.getElementById('statusBadge').innerHTML='<span class="badge '+cls+'">'+lbl+(sg.email_verified?' · ✓':'')+'</span>';
+  document.getElementById('srBusiness').textContent=sg.business_name;document.getElementById('srRef').textContent=sg.ref;
+  var pn=DATA?(DATA.plans.find(function(p){return p.key===sg.plan;})||{}):{};document.getElementById('srPlan').textContent=t('planLabel')+' '+esc(LANG==='ar'?(pn.name||sg.plan):(pn.name_en||sg.plan));
+  var note=document.getElementById('srNote');if(sg.status==='rejected'&&sg.provider_note){note.classList.remove('hidden');note.textContent=sg.provider_note;}else note.classList.add('hidden');
+  var nx=document.getElementById('srNext');nx.classList.remove('hidden');nx.textContent=t(sg.status==='approved'?'nextApproved':sg.status==='rejected'?'nextRejected':'nextPending');
+ }).catch(function(err){sm.innerHTML='<div class="msg bad">'+esc(err.message)+'</div>';});}
+document.getElementById('statusBtn').onclick=checkStatus;
+/* deep-link ?ref= */
+var qs=new URLSearchParams(location.search);if(qs.get('ref')){setTab('status');document.getElementById('statusRef').value=qs.get('ref').toUpperCase();applyLang();checkStatus();}else{applyLang();}
+</script>
+</body>
+</html>

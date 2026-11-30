@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=24">
-<link rel="stylesheet" href="/assets/css/skin.css?v=24">
-<link rel="stylesheet" href="/assets/css/geo.css?v=24">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=24">
+<link rel="stylesheet" href="/assets/css/console.css?v=25">
+<link rel="stylesheet" href="/assets/css/skin.css?v=25">
+<link rel="stylesheet" href="/assets/css/geo.css?v=25">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=25">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=24"></script>
+<script src="/assets/js/skin.js?v=25"></script>
 </head>
 <body>
 <div class="shell">
@@ -26,6 +26,7 @@
       <a href="#cardart" data-page="cardart"><span class="ic">🎨</span> <span data-i18n="nav.cardart">تصاميم الكروت</span></a>
       <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
       <a href="#billing" data-page="billing"><span class="ic">💰</span> <span data-i18n="nav.billing">الدفع والاشتراكات</span></a>
+      <a href="#signups" data-page="signups"><span class="ic">📝</span> <span data-i18n="nav.signups">طلبات التسجيل</span></a>
       <a href="#users" data-page="users"><span class="ic">👥</span> <span data-i18n="nav.users">المستخدمون</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
     </nav>
@@ -136,6 +137,17 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
           <div class="bd"><div class="tablewrap" id="billBody"></div></div>
         </div>
       </section>
+      <section class="page" id="page-signups">
+        <div class="stats" id="signupStats"></div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="signups.title">طلبات التسجيل الذاتي</h3><span class="sub" data-i18n="signups.sub">أنشطة جديدة قدّمت طلبًا عبر الموقع — راجعها وفعّلها</span><div class="spacer" style="flex:1"></div>
+            <select id="signupFilter" style="width:auto;min-width:140px;padding:8px 10px;font-size:13px"><option value="" data-i18n="bill.all">الكل</option><option value="pending" data-i18n="signups.pending">قيد المراجعة</option><option value="approved" data-i18n="signups.approved">مقبولة</option><option value="rejected" data-i18n="signups.rejected">مرفوضة</option></select>
+            <button class="btn ghost sm" id="signupRefresh" data-i18n="action.refresh">تحديث</button></div>
+          <div class="bd"><div class="tablewrap" id="signupBody"></div>
+            <div class="alert" style="margin-top:12px" data-i18n="signups.note">📝 الموافقة تُنشئ التاجر والفرع وبرنامج الولاء وحساب الدخول (بريد+كلمة مرور)، وتبدأ تجربة 14 يومًا للمدفوعة. حدّد موقع الفرع بدقة عند الموافقة.</div>
+          </div>
+        </div>
+      </section>
       <section class="page" id="page-users">
         <div class="stats" id="userStats"></div>
         <div class="card">
@@ -164,9 +176,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=24"></script>
-<script src="/assets/js/geo.js?v=24"></script>
-<script src="/assets/js/provider.js?v=24"></script>
-<script src="/assets/js/monitor.js?v=24"></script>
+<script src="/assets/js/console.js?v=25"></script>
+<script src="/assets/js/geo.js?v=25"></script>
+<script src="/assets/js/provider.js?v=25"></script>
+<script src="/assets/js/monitor.js?v=25"></script>
 </body>
 </html>

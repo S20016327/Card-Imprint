@@ -3,6 +3,7 @@
 let CURRENT = null, currentPage = 'overview';
 let BILL_BANKS = [], billStatus = '';
 let USERS = [];
+let SIGNUPS = [], signupStatus = '';
 async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
@@ -27,6 +28,8 @@ function bindNav() {
   $('#billFilter').addEventListener('change', e => { billStatus = e.target.value; loadBilling(); });
   $('#bankAddBtn').addEventListener('click', () => showBankForm(null));
   $('#userAddBtn').addEventListener('click', () => showUserForm());
+  $('#signupRefresh').addEventListener('click', loadSignups);
+  $('#signupFilter').addEventListener('change', e => { signupStatus = e.target.value; loadSignups(); });
 }
 async function showPage(page) {
   currentPage = page;
@@ -43,9 +46,10 @@ async function showPage(page) {
   if (page === 'cardart') await loadCardArtGallery();
   if (page === 'billing') await loadBilling();
   if (page === 'users') await loadUsers();
+  if (page === 'signups') await loadSignups();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'users', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'signups', 'users', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -357,6 +361,60 @@ async function resetUserPw(id) {
 }
 async function toggleUser(u) { try { await api('/api/provider/users/' + u.id, { method: 'PATCH', body: { active: !u.active } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
 async function deleteUser(id) { if (!confirm(t('users.deleteConfirm'))) return; try { await api('/api/provider/users/' + id, { method: 'DELETE' }); toast(t('users.deleted'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
+/* ----- Task-42: طلبات التسجيل الذاتي (مراجعة → موافقة/رفض) ----- */
+async function loadSignups() {
+  $('#signupStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#signupBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try {
+    const r = await api('/api/provider/signups' + (signupStatus ? '?status=' + signupStatus : '')); SIGNUPS = r.signups || [];
+    const pending = SIGNUPS.filter(x => x.status === 'pending').length, approved = SIGNUPS.filter(x => x.status === 'approved').length;
+    $('#signupStats').innerHTML = stat(t('signups.statTotal'), SIGNUPS.length, t('signups.sub'), '📝') + stat(t('signups.statPending'), pending, t('signups.pending'), '⏳') + stat(t('signups.statApproved'), approved, t('signups.approved'), '✅');
+    renderSignups();
+  } catch (e) { $('#signupBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+function renderSignups() {
+  const head = `<thead><tr><th>${t('signups.thRef')}</th><th>${t('signups.thBusiness')}</th><th>${t('signups.thCity')}</th><th>${t('signups.thPlan')}</th><th>${t('signups.thStatus')}</th><th>${t('signups.thDate')}</th><th></th></tr></thead>`;
+  const stBadge = x => x.status === 'approved' ? badge(t('signups.approved'), 'ok') : x.status === 'rejected' ? badge(t('signups.rejected'), 'danger') : badge(t('signups.pending'), 'gold');
+  const body = SIGNUPS.map(x => {
+    const actions = x.status === 'pending'
+      ? `<button class="btn xs sg-approve" data-id="${x.id}">${t('signups.approve')}</button><button class="btn xs danger sg-reject" data-id="${x.id}">${t('signups.reject')}</button>`
+      : `<span class="mini">${x.merchant_id ? t('signups.linked') : '—'}</span>`;
+    const ver = x.email_verified ? ' <span class="mini" style="color:var(--ok,#1A7A52)">✓</span>' : '';
+    return `<tr><td class="mono">${esc(x.ref)}</td><td class="name">${esc(x.business_name)}<div class="mini ltr">${esc(x.email)}${ver}</div>${x.owner_name ? '<div class="mini">' + esc(x.owner_name) + '</div>' : ''}</td><td class="mini">${esc(x.city)}</td><td>${badge(planName(x.plan), 'info')}<div class="mini">${x.billing_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</div></td><td>${stBadge(x)}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td class="rowactions">${actions}</td></tr>`;
+  }).join('');
+  $('#signupBody').innerHTML = `<table class="data" style="min-width:880px">${head}<tbody>${body || `<tr><td colspan="7"><div class="empty">${t('signups.noSignups')}</div></td></tr>`}</tbody></table>`;
+  $$('#signupBody .sg-approve').forEach(b => b.onclick = () => { const x = SIGNUPS.find(rr => rr.id === b.dataset.id); if (x) showApproveForm(x); });
+  $$('#signupBody .sg-reject').forEach(b => b.onclick = () => rejectSignup(b.dataset.id));
+}
+function showApproveForm(sg) {
+  const ov = billModal(`<h3 style="margin-bottom:6px">${t('signups.approveTitle')}</h3>
+    <div class="mini" style="margin-bottom:14px">${esc(sg.business_name)} · <span class="ltr">${esc(sg.email)}</span> · ${esc(sg.city)} · ${badge(planName(sg.plan), 'info')}</div>
+    <div class="field"><label>${t('signups.branchName')}</label><input id="sgBranch" value="${t('signups.mainBranch')}"></div>
+    <div class="field"><label>${t('signups.city')}</label><input id="sgCity" value="${esc(sg.city)}"></div>
+    <div class="field"><label>${t('signups.location')}</label>
+      <div style="display:flex;gap:8px"><input id="sgLat" class="ltr" type="number" step="any" placeholder="24.7136" value="${sg.lat != null ? sg.lat : ''}"><input id="sgLng" class="ltr" type="number" step="any" placeholder="46.6753" value="${sg.lng != null ? sg.lng : ''}"></div>
+      <button class="btn ghost sm" id="sgGeo" type="button" style="margin-top:8px">📍 ${t('signups.myLocation')}</button>
+      <span class="hint">${t('signups.geoHint')}</span></div>
+    <div class="field"><label>${t('signups.note')}</label><input id="sgNote" placeholder="${t('signups.notePh')}"></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="sgApprove">${t('signups.approve')}</button><button class="btn ghost" id="sgCancel">${t('bill.cancel')}</button></div>
+    <div id="sgResult" style="margin-top:12px"></div>`);
+  ov.querySelector('#sgCancel').onclick = () => ov.remove();
+  ov.querySelector('#sgGeo').onclick = () => { if (navigator.geolocation) navigator.geolocation.getCurrentPosition(pos => { ov.querySelector('#sgLat').value = pos.coords.latitude.toFixed(6); ov.querySelector('#sgLng').value = pos.coords.longitude.toFixed(6); }, () => toast(t('signups.geoErr'), 'bad')); else toast(t('signups.geoErr'), 'bad'); };
+  ov.querySelector('#sgApprove').onclick = async () => {
+    const body = { branch_name: ov.querySelector('#sgBranch').value.trim(), city: ov.querySelector('#sgCity').value.trim(), lat: ov.querySelector('#sgLat').value, lng: ov.querySelector('#sgLng').value, location_source: 'manual', note: ov.querySelector('#sgNote').value.trim() };
+    if (!body.lat || !body.lng) return toast(t('signups.geoRequired'), 'bad');
+    const btn = ov.querySelector('#sgApprove'); btn.disabled = true;
+    try {
+      const r = await api('/api/provider/signups/' + sg.id + '/approve', { method: 'POST', body }); toast(t('signups.approvedMsg'), 'ok');
+      ov.querySelector('#sgResult').innerHTML = '<div class="alert ok">' + t('signups.ready') + '<br>' + t('signups.loginEmail') + ' <b class="mono ltr">' + esc(sg.email) + '</b><br>' + t('signups.codeIssued') + ' <b class="mono ltr" style="word-break:break-all">' + esc(r.access_code) + '</b><br><a href="' + esc(r.join_url) + '" target="_blank" style="color:var(--green,#135643);font-weight:700">' + t('signups.joinLink') + ' ←</a></div>';
+      btn.remove(); loadSignups();
+    } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+  };
+}
+async function rejectSignup(id) {
+  const note = prompt(t('signups.rejectPrompt'), ''); if (note === null) return;
+  try { await api('/api/provider/signups/' + id + '/reject', { method: 'POST', body: { note } }); toast(t('signups.rejectedMsg'), 'ok'); loadSignups(); } catch (e) { toast(e.message, 'bad'); }
+}
 function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
 async function loadOverview() {
   const r = await api('/api/provider/overview'); const x = r.totals;

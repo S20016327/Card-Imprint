@@ -80,6 +80,14 @@
       "dest": "/card.html"
     },
     {
+      "src": "/signup",
+      "dest": "/signup.html"
+    },
+    {
+      "src": "/register",
+      "dest": "/signup.html"
+    },
+    {
       "src": "/pay",
       "dest": "/checkout.html"
     },
