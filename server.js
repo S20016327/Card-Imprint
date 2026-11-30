@@ -3137,6 +3137,7 @@ async function api(req, res, u) {
     wr.n++; posWebhookRate.set(conn.id, wr);
     const raw = await readRawBody(req);
     const sig = req.headers[POS_PROVIDERS[provider].sig_header] || req.headers['x-basma-signature'];
+    if (req.headers['x-basma-debug'] === '1') return json(res, 200, { dbg: { hasBody: req.body !== undefined && req.body !== null, bodyType: typeof req.body, isBuf: Buffer.isBuffer(req.body), rawLen: raw.length, rawHead: raw.slice(0, 80), sigPresent: !!sig } });
     if (!verifyPosSignature(conn.webhook_secret, raw, sig)) {
       await sb(`pos_connections?id=eq.${conn.id}&merchant_id=eq.${wmid}`, { method: 'PATCH', body: { last_error: 'invalid_signature', updated_at: new Date().toISOString() } }).catch(() => {});
       return json(res, 401, { error: 'توقيع الويبهوك غير صالح' });
