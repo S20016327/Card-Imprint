@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=26">
-<link rel="stylesheet" href="/assets/css/skin.css?v=26">
-<link rel="stylesheet" href="/assets/css/geo.css?v=26">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=26">
+<link rel="stylesheet" href="/assets/css/console.css?v=27">
+<link rel="stylesheet" href="/assets/css/skin.css?v=27">
+<link rel="stylesheet" href="/assets/css/geo.css?v=27">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=27">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=26"></script>
+<script src="/assets/js/skin.js?v=27"></script>
 </head>
 <body>
 <div class="shell">
@@ -26,6 +26,7 @@
       <a href="#cardart" data-page="cardart"><span class="ic">🎨</span> <span data-i18n="nav.cardart">تصاميم الكروت</span></a>
       <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
       <a href="#billing" data-page="billing"><span class="ic">💰</span> <span data-i18n="nav.billing">الدفع والاشتراكات</span></a>
+      <a href="#discounts" data-page="discounts"><span class="ic">🎟️</span> <span data-i18n="nav.discounts">أكواد الخصم</span></a>
       <a href="#signups" data-page="signups"><span class="ic">📝</span> <span data-i18n="nav.signups">طلبات التسجيل</span></a>
       <a href="#users" data-page="users"><span class="ic">👥</span> <span data-i18n="nav.users">المستخدمون</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
@@ -137,6 +138,15 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
           <div class="bd"><div class="tablewrap" id="billBody"></div></div>
         </div>
       </section>
+      <section class="page" id="page-discounts">
+        <div class="stats" id="discStats"></div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="disc.title">أكواد الخصم</h3><span class="sub" data-i18n="disc.sub">أنشئ أكواد خصم (نسبة أو مبلغ) تُطبّق في صفحة الدفع</span><div class="spacer" style="flex:1"></div><button class="btn sm" id="discAddBtn" data-i18n="disc.add">＋ كود جديد</button></div>
+          <div class="bd"><div class="tablewrap" id="discBody"></div>
+            <div class="alert" style="margin-top:12px" data-i18n="disc.note">🎟️ الكود يُطبّق على سعر الباقة في /pay. النسبة 0-100٪ أو مبلغ ثابت بالريال. يمكن تحديد حد استخدام وتاريخ انتهاء.</div>
+          </div>
+        </div>
+      </section>
       <section class="page" id="page-signups">
         <div class="stats" id="signupStats"></div>
         <div class="card">
@@ -176,9 +186,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=26"></script>
-<script src="/assets/js/geo.js?v=26"></script>
-<script src="/assets/js/provider.js?v=26"></script>
-<script src="/assets/js/monitor.js?v=26"></script>
+<script src="/assets/js/console.js?v=27"></script>
+<script src="/assets/js/geo.js?v=27"></script>
+<script src="/assets/js/provider.js?v=27"></script>
+<script src="/assets/js/monitor.js?v=27"></script>
 </body>
 </html>

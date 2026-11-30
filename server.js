@@ -47,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v26';
+const APP_VERSION = 'v27';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -60,6 +60,25 @@ const TRIAL_DAYS = 14;
 const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
 const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لكل IP */
 function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
+const discountIp = new Map(); /* حد التحقق من كود الخصم: 30/ساعة لكل IP */
+function computeDiscount(dc, base) {
+  let discount = dc.type === 'percent' ? Math.round(base * (Number(dc.value) / 100) * 100) / 100 : Math.min(Number(dc.value), base);
+  discount = Math.max(0, Math.min(discount, base));
+  return { discount, final: Math.round((base - discount) * 100) / 100 };
+}
+async function findActiveDiscount(codeRaw) {
+  const code = String(codeRaw || '').trim().toUpperCase().slice(0, 40);
+  if (!code) return { error: 'أدخل كود الخصم' };
+  const rows = await one(`discount_codes?code=ilike.${encodeURIComponent(code)}&select=*`);
+  const dc = rows && rows[0];
+  if (!dc) return { error: 'كود الخصم غير صحيح' };
+  if (!dc.active) return { error: 'كود الخصم غير مفعّل' };
+  const now = new Date();
+  if (dc.starts_at && new Date(dc.starts_at) > now) return { error: 'كود الخصم لم يبدأ بعد' };
+  if (dc.expires_at && new Date(dc.expires_at) < now) return { error: 'انتهت صلاحية كود الخصم' };
+  if (dc.max_uses != null && dc.used_count >= dc.max_uses) return { error: 'استُنفد كود الخصم' };
+  return { dc, code: dc.code };
+}
 const clientErrIp = new Map();  /* حد بلاغات أخطاء المتصفح: 30/دقيقة لكل IP */
 const delReqIp = new Map();     /* حد طلبات حذف البيانات: 5/ساعة لكل IP */
 let lastDownAlert = 0;
@@ -1014,6 +1033,46 @@ async function api(req, res, u) {
       return json(res, 200, { account: rows[0] });
     }
     if (bam && method === 'DELETE') { guardCsrf(req); await sb(`bank_accounts?id=eq.${bam[1]}`, { method: 'DELETE' }); return json(res, 200, { ok: true }); }
+    /* ----- Task-44: أكواد الخصم (إدارة المزوّد) ----- */
+    if (p === '/api/provider/discount-codes' && method === 'GET') {
+      const rows = (await one('discount_codes?select=*&order=created_at.desc')) || [];
+      return json(res, 200, { codes: rows });
+    }
+    if (p === '/api/provider/discount-codes' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const code = String(b.code || '').trim().toUpperCase().slice(0, 40);
+      if (!/^[A-Z0-9_-]{2,40}$/.test(code)) return json(res, 400, { error: 'كود غير صالح (أحرف/أرقام إنجليزية 2-40)' });
+      const type = b.type === 'fixed' ? 'fixed' : 'percent';
+      const value = Number(b.value);
+      if (!Number.isFinite(value) || value < 0) return json(res, 400, { error: 'قيمة الخصم غير صالحة' });
+      if (type === 'percent' && value > 100) return json(res, 400, { error: 'النسبة يجب ألا تتجاوز 100' });
+      const ex = await one(`discount_codes?code=ilike.${encodeURIComponent(code)}&select=id`);
+      if (ex && ex.length) return json(res, 409, { error: 'الكود موجود مسبقًا' });
+      const max_uses = (b.max_uses != null && b.max_uses !== '') ? Math.max(1, parseInt(b.max_uses) || 0) : null;
+      const expires_at = b.expires_at ? new Date(b.expires_at).toISOString() : null;
+      const row = (await one('discount_codes', { method: 'POST', prefer: 'return=representation', body: { code, type, value, active: b.active !== false, max_uses, expires_at, description: String(b.description || '').trim().slice(0, 200) || null } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'discount.create', entity: 'discount_codes', entity_id: row.id, details: { code, type, value } } }).catch(() => {});
+      return json(res, 201, { code: row });
+    }
+    let dcm = p.match(/^\/api\/provider\/discount-codes\/([0-9a-f-]{36})$/);
+    if (dcm && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      if (b.active !== undefined) patch.active = !!b.active;
+      if (b.type !== undefined) patch.type = b.type === 'fixed' ? 'fixed' : 'percent';
+      if (b.value !== undefined) { const v = Number(b.value); if (!Number.isFinite(v) || v < 0 || (patch.type === 'percent' && v > 100)) return json(res, 400, { error: 'قيمة غير صالحة' }); patch.value = v; }
+      if (b.max_uses !== undefined) patch.max_uses = (b.max_uses != null && b.max_uses !== '') ? Math.max(1, parseInt(b.max_uses) || 0) : null;
+      if (b.expires_at !== undefined) patch.expires_at = b.expires_at ? new Date(b.expires_at).toISOString() : null;
+      if (b.description !== undefined) patch.description = String(b.description || '').trim().slice(0, 200) || null;
+      const rows = await one(`discount_codes?id=eq.${dcm[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows || !rows[0]) return json(res, 404, { error: 'الكود غير موجود' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'discount.update', entity: 'discount_codes', entity_id: dcm[1], details: patch } }).catch(() => {});
+      return json(res, 200, { code: rows[0] });
+    }
+    if (dcm && method === 'DELETE') {
+      guardCsrf(req); await sb(`discount_codes?id=eq.${dcm[1]}`, { method: 'DELETE' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'discount.delete', entity: 'discount_codes', entity_id: dcm[1], details: {} } }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/provider/payment-requests' && method === 'GET') {
       const status = u.searchParams.get('status');
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
@@ -1041,6 +1100,7 @@ async function api(req, res, u) {
       const upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
       let activated = null;
       if (pr.merchant_id) { const mrows = await one(`merchants?id=eq.${pr.merchant_id}`, { method: 'PATCH', prefer: 'return=representation', body: { plan: pr.plan, status: 'active', trial_ends_at: null } }); activated = mrows[0] || null; }
+      if (pr.discount_code) { const dcr = await one(`discount_codes?code=ilike.${encodeURIComponent(pr.discount_code)}&select=id,used_count`); if (dcr && dcr[0]) await sb(`discount_codes?id=eq.${dcr[0].id}`, { method: 'PATCH', body: { used_count: (dcr[0].used_count || 0) + 1 } }); }
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
     }
@@ -1514,6 +1574,20 @@ async function api(req, res, u) {
   if (p === '/api/public/bank-accounts' && method === 'GET') {
     return json(res, 200, { accounts: (await one('bank_accounts?active=eq.true&select=*&order=sort.asc,created_at.asc')) || [] });
   }
+  /* ----- Task-44: التحقق من كود الخصم (عام) ----- */
+  if (p === '/api/public/discount/validate' && method === 'POST') {
+    guardCsrf(req);
+    const ip = clientIp(req); const now = Date.now(); const rec = discountIp.get(ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 30) return json(res, 429, { error: 'محاولات كثيرة، حاول لاحقًا' }); rec.n++; discountIp.set(ip, rec);
+    const b = await readBody(req).catch(() => ({}));
+    const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
+    const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    const base = planAmount(plan, cycle);
+    const r = await findActiveDiscount(b.code);
+    if (r.error) return json(res, 400, { error: r.error });
+    const c = computeDiscount(r.dc, base);
+    return json(res, 200, { valid: true, code: r.dc.code, type: r.dc.type, value: Number(r.dc.value), original_amount: base, discount_amount: c.discount, final_amount: c.final, description: r.dc.description || null });
+  }
   if (p === '/api/public/payment-request' && method === 'POST') {
     guardCsrf(req);
     const ip = clientIp(req); const now = Date.now(); const rec = payReqIp.get(ip) || { n: 0, reset: now + 3600000 };
@@ -1523,14 +1597,16 @@ async function api(req, res, u) {
     const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
     const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
     if (!business || !contact) return json(res, 400, { error: 'اسم المنشأة ووسيلة التواصل مطلوبان' });
-    const amount = planAmount(plan, cycle);
+    const base = planAmount(plan, cycle);
+    let amount = base, discount_amount = 0, discount_code = null;
+    if (b.discount_code) { const r = await findActiveDiscount(b.discount_code); if (r.error) return json(res, 400, { error: r.error }); const c = computeDiscount(r.dc, base); amount = c.final; discount_amount = c.discount; discount_code = r.dc.code; }
     const transfer_ref = String(b.transfer_ref || '').trim().slice(0, 80);
     if (amount > 0 && !transfer_ref) return json(res, 400, { error: 'أدخل رقم الحوالة/المرجع للتحويل' });
     let receipt = null; if (typeof b.receipt_data === 'string' && b.receipt_data.length <= 560000 && /^data:image\//.test(b.receipt_data)) receipt = b.receipt_data;
     const merchant_id = (typeof b.merchant_id === 'string' && /^[0-9a-f-]{36}$/.test(b.merchant_id)) ? b.merchant_id : null;
-    const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: { merchant_id, business_name: business, contact, plan, billing_cycle: cycle, amount, currency: 'SAR', payer_name: String(b.payer_name || '').trim().slice(0, 120) || null, transfer_ref: transfer_ref || null, receipt_data: receipt, note: String(b.note || '').trim().slice(0, 500) || null, status: 'pending' } }))[0];
+    const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: { merchant_id, business_name: business, contact, plan, billing_cycle: cycle, amount, original_amount: base, discount_amount, discount_code, currency: 'SAR', payer_name: String(b.payer_name || '').trim().slice(0, 120) || null, transfer_ref: transfer_ref || null, receipt_data: receipt, note: String(b.note || '').trim().slice(0, 500) || null, status: 'pending' } }))[0];
     await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'payment_request', entity: 'payment_requests', entity_id: row.id, merchant_id, details: { plan, cycle, amount, ref: row.ref } } }).catch(() => {});
-    return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, status: 'pending' });
+    return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, discount_amount, discount_code, status: 'pending' });
   }
 
   /* ----- Task-42: التسجيل الذاتي للأنشطة الجديدة (طلب معلّق حتى موافقة المزوّد) ----- */

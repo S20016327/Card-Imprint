@@ -4,6 +4,7 @@ let CURRENT = null, currentPage = 'overview';
 let BILL_BANKS = [], billStatus = '';
 let USERS = [];
 let SIGNUPS = [], signupStatus = '';
+let DISCOUNTS = [];
 async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
@@ -29,6 +30,7 @@ function bindNav() {
   $('#bankAddBtn').addEventListener('click', () => showBankForm(null));
   $('#userAddBtn').addEventListener('click', () => showUserForm());
   $('#signupRefresh').addEventListener('click', loadSignups);
+  $('#discAddBtn').addEventListener('click', () => showDiscForm());
   $('#signupFilter').addEventListener('change', e => { signupStatus = e.target.value; loadSignups(); });
 }
 async function showPage(page) {
@@ -47,9 +49,10 @@ async function showPage(page) {
   if (page === 'billing') await loadBilling();
   if (page === 'users') await loadUsers();
   if (page === 'signups') await loadSignups();
+  if (page === 'discounts') await loadDiscounts();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'signups', 'users', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'discounts', 'signups', 'users', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -361,6 +364,52 @@ async function resetUserPw(id) {
 }
 async function toggleUser(u) { try { await api('/api/provider/users/' + u.id, { method: 'PATCH', body: { active: !u.active } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
 async function deleteUser(id) { if (!confirm(t('users.deleteConfirm'))) return; try { await api('/api/provider/users/' + id, { method: 'DELETE' }); toast(t('users.deleted'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
+/* ----- Task-44: أكواد الخصم ----- */
+async function loadDiscounts() {
+  $('#discStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#discBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try {
+    const r = await api('/api/provider/discount-codes'); DISCOUNTS = r.codes || [];
+    const active = DISCOUNTS.filter(x => x.active).length, used = DISCOUNTS.reduce((a, x) => a + (x.used_count || 0), 0);
+    $('#discStats').innerHTML = stat(t('disc.statTotal'), DISCOUNTS.length, t('disc.sub'), '🎟️') + stat(t('disc.statActive'), active, t('disc.active'), '✅') + stat(t('disc.statUsed'), used, t('disc.uses'), '🔁');
+    renderDiscounts();
+  } catch (e) { $('#discBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+function discValue(x) { return x.type === 'percent' ? num(x.value) + '٪' : num(x.value) + ' ' + t('bill.sar'); }
+function renderDiscounts() {
+  const head = `<thead><tr><th>${t('disc.thCode')}</th><th>${t('disc.thValue')}</th><th>${t('disc.thUses')}</th><th>${t('disc.thStatus')}</th><th>${t('disc.thExpiry')}</th><th></th></tr></thead>`;
+  const body = DISCOUNTS.map(x => {
+    const uses = (x.used_count || 0) + (x.max_uses != null ? ' / ' + x.max_uses : ' / ∞');
+    const actions = `<button class="btn xs ghost d-toggle" data-id="${x.id}">${x.active ? t('bill.deactivate') : t('bill.activate')}</button><button class="btn xs danger d-del" data-id="${x.id}">${t('bill.delete')}</button>`;
+    return `<tr><td class="mono name">${esc(x.code)}${x.description ? '<div class="mini">' + esc(x.description) + '</div>' : ''}</td><td>${badge(discValue(x), x.type === 'percent' ? 'info' : 'gold')}</td><td class="mini mono">${uses}</td><td>${x.active ? badge(t('disc.active'), 'ok') : badge(t('disc.inactive'), 'neutral')}</td><td class="mini">${x.expires_at ? fmtDateTime(x.expires_at) : '—'}</td><td class="rowactions">${actions}</td></tr>`;
+  }).join('');
+  $('#discBody').innerHTML = `<table class="data" style="min-width:760px">${head}<tbody>${body || `<tr><td colspan="6"><div class="empty">${t('disc.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#discBody .d-toggle').forEach(b => b.onclick = () => { const x = DISCOUNTS.find(rr => rr.id === b.dataset.id); if (x) toggleDisc(x); });
+  $$('#discBody .d-del').forEach(b => b.onclick = () => deleteDisc(b.dataset.id));
+}
+function showDiscForm() {
+  const ov = billModal(`<h3 style="margin-bottom:14px">${t('disc.add')}</h3>
+    <div class="field"><label>${t('disc.code')}</label><input id="dcCode" class="ltr" placeholder="CR27" maxlength="40" style="text-transform:uppercase"></div>
+    <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="field"><label>${t('disc.type')}</label><select id="dcType"><option value="percent">${t('disc.percent')}</option><option value="fixed">${t('disc.fixed')}</option></select></div>
+      <div class="field"><label>${t('disc.value')}</label><input id="dcValue" class="ltr" type="number" min="0" step="0.01" placeholder="27"></div>
+    </div>
+    <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="field"><label>${t('disc.maxUses')}</label><input id="dcMax" class="ltr" type="number" min="1" placeholder="${t('disc.unlimited')}"></div>
+      <div class="field"><label>${t('disc.expires')}</label><input id="dcExp" class="ltr" type="date"></div>
+    </div>
+    <div class="field"><label>${t('disc.desc')}</label><input id="dcDesc" maxlength="200" placeholder="${t('disc.descPh')}"></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="dcCreate">${t('disc.create')}</button><button class="btn ghost" id="dcCancel">${t('bill.cancel')}</button></div>
+    <div id="dcResult" style="margin-top:12px"></div>`);
+  ov.querySelector('#dcCancel').onclick = () => ov.remove();
+  ov.querySelector('#dcCreate').onclick = async () => {
+    const body = { code: ov.querySelector('#dcCode').value.trim(), type: ov.querySelector('#dcType').value, value: ov.querySelector('#dcValue').value, max_uses: ov.querySelector('#dcMax').value, expires_at: ov.querySelector('#dcExp').value, description: ov.querySelector('#dcDesc').value.trim() };
+    if (!body.code || body.value === '') return toast(t('disc.needFields'), 'bad');
+    try { await api('/api/provider/discount-codes', { method: 'POST', body }); toast(t('disc.created'), 'ok'); ov.remove(); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); }
+  };
+}
+async function toggleDisc(x) { try { await api('/api/provider/discount-codes/' + x.id, { method: 'PATCH', body: { active: !x.active } }); toast(t('disc.updated'), 'ok'); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); } }
+async function deleteDisc(id) { if (!confirm(t('disc.deleteConfirm'))) return; try { await api('/api/provider/discount-codes/' + id, { method: 'DELETE' }); toast(t('disc.deleted'), 'ok'); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); } }
 /* ----- Task-42: طلبات التسجيل الذاتي (مراجعة → موافقة/رفض) ----- */
 async function loadSignups() {
   $('#signupStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
