@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="rf.title">دعوة صديق · بصمة ابداع</title>
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/portal.css?v=34">
+<link rel="stylesheet" href="/assets/css/skin.css?v=34">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#135643">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=34"></script>
+</head>
+<body>
+<div class="public-wrap">
+  <div class="public-card" style="position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">EN</button>
+    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة ابداع"><h1 id="rMerchant">…</h1><p data-i18n="rf.title">دعوة صديق 🤝</p></div>
+    <div class="bd">
+      <div id="rAlert"></div>
+      <div id="rLoading" class="skeleton" style="height:120px"></div>
+      <div id="rIntro" class="hidden" style="text-align:center;margin-bottom:14px"><div style="font-size:46px">🤝</div><p id="rIntroText" style="font-weight:600"></p></div>
+      <form id="rForm" class="hidden">
+        <div class="field"><label data-i18n="rf.name">اسمك *</label><input type="text" id="rName" required></div>
+        <div class="formgrid">
+          <div class="field"><label data-i18n="rf.phone">الجوال</label><input type="tel" id="rPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
+          <div class="field"><label data-i18n="rf.email">البريد</label><input type="email" id="rEmail" dir="ltr" placeholder="name@example.com"></div>
+        </div>
+        <button class="btn block" type="submit" id="rSubmit" data-i18n="rf.submit">انضمام وإنشاء كرتي</button>
+      </form>
+    </div>
+    <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/shared.js?v=34"></script>
+<script>
+applyLang(); bindLang();
+const code = location.pathname.split('/').filter(Boolean).pop();
+let REF = null;
+function renderRef() {
+  if (!REF) return;
+  $('#rMerchant').textContent = REF.merchant.name;
+  $('#rIntroText').textContent = t('rf.intro', { from: REF.referrer_name, m: REF.merchant.name });
+}
+function onLangChange() { renderRef(); }
+async function load() {
+  try {
+    REF = await api(`/api/public/ref/${code}`);
+    renderRef();
+    $('#rLoading').classList.add('hidden');
+    if (REF.status !== 'pending') {
+      $('#rAlert').innerHTML = '<div class="alert warn">' + esc(t('rf.used')) + '</div>';
+      return;
+    }
+    $('#rIntro').classList.remove('hidden'); $('#rForm').classList.remove('hidden');
+  } catch (e) {
+    $('#rLoading').classList.add('hidden');
+    $('#rAlert').innerHTML = '<div class="alert bad">' + esc(e.status === 404 ? t('rf.invalid') : e.message) + '</div>';
+  }
+}
+$('#rForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#rAlert').innerHTML = ''; $('#rSubmit').disabled = true;
+  try {
+    const r = await api(`/api/public/ref/${code}/join`, { method: 'POST', body: { first_name: $('#rName').value, phone: $('#rPhone').value, email: $('#rEmail').value } });
+    toast(t('rf.done'), 'ok');
+    setTimeout(() => { location.href = r.redirect; }, 700);
+  } catch (err) { $('#rAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; $('#rSubmit').disabled = false; }
+});
+load();
+</script>
+</body>
+</html>

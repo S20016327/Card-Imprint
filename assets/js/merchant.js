@@ -2,7 +2,7 @@
 /* Merchant Console — bilingual (AR default / EN toggle), Latin numbers */
 let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CAMPAIGNS = [], ANALYTICS = null;
 let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
-const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨' };
+const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️' };
 const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
 
 async function init() {
@@ -13,7 +13,7 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'plan', 'tickets'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'growth', 'plan', 'tickets'];
 function initialMerchantPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return MERCHANT_PAGES.includes(h) ? h : 'overview';
@@ -65,6 +65,7 @@ async function showPage(page) {
   if (page === 'campaigns') renderCampaigns();
   if (page === 'team') await loadTeam();
   if (page === 'api') await loadApi();
+  if (page === 'growth') await renderGrowth();
   if (page === 'plan') renderPlan();
   if (page === 'tickets') await loadMerchantTickets();
 }
@@ -588,6 +589,134 @@ async function loadCampChannels() {
     box.innerHTML = `<div class="alert ${channels.whatsapp || channels.email ? 'ok' : 'warn'}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${chip(t('camp.chWhatsapp'), channels.whatsapp)} ${chip(t('camp.chEmail'), channels.email)} ${!channels.whatsapp && !channels.email ? '<span class="mini">' + t('camp.noChannel') + '</span>' : ''}</div>`;
   } catch { box.innerHTML = ''; }
 }
+/* ----- الدفعة 2: النمو الفيروسي (بوابة المتجر) ----- */
+let gwBound = false, gwTab = 'gift';
+async function renderGrowth() {
+  if (!gwBound) {
+    gwBound = true;
+    $$('#gwTabs button').forEach(b => b.addEventListener('click', () => {
+      $$('#gwTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active');
+      $$('.gwpane').forEach(p => p.classList.remove('active')); $('#gw-' + b.dataset.gw).classList.add('active');
+      gwTab = b.dataset.gw; gwLoad(gwTab);
+    }));
+  }
+  gwLoad(gwTab);
+}
+function gwGate(el) { el.innerHTML = `<div class="alert warn">${t('gw.gate')}</div>`; }
+function gwLoad(tab) {
+  if (tab === 'gift') return gwGift();
+  if (tab === 'challenge') return gwChallenge();
+  if (tab === 'referral') return gwReferral();
+  if (tab === 'reward') return gwReward();
+}
+function gwStat(n, l) { return `<div class="gwstat"><div class="n mono">${num(n)}</div><div class="l">${l}</div></div>`; }
+/* --- إهداء --- */
+async function gwGift() {
+  const el = $('#gw-gift');
+  if (!FEATURES.gift_stamps) return gwGate(el);
+  el.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r; try { r = await api('/api/merchant/gifts'); } catch (e) { el.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const st = r.stats || {};
+  const stMap = { pending: ['warn', t('gw.stPending')], accepted: ['ok', t('gw.stAccepted')], expired: ['neutral', t('gw.stExpired')], revoked: ['bad', t('gw.stRevoked')] };
+  const rows = (r.rows || []).map(g => { const sb = stMap[g.status] || ['neutral', g.status]; return `<tr><td class="name">${esc(g.from_name)}</td><td>${esc(g.to_name || g.accepted_name || '—')}</td><td>${badge(sb[1], sb[0])}</td><td class="mini">${fmtDateTime(g.created_at)}</td></tr>`; }).join('');
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="hd"><h3>${t('gw.giftTitle')}</h3><span class="sub">${t('gw.giftSub')}</span></div><div class="bd">
+    <div class="gwstats">${gwStat(st.total, t('gw.giftTotal'))}${gwStat(st.pending, t('gw.giftPending'))}${gwStat(st.accepted, t('gw.giftAccepted'))}${gwStat((st.accept_rate || 0) + '%', t('gw.giftRate'))}</div>
+    <div class="tablewrap"><table class="data" style="min-width:480px"><thead><tr><th>${t('gw.giftFrom')}</th><th>${t('gw.giftTo')}</th><th>${t('gw.giftStatus')}</th><th>${t('gw.giftWhen')}</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><div class="empty">${t('gw.giftNone')}</div></td></tr>`}</tbody></table></div>
+  </div></div>`;
+}
+/* --- تحديات --- */
+async function gwChallenge() {
+  const el = $('#gw-challenge');
+  if (!FEATURES.group_challenges) return gwGate(el);
+  el.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r; try { r = await api('/api/merchant/challenges'); } catch (e) { el.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const stMap = { active: ['ok', t('gw.chActive')], completed: ['gold', t('gw.chCompleted')], cancelled: ['neutral', t('gw.chCancelledSt')] };
+  const rows = (r.rows || []).map(c => { const sb = stMap[c.status] || ['neutral', c.status]; const pct = c.goal ? Math.min(100, Math.round((c.progress || 0) / c.goal * 100)) : 0;
+    return `<tr><td class="name">${esc(c.name)}<div class="mini">${esc(c.reward_text || '')}</div></td><td class="mono">${num(c.progress || 0)} / ${num(c.goal)}<div class="gwbar"><i style="width:${pct}%"></i></div></td><td class="mono">${num(c.members || 0)}</td><td>${badge(sb[1], sb[0])}</td><td class="mini">${fmtDate(c.ends_at)}</td><td class="rowactions"><button class="btn xs ghost" data-chview="${c.id}">${t('gw.chView')}</button>${c.status === 'active' ? `<button class="btn xs danger" data-chcancel="${c.id}">${t('gw.chCancel')}</button>` : ''}</td></tr>`; }).join('');
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="hd"><h3>${t('gw.chCreate')}</h3><span class="sub">${t('gw.chSub')}</span></div><div class="bd">
+    <form id="gwChForm" class="formgrid">
+      <div class="field"><label>${t('gw.chName')}</label><input id="gwChName" required placeholder="${t('gw.chNamePh')}"></div>
+      <div class="field"><label>${t('gw.chGoal')}</label><input id="gwChGoal" type="number" min="10" max="1000" value="50" required></div>
+      <div class="field"><label>${t('gw.chReward')}</label><input id="gwChReward" placeholder="${t('gw.chRewardPh')}"></div>
+      <div class="field"><label>${t('gw.chDays')}</label><input id="gwChDays" type="number" min="7" max="90" value="30"></div>
+    </form><button class="btn" id="gwChAdd" style="margin-top:10px">${t('gw.chAdd')}</button><div id="gwChResult" style="margin-top:10px"></div>
+  </div></div>
+  <div class="card"><div class="hd"><h3>${t('gw.chList')}</h3></div><div class="bd"><div class="tablewrap"><table class="data" style="min-width:640px"><thead><tr><th>${t('gw.chName')}</th><th>${t('gw.chProgress')}</th><th>${t('gw.chMembers')}</th><th>${t('f.status')}</th><th>${t('gw.chEnds')}</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty">${t('gw.chNone')}</div></td></tr>`}</tbody></table></div></div></div>
+  <div id="gwChDetail" style="margin-top:16px"></div>`;
+  $('#gwChAdd').addEventListener('click', gwChCreate);
+  $$('#gw-challenge [data-chview]').forEach(b => b.addEventListener('click', () => gwChView(b.dataset.chview)));
+  $$('#gw-challenge [data-chcancel]').forEach(b => b.addEventListener('click', () => gwChCancel(b.dataset.chcancel)));
+}
+async function gwChCreate() {
+  try {
+    await api('/api/merchant/challenges', { method: 'POST', body: { name: $('#gwChName').value, goal: Number($('#gwChGoal').value), reward_text: $('#gwChReward').value, days: Number($('#gwChDays').value) } });
+    toast(t('gw.chCreated'), 'ok'); gwChallenge();
+  } catch (e) { $('#gwChResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+async function gwChView(id) {
+  const el = $('#gwChDetail'); el.innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  try {
+    const r = await api('/api/merchant/challenges/' + id);
+    const lb = (r.leaderboard || []).map(x => `<tr><td class="mono">${x.rank}</td><td class="name">${esc(x.name)}</td><td class="mono">${num(x.stamps)}</td></tr>`).join('');
+    el.innerHTML = `<div class="card"><div class="hd"><h3>${t('gw.chLeader')} — ${esc(r.challenge.name)}</h3></div><div class="bd"><div class="tablewrap"><table class="data" style="min-width:360px"><thead><tr><th>${t('gw.chRank')}</th><th>${t('f.name')}</th><th>${t('gw.chStamps')}</th></tr></thead><tbody>${lb || `<tr><td colspan="3"><div class="empty">${t('gw.chNone')}</div></td></tr>`}</tbody></table></div></div></div>`;
+  } catch (e) { el.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+async function gwChCancel(id) {
+  const ok = await confirmDialog({ title: t('gw.chCancel'), body: t('gw.chCancelled'), okLabel: t('gw.chCancel'), danger: true });
+  if (!ok) return;
+  try { await api('/api/merchant/challenges/' + id + '/cancel', { method: 'POST', body: {} }); toast(t('gw.chCancelled'), 'ok'); gwChallenge(); } catch (e) { toast(e.message, 'bad'); }
+}
+/* --- إحالة --- */
+async function gwReferral() {
+  const el = $('#gw-referral');
+  if (!FEATURES.referrals) return gwGate(el);
+  el.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r; try { r = await api('/api/merchant/referrals'); } catch (e) { el.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const st = r.stats || {};
+  const stMap = { pending: ['warn', t('gw.refPending')], joined: ['info', t('gw.refJoinedSt')], visited: ['info', t('gw.refVisitedSt')], rewarded: ['ok', t('gw.refRewardedSt')] };
+  const rows = (r.rows || []).map(x => { const sb = stMap[x.status] || ['neutral', x.status]; return `<tr><td class="name">${esc(x.referrer_name)}</td><td>${esc(x.referee_name || '—')}</td><td class="mono mini" dir="ltr">${esc(x.code)}</td><td>${badge(sb[1], sb[0])}</td><td class="mini">${fmtDateTime(x.created_at)}</td></tr>`; }).join('');
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="hd"><h3>${t('gw.refTitle')}</h3><span class="sub">${t('gw.refSub')}</span></div><div class="bd">
+    <div class="alert ok" style="margin-bottom:14px">${t('gw.refSettings')}</div>
+    <div class="gwstats">${gwStat(st.total, t('gw.refTotal'))}${gwStat(st.joined, t('gw.refJoined'))}${gwStat(st.visited, t('gw.refVisited'))}${gwStat(st.rewarded, t('gw.refRewarded'))}</div>
+    <div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('gw.giftFrom')}</th><th>${t('gw.refReferee')}</th><th>${t('gw.refCode')}</th><th>${t('gw.refStatus')}</th><th>${t('gw.refWhen')}</th></tr></thead><tbody>${rows || `<tr><td colspan="5"><div class="empty">${t('gw.refNone')}</div></td></tr>`}</tbody></table></div>
+  </div></div>`;
+}
+/* --- سوق المكافآت --- */
+async function gwReward() {
+  const el = $('#gw-reward');
+  if (!FEATURES.rewards_market) return gwGate(el);
+  el.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r, red; try { r = await api('/api/merchant/rewards'); red = await api('/api/merchant/rewards/redemptions'); } catch (e) { el.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const catOpts = ['drinks', 'food', 'merch', 'other'].map(c => `<option value="${c}">${t('gw.rwCat' + c.charAt(0).toUpperCase() + c.slice(1))}</option>`).join('');
+  const items = (r.rows || []).map(x => `<tr><td class="name">${esc(x.icon)} ${esc(x.name)}<div class="mini">${esc(x.description || '')}</div></td><td class="mono">${num(x.cost)}</td><td>${x.active ? badge(t('gw.rwActive'), 'ok') : badge(t('gw.rwInactive'), 'neutral')}</td><td class="rowactions"><button class="btn xs ghost" data-rwtoggle="${x.id}" data-active="${x.active ? 1 : 0}">${x.active ? t('gw.rwInactive') : t('gw.rwActive')}</button><button class="btn xs danger" data-rwdel="${x.id}">${t('gw.rwDelete')}</button></td></tr>`).join('');
+  const reds = (red.rows || []).map(x => `<tr><td class="name">${esc(x.customer_name)}</td><td>${esc(x.reward_icon)} ${esc(x.reward_name)}</td><td class="mono mini" dir="ltr">${esc(x.code)}</td><td>${x.status === 'fulfilled' ? badge(t('gw.rwFulfilled'), 'ok') : badge(t('gw.stPending'), 'warn')}</td><td class="rowactions">${x.status === 'pending' ? `<button class="btn xs" data-rwfulfill="${x.id}">${t('gw.rwFulfill')}</button>` : ''}</td></tr>`).join('');
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="hd"><h3>${t('gw.rwCreate')}</h3><span class="sub">${t('gw.rwSub')}</span></div><div class="bd">
+    <form id="gwRwForm" class="formgrid">
+      <div class="field"><label>${t('gw.rwName')}</label><input id="gwRwName" required placeholder="${t('gw.rwNamePh')}"></div>
+      <div class="field"><label>${t('gw.rwCost')}</label><input id="gwRwCost" type="number" min="1" max="200" value="3" required></div>
+      <div class="field"><label>${t('gw.rwIcon')}</label><input id="gwRwIcon" value="🎁" maxlength="4"></div>
+      <div class="field"><label>${t('gw.rwCat')}</label><select id="gwRwCat">${catOpts}</select></div>
+      <div class="field"><label>${t('gw.rwDesc')}</label><input id="gwRwDesc"></div>
+      <div class="field"><label>${t('gw.rwLimit')}</label><input id="gwRwLimit" type="number" min="1"></div>
+    </form><button class="btn" id="gwRwAdd" style="margin-top:10px">${t('gw.rwAdd')}</button><div id="gwRwResult" style="margin-top:10px"></div>
+  </div></div>
+  <div class="card" style="margin-bottom:16px"><div class="hd"><h3>${t('gw.rwList')}</h3></div><div class="bd"><div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('gw.rwReward')}</th><th>${t('gw.rwCostCol')}</th><th>${t('f.status')}</th><th></th></tr></thead><tbody>${items || `<tr><td colspan="4"><div class="empty">${t('gw.rwNone')}</div></td></tr>`}</tbody></table></div></div></div>
+  <div class="card"><div class="hd"><h3>${t('gw.rwRedemptions')}</h3></div><div class="bd"><div class="tablewrap"><table class="data" style="min-width:560px"><thead><tr><th>${t('gw.rwCustomer')}</th><th>${t('gw.rwReward')}</th><th>${t('gw.rwCode')}</th><th>${t('f.status')}</th><th></th></tr></thead><tbody>${reds || `<tr><td colspan="5"><div class="empty">${t('gw.rwRedNone')}</div></td></tr>`}</tbody></table></div></div></div>`;
+  $('#gwRwAdd').addEventListener('click', gwRwCreate);
+  $$('#gw-reward [data-rwtoggle]').forEach(b => b.addEventListener('click', () => gwRwToggle(b.dataset.rwtoggle, b.dataset.active === '1')));
+  $$('#gw-reward [data-rwdel]').forEach(b => b.addEventListener('click', () => gwRwDelete(b.dataset.rwdel)));
+  $$('#gw-reward [data-rwfulfill]').forEach(b => b.addEventListener('click', () => gwRwFulfill(b.dataset.rwfulfill)));
+}
+async function gwRwCreate() {
+  try {
+    await api('/api/merchant/rewards', { method: 'POST', body: { name: $('#gwRwName').value, cost: Number($('#gwRwCost').value), icon: $('#gwRwIcon').value, category: $('#gwRwCat').value, description: $('#gwRwDesc').value, daily_limit: $('#gwRwLimit').value ? Number($('#gwRwLimit').value) : null } });
+    toast(t('gw.rwCreated'), 'ok'); gwReward();
+  } catch (e) { $('#gwRwResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+async function gwRwToggle(id, active) { try { await api('/api/merchant/rewards/' + id, { method: 'PUT', body: { active: !active } }); toast(t('gw.rwSaved'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
+async function gwRwDelete(id) { const ok = await confirmDialog({ title: t('gw.rwDelete'), body: t('gw.rwConfirmDel'), okLabel: t('gw.rwDelete'), danger: true }); if (!ok) return; try { await api('/api/merchant/rewards/' + id, { method: 'DELETE' }); toast(t('gw.rwDeleted'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
+async function gwRwFulfill(id) { try { await api('/api/merchant/rewards/redemptions/' + id + '/fulfill', { method: 'POST', body: {} }); toast(t('gw.rwFulfilled'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
+
 function renderPlan() {
   $('#planCard').innerHTML = `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1"><div class="sectiontitle">${t('plan.current')}</div><div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${planName(MERCHANT.plan)} <span class="mono" style="font-size:16px;color:var(--gold-deep)">${PLAN_PRICE[MERCHANT.plan] || ''}${t('plan.perMo')}</span></div><div class="mini">${t('plan.status')} ${merchantStatus(MERCHANT.status)[0]}${MERCHANT.status === 'trial' ? ' · ' + t('plan.trial') : ''}</div></div><a class="btn gold" href="/pay${MERCHANT.id ? '?merchant=' + MERCHANT.id : ''}" style="text-decoration:none">${t('plan.upgrade')}</a></div>`;
   $('#featureGrid').innerHTML = Object.keys(FEAT_ICON).map(k => { const on = !!FEATURES[k]; return `<div class="feature ${on ? '' : 'locked'}"><span class="ic">${FEAT_ICON[k]}</span><div><div class="t">${t('feat.' + k)}</div><div class="d">${t('feat.' + k + 'D')}</div></div><span class="lock">${on ? '✅' : '🔒'}</span></div>`; }).join('');

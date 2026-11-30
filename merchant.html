@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=33">
-<link rel="stylesheet" href="/assets/css/skin.css?v=33">
-<link rel="stylesheet" href="/assets/css/geo.css?v=33">
+<link rel="stylesheet" href="/assets/css/console.css?v=34">
+<link rel="stylesheet" href="/assets/css/skin.css?v=34">
+<link rel="stylesheet" href="/assets/css/geo.css?v=34">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=33"></script>
+<script src="/assets/js/skin.js?v=34"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -87,6 +87,10 @@
       <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
       <a href="#api" data-page="api"><span class="ic">🔌</span> <span data-i18n="nav.api">التكامل</span></a>
       <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
+    </nav>
+    <div class="side-section" data-i18n="nav.growthSection">النمو الفيروسي</div>
+    <nav class="side-nav">
+      <a href="#growth" data-page="growth"><span class="ic">🚀</span> <span data-i18n="nav.growth">النمو الفيروسي</span></a>
     </nav>
     <div class="side-section" data-i18n="nav.support">الدعم</div>
     <nav class="side-nav">
@@ -247,6 +251,24 @@
         </div>
       </section>
 
+      <!-- VIRAL GROWTH (Batch 2) -->
+      <section class="page" id="page-growth">
+        <div class="card" style="margin-bottom:16px"><div class="bd">
+          <h3 style="margin:0 0 4px" data-i18n="gw.title">النمو الفيروسي</h3>
+          <div class="mini" data-i18n="gw.sub">أدوات نمو حصرية يفعّلها المزود لمتجرك.</div>
+          <div class="tabs" id="gwTabs" style="margin-top:14px">
+            <button data-gw="gift" class="active" data-i18n="gw.tabGift">إهداء ختم</button>
+            <button data-gw="challenge" data-i18n="gw.tabChallenge">تحديات جماعية</button>
+            <button data-gw="referral" data-i18n="gw.tabReferral">إحالة ثنائية</button>
+            <button data-gw="reward" data-i18n="gw.tabReward">سوق المكافآت</button>
+          </div>
+        </div></div>
+        <div class="gwpane active" id="gw-gift"></div>
+        <div class="gwpane" id="gw-challenge"></div>
+        <div class="gwpane" id="gw-referral"></div>
+        <div class="gwpane" id="gw-reward"></div>
+      </section>
+
       <!-- PLAN -->
       <section class="page" id="page-plan">
         <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
@@ -321,9 +343,9 @@
   <div class="ft"><button class="btn" id="mtTicketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="mtTicketDCloseTicket" data-i18n="tickets.closeTicket">إغلاق التذكرة</button><button class="btn ghost" id="mtTicketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=33"></script>
-<script src="/assets/js/geo.js?v=33"></script>
-<script src="/assets/js/merchant.js?v=33"></script>
-<script src="/assets/js/monitor.js?v=33"></script>
+<script src="/assets/js/console.js?v=34"></script>
+<script src="/assets/js/geo.js?v=34"></script>
+<script src="/assets/js/merchant.js?v=34"></script>
+<script src="/assets/js/monitor.js?v=34"></script>
 </body>
 </html>

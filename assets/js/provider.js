@@ -712,7 +712,7 @@ async function loadMerchants() {
 }
 function bindDrawer() {
   $('#mdClose').addEventListener('click', () => drawer('mDrawer', false));
-  $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); }));
+  $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); if (b.dataset.tab === 'features') loadMerchantFeatures(); }));
 }
 async function openMerchant(id) { const r = await api('/api/provider/merchants?limit=200&include_archived=1'); CURRENT = r.rows.find(x => x.id === id); if (!CURRENT) { toast(t('toast.notFound'), 'bad'); return; } renderMerchantDrawer(); drawer('mDrawer', true); }
 function renderMerchantDrawer() {
@@ -742,6 +742,7 @@ function renderMerchantDrawer() {
   $('#mdSave').addEventListener('click', saveMerchant);
   loadProviderBranches(); loadCardArt();
   $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  $('#mdFeatures').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdAccess').innerHTML = `<div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
   $('#mdReissue').addEventListener('click', reissueCode);
   if (x.archived) {
@@ -762,6 +763,47 @@ async function reissueCode() { try { const r = await api('/api/provider/merchant
 async function loadMerchantCustomers() {
   const r = await api('/api/provider/merchants/' + CURRENT.id + '/customers');
   $('#mdCustomers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('f.name')}</th><th>${t('th.status')}</th><th>${t('th.tier')}</th><th>${t('th.stamps')}</th><th>${t('th.source')}</th></tr></thead><tbody>${r.rows.map(c => `<tr><td class="name">${esc(c.first_name)}</td><td>${statusBadge(c.status)}</td><td>${tierBadge(c.tier)}</td><td class="mono">${num(c.stamps_count)}</td><td class="mini">${esc(sourceLabel(c.source))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('md.noCustomers')}</div></td></tr>`}</tbody></table></div>`;
+}
+/* ----- الدفعة 2: حوكمة الميزات الحصرية لكل تاجر ----- */
+const VIRAL_KEYS = ['gift_stamps', 'group_challenges', 'referrals', 'rewards_market'];
+async function loadMerchantFeatures() {
+  $('#mdFeatures').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r; try { r = await api('/api/provider/merchants/' + CURRENT.id + '/features'); } catch (e) { $('#mdFeatures').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const eff = r.effective || {}, def = r.plan_defaults || {}, ov = {}; (r.overrides || []).forEach(o => ov[o.feature_key] = o);
+  const cards = VIRAL_KEYS.map(k => {
+    const cat = (r.catalog || {})[k] || {}; const on = !!eff[k]; const o = ov[k];
+    const mode = o ? o.mode : 'auto';
+    const expired = o && o.expires_at && new Date(o.expires_at) < new Date();
+    const stateLabel = o && !expired ? (o.mode === 'grant' ? t('pvfeat.granted') : t('pvfeat.revoked')) : t('pvfeat.inherited');
+    const stateCls = o && !expired ? (o.mode === 'grant' ? 'ok' : 'bad') : 'gold';
+    return `<div class="card" style="margin-bottom:12px"><div class="bd">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <strong style="font-size:15px">${esc(cat.ar || featLabel(k))}</strong>
+        ${badge(on ? t('pvfeat.on') : t('pvfeat.off'), on ? 'ok' : 'bad')}
+        ${badge(stateLabel, stateCls)}
+        ${expired ? badge(t('pvfeat.expired'), 'warn') : ''}
+        <span class="mini" style="margin-inline-start:auto">${t('pvfeat.planDefault')}: ${def[k] ? '✓' : '—'} · ${t('pvfeat.addon')} ${cat.addon || '—'} ${t('pvfeat.sar')}</span>
+      </div>
+      <div class="mini" style="margin-bottom:10px">${esc(cat.desc_ar || '')}</div>
+      <div class="formgrid">
+        <div class="field"><label>${t('pvfeat.mode')}</label><select data-fmode="${k}"><option value="auto" ${mode === 'auto' ? 'selected' : ''}>${t('pvfeat.auto')}</option><option value="grant" ${mode === 'grant' ? 'selected' : ''}>${t('pvfeat.grant')}</option><option value="revoke" ${mode === 'revoke' ? 'selected' : ''}>${t('pvfeat.revoke')}</option></select></div>
+        <div class="field"><label>${t('pvfeat.expires')}</label><input type="date" data-fexp="${k}" value="${o && o.expires_at ? String(o.expires_at).slice(0, 10) : ''}"></div>
+      </div>
+      <div class="field"><label>${t('pvfeat.note')}</label><input data-fnote="${k}" value="${esc(o && o.note || '')}" placeholder="${t('pvfeat.notePh')}"></div>
+      <button class="btn sm" data-fsave="${k}">${t('pvfeat.save')}</button>
+    </div></div>`;
+  }).join('');
+  $('#mdFeatures').innerHTML = `<div class="sectiontitle">${t('pvfeat.title')}</div><div class="mini" style="margin-bottom:14px">${t('pvfeat.sub')}</div>${cards}`;
+  $$('#mdFeatures [data-fsave]').forEach(b => b.addEventListener('click', () => saveMerchantFeature(b.dataset.fsave)));
+}
+async function saveMerchantFeature(k) {
+  const mode = $(`#mdFeatures [data-fmode="${k}"]`).value;
+  const exp = $(`#mdFeatures [data-fexp="${k}"]`).value;
+  const note = $(`#mdFeatures [data-fnote="${k}"]`).value;
+  try {
+    await api('/api/provider/merchants/' + CURRENT.id + '/features', { method: 'PUT', body: { feature_key: k, mode, expires_at: exp || null, note } });
+    toast(t('pvfeat.saved'), 'ok'); await loadMerchantFeatures();
+  } catch (e) { toast(e.message, 'bad'); }
 }
 let obPicker = null;
 function bindOnboard() {

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="gf.title">هدية ختم · بصمة ابداع</title>
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/portal.css?v=34">
+<link rel="stylesheet" href="/assets/css/skin.css?v=34">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#135643">
+<script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
+<script src="/assets/js/skin.js?v=34"></script>
+</head>
+<body>
+<div class="public-wrap">
+  <div class="public-card" style="position:relative">
+    <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">EN</button>
+    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة ابداع"><h1 id="gMerchant">…</h1><p data-i18n="gf.title">هدية ختم 🎁</p></div>
+    <div class="bd">
+      <div id="gAlert"></div>
+      <div id="gLoading" class="skeleton" style="height:120px"></div>
+      <div id="gIntro" class="hidden" style="text-align:center;margin-bottom:14px"><div style="font-size:46px">🎁</div><p id="gIntroText" style="font-weight:600"></p><p id="gTo" class="small muted"></p></div>
+      <form id="gForm" class="hidden">
+        <div class="field"><label data-i18n="gf.name">اسمك *</label><input type="text" id="gName" required></div>
+        <div class="formgrid">
+          <div class="field"><label data-i18n="gf.phone">الجوال</label><input type="tel" id="gPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
+          <div class="field"><label data-i18n="gf.email">البريد</label><input type="email" id="gEmail" dir="ltr" placeholder="name@example.com"></div>
+        </div>
+        <button class="btn block" type="submit" id="gSubmit" data-i18n="gf.submit">استلام وإنشاء كرتي</button>
+      </form>
+    </div>
+    <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/assets/js/shared.js?v=34"></script>
+<script>
+applyLang(); bindLang();
+const token = location.pathname.split('/').filter(Boolean).pop();
+let GIFT = null;
+function renderGift() {
+  if (!GIFT) return;
+  $('#gMerchant').textContent = GIFT.merchant.name;
+  $('#gIntroText').textContent = t('gf.intro', { from: GIFT.from_name, m: GIFT.merchant.name });
+  $('#gTo').textContent = GIFT.to_name ? t('gf.to', { n: GIFT.to_name }) : '';
+}
+function onLangChange() { renderGift(); }
+async function load() {
+  try {
+    GIFT = await api(`/api/public/gift/${token}`);
+    renderGift();
+    $('#gLoading').classList.add('hidden');
+    if (GIFT.status !== 'pending') {
+      const msg = GIFT.status === 'accepted' ? t('gf.accepted') : GIFT.status === 'expired' ? t('gf.expired') : t('gf.invalid');
+      $('#gAlert').innerHTML = '<div class="alert warn">' + esc(msg) + '</div>';
+      return;
+    }
+    $('#gIntro').classList.remove('hidden'); $('#gForm').classList.remove('hidden');
+  } catch (e) {
+    $('#gLoading').classList.add('hidden');
+    $('#gAlert').innerHTML = '<div class="alert bad">' + esc(e.status === 404 ? t('gf.invalid') : e.message) + '</div>';
+  }
+}
+$('#gForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#gAlert').innerHTML = ''; $('#gSubmit').disabled = true;
+  try {
+    const r = await api(`/api/public/gift/${token}/accept`, { method: 'POST', body: { first_name: $('#gName').value, phone: $('#gPhone').value, email: $('#gEmail').value } });
+    toast(t('gf.done'), 'ok');
+    setTimeout(() => { location.href = r.redirect; }, 700);
+  } catch (err) { $('#gAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; $('#gSubmit').disabled = false; }
+});
+load();
+</script>
+</body>
+</html>

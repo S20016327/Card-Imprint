@@ -82,11 +82,13 @@ function renderCard(r) {
     + streakHtml + surpriseHtml
     + (r.branch ? '<div style="margin-top:14px">' + BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) + '</div>' : '')
     + '<div id="cWallet"></div>'
+    + '<div id="cGrowth"></div>'
     + (invited ? '<div class="app-panel" style="text-align:center"><p class="muted small">' + t('a.activateHint') + '</p><button class="btn block" id="cActivate">' + t('a.activate') + '</button></div>' : '<div class="alert ok" style="margin-top:14px">' + t('a.cardActive') + '</div>')
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:10px">' + t('a.privacy') + '</div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="cLoc" ' + (c.location_consent ? 'checked' : '') + '><span>' + t('a.locConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cContact" ' + (c.contact_consent ? 'checked' : '') + '><span>' + t('a.contactConsent') + '</span></label><button class="btn ghost sm" id="cConsent">' + t('a.savePrefs') + '</button></div>'
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px">' + t('a.activity') + '</div><ul class="timeline">' + tl + '</ul></div>';
   $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   BasmaWallet.render($('#cWallet'), { cardCode: c.card_id, googleEnabled: !!(r.wallet && r.wallet.google_enabled), walletApi: '/api/customer/wallet/google/' + c.card_id, samsungEnabled: !!(r.wallet && r.wallet.samsung_enabled), samsungApi: '/api/customer/wallet/samsung/' + c.card_id });
+  renderCustomerGrowth(c, r.viral_features || {});
   $('#cConsent').addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/consent', { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked } }); toast(t('a.prefsSaved'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
   maybeCircleEnter('/api/customer/card/' + c.card_id + '/circle/enter', c, r.branch);
 }
@@ -107,4 +109,107 @@ function maybeCircleEnter(url, card, branch) {
     }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
   } catch {}
 }
+/* ----- الدفعة 2: النمو الفيروسي (تطبيق العميل) ----- */
+function cgShare(url, msg) { return 'https://wa.me/?text=' + encodeURIComponent(msg + '\n' + url); }
+function cgLinkBox(url, msg) {
+  return '<div class="copybox" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><code dir="ltr" style="flex:1;word-break:break-all;font-size:12px">' + esc(url) + '</code>'
+    + '<button class="btn xs ghost" data-cgcopy="' + esc(url) + '">' + t('cg.giftCopy') + '</button>'
+    + '<a class="btn xs" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(cgShare(url, msg)) + '">' + t('cg.giftShare') + '</a></div>';
+}
+function renderCustomerGrowth(c, viral) {
+  const el = $('#cGrowth'); if (!el) return;
+  const any = viral.gift_stamps || viral.group_challenges || viral.referrals || viral.rewards_market;
+  if (!any) { el.innerHTML = ''; return; }
+  const active = c.customer_status !== 'invited';
+  let html = '<div class="app-panel" style="margin-top:16px"><div style="font-size:14px;font-weight:800;color:var(--green,#135643);margin-bottom:12px">🚀 ' + t('cg.growth') + '</div>';
+  if (viral.gift_stamps) html += '<div id="cgGift" class="cgblock"></div>';
+  if (viral.referrals) html += '<div id="cgRef" class="cgblock"></div>';
+  if (viral.group_challenges) html += '<div id="cgCh" class="cgblock"></div>';
+  if (viral.rewards_market) html += '<div id="cgRw" class="cgblock"></div>';
+  html += '</div>';
+  el.innerHTML = html;
+  if (viral.gift_stamps) cgGift(c, active);
+  if (viral.referrals) cgRef(c, active);
+  if (viral.group_challenges) cgCh(c, active);
+  if (viral.rewards_market) cgRw(c, active);
+  $$('#cGrowth [data-cgcopy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.cgcopy)));
+}
+function cgBlockTitle(icon, title, sub) { return '<div style="border-top:1px solid var(--line,#E6DCC6);padding-top:12px;margin-top:12px"><div style="font-weight:700;font-size:13px">' + icon + ' ' + title + '</div><div class="small muted" style="margin:4px 0 8px">' + sub + '</div>'; }
+/* --- إهداء --- */
+function cgGift(c, active) {
+  const el = $('#cgGift');
+  el.innerHTML = cgBlockTitle('🎁', t('cg.gift'), t('cg.giftSub'))
+    + (active ? '<div class="field"><label class="small">' + t('cg.giftName') + '</label><input id="cgGiftName" placeholder="' + t('cg.giftNamePh') + '"></div><button class="btn sm block" id="cgGiftBtn">' + t('cg.giftBtn') + '</button><div id="cgGiftOut" style="margin-top:8px"></div>' : '<div class="small muted">' + t('cg.joinFirst') + '</div>')
+    + '</div>';
+  if (!active) return;
+  $('#cgGiftBtn').addEventListener('click', async () => {
+    const out = $('#cgGiftOut'); out.innerHTML = '';
+    try {
+      const r = await api('/api/customer/card/' + c.card_id + '/gift', { method: 'POST', body: { to_name: $('#cgGiftName').value } });
+      const msg = t('cg.giftMsg', { m: c.merchant_name });
+      out.innerHTML = '<div class="alert ok">' + t('cg.giftCreated') + '</div>' + cgLinkBox(r.gift_url, msg) + '<div class="small muted" style="margin-top:6px">' + t('cg.giftBalance', { n: r.balance }) + '</div>';
+      $$('#cgGiftOut [data-cgcopy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.cgcopy)));
+      c.stamps_count = r.balance;
+    } catch (e) { out.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+  });
+}
+/* --- إحالة --- */
+async function cgRef(c, active) {
+  const el = $('#cgRef');
+  el.innerHTML = cgBlockTitle('🤝', t('cg.referral'), t('cg.referralSub')) + '<div id="cgRefOut"><div class="skeleton" style="height:40px"></div></div></div>';
+  if (!active) { $('#cgRefOut').innerHTML = '<div class="small muted">' + t('cg.joinFirst') + '</div>'; return; }
+  try {
+    const r = await api('/api/customer/card/' + c.card_id + '/referral');
+    const msg = t('cg.refMsg', { m: c.merchant_name });
+    const st = r.stats || {};
+    $('#cgRefOut').innerHTML = '<div class="small muted" style="margin-bottom:4px">' + t('cg.refYourLink') + '</div>' + cgLinkBox(r.referral_url, msg)
+      + '<div style="display:flex;gap:14px;margin-top:8px" class="small"><span>' + t('cg.refInvited') + ': <b class="mono">' + num(st.invited) + '</b></span><span>' + t('cg.refJoined') + ': <b class="mono">' + num(st.joined) + '</b></span><span>' + t('cg.refRewarded') + ': <b class="mono">' + num(st.rewarded) + '</b></span></div>';
+    $$('#cgRefOut [data-cgcopy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.cgcopy)));
+  } catch (e) { $('#cgRefOut').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+/* --- تحديات --- */
+async function cgCh(c, active) {
+  const el = $('#cgCh');
+  el.innerHTML = cgBlockTitle('🏆', t('cg.challenges'), t('cg.challengesSub')) + '<div id="cgChOut"><div class="skeleton" style="height:40px"></div></div></div>';
+  try {
+    const r = await api('/api/customer/card/' + c.card_id + '/challenges');
+    const rows = r.rows || [];
+    if (!rows.length) { $('#cgChOut').innerHTML = '<div class="small muted">' + t('cg.chNone') + '</div>'; return; }
+    $('#cgChOut').innerHTML = rows.map(ch => {
+      const pct = ch.goal ? Math.min(100, Math.round((ch.progress || 0) / ch.goal * 100)) : 0;
+      return '<div style="border:1px solid var(--line,#E6DCC6);border-radius:10px;padding:10px;margin-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px">' + esc(ch.name) + '</b>'
+        + (ch.joined ? '<span class="badge ok"><span class="dot"></span>' + t('cg.chJoined') + '</span>' : (active ? '<button class="btn xs" data-cgjoin="' + ch.id + '">' + t('cg.chJoin') + '</button>' : '')) + '</div>'
+        + '<div class="small muted" style="margin:4px 0">' + esc(ch.reward_text || '') + '</div>'
+        + '<div class="small mono">' + t('cg.chProgress', { p: num(ch.progress || 0), g: num(ch.goal) }) + ' · ' + num(ch.members || 0) + ' ' + t('cg.chMembers') + '</div>'
+        + '<div class="pbar" style="height:7px;background:var(--line,#E6DCC6);border-radius:6px;overflow:hidden;margin-top:5px"><i style="display:block;height:100%;width:' + pct + '%;background:var(--gold,#DAAD53)"></i></div></div>';
+    }).join('');
+    $$('#cgChOut [data-cgjoin]').forEach(b => b.addEventListener('click', async () => {
+      try { await api('/api/customer/card/' + c.card_id + '/challenges/' + b.dataset.cgjoin + '/join', { method: 'POST', body: {} }); toast(t('cg.chJoined'), 'ok'); cgCh(c, active); } catch (e) { toast(e.message, 'bad'); }
+    }));
+  } catch (e) { $('#cgChOut').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+/* --- سوق المكافآت --- */
+async function cgRw(c, active) {
+  const el = $('#cgRw');
+  el.innerHTML = cgBlockTitle('🛍️', t('cg.rewards'), t('cg.rewardsSub')) + '<div id="cgRwOut"><div class="skeleton" style="height:40px"></div></div></div>';
+  try {
+    const r = await api('/api/customer/card/' + c.card_id + '/rewards');
+    const bal = r.balance || 0; const rows = r.rows || [];
+    let head = '<div class="small" style="margin-bottom:8px;font-weight:700">' + t('cg.balance', { n: num(bal) }) + '</div>';
+    if (!rows.length) { $('#cgRwOut').innerHTML = head + '<div class="small muted">' + t('cg.rewardsNone') + '</div>'; return; }
+    $('#cgRwOut').innerHTML = head + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">' + rows.map(it => {
+      const can = active && bal >= it.cost;
+      return '<div style="border:1px solid var(--line,#E6DCC6);border-radius:10px;padding:10px;text-align:center"><div style="font-size:26px">' + esc(it.icon || '🎁') + '</div><div style="font-weight:700;font-size:12.5px;margin:4px 0">' + esc(it.name) + '</div><div class="small muted mono">' + t('cg.cost', { n: num(it.cost) }) + '</div>'
+        + '<button class="btn xs block" style="margin-top:8px" ' + (can ? '' : 'disabled') + ' data-cgredeem="' + it.id + '">' + (can ? t('cg.redeem') : t('cg.notEnough')) + '</button></div>';
+    }).join('') + '</div><div id="cgRwResult" style="margin-top:8px"></div>';
+    $$('#cgRwOut [data-cgredeem]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const rr = await api('/api/customer/card/' + c.card_id + '/rewards/' + b.dataset.cgredeem + '/redeem', { method: 'POST', body: {} });
+        $('#cgRwResult').innerHTML = '<div class="alert ok">' + t('cg.redeemed') + ' — ' + esc(rr.reward_name) + '</div><div class="copybox" style="text-align:center"><div class="small muted">' + t('cg.redeemCode') + '</div><code dir="ltr" style="font-size:18px;font-weight:800">' + esc(rr.redemption.code) + '</code><div class="small muted">' + t('cg.redeemShow') + '</div></div>';
+        c.stamps_count = rr.balance; cgRw(c, active);
+      } catch (e) { toast(e.message, 'bad'); }
+    }));
+  } catch (e) { $('#cgRwOut').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+
 boot();

@@ -88,6 +88,14 @@
       "dest": "/card.html"
     },
     {
+      "src": "/gift/(.*)",
+      "dest": "/gift.html"
+    },
+    {
+      "src": "/r/(.*)",
+      "dest": "/r.html"
+    },
+    {
       "src": "/signup",
       "dest": "/signup.html"
     },

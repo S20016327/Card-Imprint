@@ -165,6 +165,10 @@ html[dir=rtl] .drawer{transform:translateX(105%)}
 .kv{display:grid;grid-template-columns:minmax(96px,130px) minmax(0,1fr);gap:8px 12px;font-size:13.5px}.kv .k{color:var(--muted);font-weight:600}.kv .v{color:var(--ink)}
 .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:16px;flex-wrap:wrap}.tabs button{border:none;background:none;padding:9px 12px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent}.tabs button.active{color:var(--green);border-color:var(--gold)}
 .tabpane{display:none}.tabpane.active{display:block}
+.gwpane{display:none}.gwpane.active{display:block}
+.gwstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:16px}
+.gwstat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.gwstat .n{font-size:22px;font-weight:800;color:var(--green)}.gwstat .l{font-size:12px;color:var(--muted)}
+.gwbar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:6px}.gwbar>i{display:block;height:100%;background:var(--gold)}
 
 /* Stamps visual */
 .stampgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:8px;margin:12px 0}
