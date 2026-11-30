@@ -1,14 +1,47 @@
 'use strict';
 /* تطبيق العميل المعزول — جوال + OTP، محفظة كروت عبر المتاجر. عربي افتراضيًا / إنجليزي بزر، أرقام لاتينية دائمًا */
-let PHONE = null, CARDS = [], CUR = null, WNAME = null, SCREEN = 'login';
+let PHONE = null, EMAIL = null, CHANNEL = 'email', CARDS = [], CUR = null, WNAME = null, SCREEN = 'login';
 function show(s) { SCREEN = s; $$('.app-screen').forEach(x => x.classList.remove('active')); $('#screen-' + s).classList.add('active'); $('#appLogout').classList.toggle('hidden', s === 'login'); window.scrollTo(0, 0); }
 function onLangChange() { if (SCREEN === 'wallet') renderWallet(WNAME); else if (SCREEN === 'card' && CUR) renderCard(CUR); }
-async function boot() { applyLang(); bindLang(); if (window.BasmaWallet) BasmaWallet.registerSW(); try { const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); } catch { show('login'); } }
+async function boot() {
+  applyLang(); bindLang(); if (window.BasmaWallet) BasmaWallet.registerSW();
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('magic') && qs.get('email')) {
+    try { await api('/api/customer/magic/verify', { method: 'POST', body: { token: qs.get('magic'), email: qs.get('email') } }); history.replaceState(null, '', '/app.html'); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); return; }
+    catch (e) { toast(e.message, 'bad'); }
+  }
+  try { const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); } catch { show('login'); }
+}
 $('#phoneForm').addEventListener('submit', async e => {
   e.preventDefault(); $('#phoneAlert').innerHTML = ''; $('#phoneBtn').disabled = true;
-  try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { phone: $('#phone').value } }); PHONE = $('#phone').value; $('#otpPhone').textContent = PHONE; $('#phoneForm').classList.add('hidden'); $('#otpForm').classList.remove('hidden'); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } $$('.otp')[0].focus(); }
+  try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { phone: $('#phone').value } }); PHONE = $('#phone').value; CHANNEL = 'phone'; $('#otpPhone').textContent = PHONE; $('#phoneForm').classList.add('hidden'); $('#emailForm').classList.add('hidden'); $('#otpForm').classList.remove('hidden'); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } $$('.otp')[0].focus(); }
   catch (err) { $('#phoneAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
   $('#phoneBtn').disabled = false;
+});
+function setChannel(ch) {
+  CHANNEL = ch;
+  $('#emailForm').classList.toggle('hidden', ch !== 'email');
+  $('#phoneForm').classList.toggle('hidden', ch !== 'phone');
+  $('#otpForm').classList.add('hidden');
+  $('#chanEmail').style.background = ch === 'email' ? '#135643' : 'none';
+  $('#chanEmail').style.color = ch === 'email' ? '#fff' : '#6B7C86';
+  $('#chanPhone').style.background = ch === 'phone' ? '#135643' : 'none';
+  $('#chanPhone').style.color = ch === 'phone' ? '#fff' : '#6B7C86';
+}
+$('#chanEmail').addEventListener('click', () => setChannel('email'));
+$('#chanPhone').addEventListener('click', () => setChannel('phone'));
+$('#emailForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#phoneAlert').innerHTML = ''; $('#emailCodeBtn').disabled = true;
+  try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { email: $('#email').value.trim() } }); EMAIL = $('#email').value.trim(); CHANNEL = 'email'; $('#otpPhone').textContent = EMAIL; $('#emailForm').classList.add('hidden'); $('#otpForm').classList.remove('hidden'); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } $$('.otp')[0].focus(); }
+  catch (err) { $('#phoneAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
+  $('#emailCodeBtn').disabled = false;
+});
+$('#emailMagicBtn').addEventListener('click', async () => {
+  const email = $('#email').value.trim(); if (!email) { $('#phoneAlert').innerHTML = '<div class="alert bad">' + t('a.enterEmail') + '</div>'; return; }
+  $('#emailMagicBtn').disabled = true;
+  try { const r = await api('/api/customer/magic/request', { method: 'POST', body: { email } }); if (r.dev_link) { $('#magicHint').classList.remove('hidden'); $('#magicHint').innerHTML = t('a.devLink') + ' <a href="' + esc(r.dev_link) + '" style="color:var(--green,#135643);font-weight:700;word-break:break-all">' + t('a.openLink') + '</a>'; } else { toast(t('a.magicSent'), 'ok'); } }
+  catch (err) { $('#phoneAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
+  $('#emailMagicBtn').disabled = false;
 });
 $$('.otp').forEach((inp, i, arr) => {
   inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 1); if (inp.value && arr[i + 1]) arr[i + 1].focus(); });
@@ -19,12 +52,12 @@ $('#otpForm').addEventListener('submit', async e => {
   e.preventDefault(); const code = $$('.otp').map(x => x.value).join(''); $('#otpAlert').innerHTML = '';
   if (code.length < 6) { $('#otpAlert').innerHTML = '<div class="alert bad">' + t('a.sixDigits') + '</div>'; return; }
   $('#otpBtn').disabled = true;
-  try { await api('/api/customer/otp/verify', { method: 'POST', body: { phone: PHONE, code } }); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); }
+  try { await api('/api/customer/otp/verify', { method: 'POST', body: CHANNEL === 'email' ? { email: EMAIL, code } : { phone: PHONE, code } }); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); }
   catch (err) { $('#otpAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
   $('#otpBtn').disabled = false;
 });
-$('#resendBtn').addEventListener('click', async () => { try { const r = await api('/api/customer/otp/request', { method: 'POST', body: { phone: PHONE } }); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } toast(t('a.newCodeSent'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
-function resetLogin() { $('#otpForm').classList.add('hidden'); $('#phoneForm').classList.remove('hidden'); $('#devHint').classList.add('hidden'); $('#phoneAlert').innerHTML = ''; $('#otpAlert').innerHTML = ''; $$('.otp').forEach(x => x.value = ''); $('#phone').value = ''; PHONE = null; }
+$('#resendBtn').addEventListener('click', async () => { try { const r = await api('/api/customer/otp/request', { method: 'POST', body: CHANNEL === 'email' ? { email: EMAIL } : { phone: PHONE } }); if (r.dev_code) { $('#devHint').classList.remove('hidden'); $('#devHint').innerHTML = t('a.devCode') + ' <b>' + r.dev_code + '</b>'; } toast(t('a.newCodeSent'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
+function resetLogin() { $('#otpForm').classList.add('hidden'); $('#devHint').classList.add('hidden'); $('#magicHint').classList.add('hidden'); $('#phoneAlert').innerHTML = ''; $('#otpAlert').innerHTML = ''; $$('.otp').forEach(x => x.value = ''); $('#phone').value = ''; $('#email').value = ''; PHONE = null; EMAIL = null; setChannel('email'); }
 $('#changePhone').addEventListener('click', resetLogin);
 $('#appLogout').addEventListener('click', async () => { await api('/api/customer/logout', { method: 'POST', body: {} }); resetLogin(); show('login'); });
 $('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); });

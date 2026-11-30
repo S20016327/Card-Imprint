@@ -2,6 +2,7 @@
 /* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
 let CURRENT = null, currentPage = 'overview';
 let BILL_BANKS = [], billStatus = '';
+let USERS = [];
 async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
@@ -25,6 +26,7 @@ function bindNav() {
   $('#billRefresh').addEventListener('click', loadBilling);
   $('#billFilter').addEventListener('change', e => { billStatus = e.target.value; loadBilling(); });
   $('#bankAddBtn').addEventListener('click', () => showBankForm(null));
+  $('#userAddBtn').addEventListener('click', () => showUserForm());
 }
 async function showPage(page) {
   currentPage = page;
@@ -40,9 +42,10 @@ async function showPage(page) {
   if (page === 'wallets') await loadWallets();
   if (page === 'cardart') await loadCardArtGallery();
   if (page === 'billing') await loadBilling();
+  if (page === 'users') await loadUsers();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'users', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -301,6 +304,59 @@ function showReceipt(src) {
   const ov = billModal('<div style="text-align:center"><img src="' + esc(src) + '" style="max-width:100%;border-radius:12px"><div style="margin-top:14px"><button class="btn ghost" id="rcClose">' + t('bill.close') + '</button></div></div>');
   ov.querySelector('#rcClose').onclick = () => ov.remove();
 }
+/* ----- Task-41: إدارة المستخدمين (الدخول الموحّد عبر الداتابيس) ----- */
+async function loadUsers() {
+  $('#userStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#userBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try {
+    const r = await api('/api/provider/users'); USERS = r.users || [];
+    const providers = USERS.filter(u => u.role === 'provider').length, active = USERS.filter(u => u.active).length;
+    $('#userStats').innerHTML = stat(t('users.statTotal'), USERS.length, t('users.sub'), '👥') + stat(t('users.statProviders'), providers, t('users.provider'), '🛡️') + stat(t('users.statActive'), active, t('users.active'), '✅');
+    renderUsers();
+  } catch (e) { $('#userBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+function renderUsers() {
+  const head = `<thead><tr><th>${t('users.thRole')}</th><th>${t('users.thLabel')}</th><th>${t('users.thEmail')}</th><th>${t('users.thMerchant')}</th><th>${t('users.thStatus')}</th><th>${t('users.thLogin')}</th><th></th></tr></thead>`;
+  const roleBadge = r => ({ provider: badge(t('users.provider'), 'gold'), merchant: badge(t('users.merchant'), 'info'), staff: badge(t('users.staff'), 'neutral') }[r] || badge(r, 'neutral'));
+  const body = USERS.map(u => {
+    const actions = `<button class="btn xs ghost u-pw" data-id="${u.id}">${t('users.resetPw')}</button><button class="btn xs ghost u-toggle" data-id="${u.id}">${u.active ? t('bill.deactivate') : t('bill.activate')}</button><button class="btn xs danger u-del" data-id="${u.id}">${t('bill.delete')}</button>`;
+    return `<tr><td>${roleBadge(u.role)}</td><td class="name">${esc(u.label || '—')}${u.has_password ? '' : ' <span class="mini">(' + t('users.codeOnly') + ')</span>'}</td><td class="mini ltr">${esc(u.email || '—')}</td><td class="mini">${esc(u.merchant_name || '—')}</td><td>${u.active ? badge(t('users.active'), 'ok') : badge(t('users.inactive'), 'neutral')}</td><td class="mini">${u.last_login_at ? fmtDateTime(u.last_login_at) : '—'}</td><td class="rowactions">${actions}</td></tr>`;
+  }).join('');
+  $('#userBody').innerHTML = `<table class="data" style="min-width:840px">${head}<tbody>${body || `<tr><td colspan="7"><div class="empty">${t('users.noUsers')}</div></td></tr>`}</tbody></table>`;
+  $$('#userBody .u-pw').forEach(b => b.onclick = () => resetUserPw(b.dataset.id));
+  $$('#userBody .u-toggle').forEach(b => b.onclick = () => { const u = USERS.find(x => x.id === b.dataset.id); if (u) toggleUser(u); });
+  $$('#userBody .u-del').forEach(b => b.onclick = () => deleteUser(b.dataset.id));
+}
+async function showUserForm() {
+  let merchants = []; try { const r = await api('/api/provider/merchants'); merchants = r.rows || []; } catch (e) {}
+  const mopts = merchants.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  const ov = billModal(`<h3 style="margin-bottom:14px">${t('users.add')}</h3>
+    <div class="field"><label>${t('users.role')}</label><select id="ufRole"><option value="provider">${t('users.provider')}</option><option value="merchant">${t('users.merchant')}</option><option value="staff">${t('users.staff')}</option></select></div>
+    <div class="field"><label>${t('users.label')}</label><input id="ufLabel"></div>
+    <div class="field"><label>${t('users.email')}</label><input id="ufEmail" class="ltr" type="email" placeholder="user@example.com"></div>
+    <div class="field"><label>${t('users.password')}</label><input id="ufPassword" class="ltr" type="text"><span class="hint">${t('users.passwordHint')}</span></div>
+    <div class="field" id="ufMerchantField" style="display:none"><label>${t('users.merchantPick')}</label><select id="ufMerchant">${mopts}</select></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="ufCreate">${t('users.create')}</button><button class="btn ghost" id="ufCancel">${t('bill.cancel')}</button></div>
+    <div id="ufResult" style="margin-top:12px"></div>`);
+  const roleSel = ov.querySelector('#ufRole');
+  const syncRole = () => { ov.querySelector('#ufMerchantField').style.display = roleSel.value === 'provider' ? 'none' : 'block'; };
+  roleSel.onchange = syncRole; syncRole();
+  ov.querySelector('#ufCancel').onclick = () => ov.remove();
+  ov.querySelector('#ufCreate').onclick = async () => {
+    const role = roleSel.value;
+    const body = { role, label: ov.querySelector('#ufLabel').value.trim(), email: ov.querySelector('#ufEmail').value.trim(), password: ov.querySelector('#ufPassword').value };
+    if (role !== 'provider') body.merchant_id = ov.querySelector('#ufMerchant').value;
+    if (body.email && body.password.length < 8) return toast(t('users.needEmailPw'), 'bad');
+    try { const r = await api('/api/provider/users', { method: 'POST', body }); toast(t('users.created'), 'ok'); ov.querySelector('#ufResult').innerHTML = '<div class="alert ok">' + t('users.codeIssued') + ' <b class="mono ltr" style="word-break:break-all">' + esc(r.access_code) + '</b></div>'; loadUsers(); } catch (e) { toast(e.message, 'bad'); }
+  };
+}
+async function resetUserPw(id) {
+  const pw = prompt(t('users.resetPwPrompt'), ''); if (pw === null) return;
+  if (pw.length < 8) return toast(t('users.needEmailPw'), 'bad');
+  try { await api('/api/provider/users/' + id, { method: 'PATCH', body: { password: pw } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); }
+}
+async function toggleUser(u) { try { await api('/api/provider/users/' + u.id, { method: 'PATCH', body: { active: !u.active } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
+async function deleteUser(id) { if (!confirm(t('users.deleteConfirm'))) return; try { await api('/api/provider/users/' + id, { method: 'DELETE' }); toast(t('users.deleted'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
 function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
 async function loadOverview() {
   const r = await api('/api/provider/overview'); const x = r.totals;

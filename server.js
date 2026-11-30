@@ -22,10 +22,16 @@ if (!SB_URL || !SB_KEY || !SECRET) {
 }
 /* P0-1: dev OTP is opt-in AND never in production. Production without an SMS sender ⇒ 503, never leak the code. */
 const DEV_OTP = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_OTP === '1';
+/* Task-41: وضع تجربة دخول العملاء بالإيميل — يُظهر الكود/الرابط للاختبار. معطّل دائمًا في الإنتاج (مثل DEV_OTP) حتى ربط خدمة بريد حقيقية؛ الإنتاج بلا مُرسل ⇒ 503 لا تسريب. */
+const DEV_EMAIL = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_EMAIL_OTP === '1';
+const emailSenderConfigured = () => !!(process.env.RESEND_API_KEY || process.env.SMTP_HOST);
 /* P1-3: HMAC-SHA256 with a secret pepper for OTP / access-code hashes (lookup-friendly, unlike bcrypt). */
 const PEPPER = process.env.HASH_PEPPER || '';
 if (!PEPPER) console.warn('[security] HASH_PEPPER is empty — set a strong secret in production.');
 const keyHash = s => crypto.createHmac('sha256', PEPPER).update(String(s)).digest('hex');
+/* Task-41: كلمات مرور الدخول الموحّد — scrypt + salt لكل حساب (خادميًا فقط، لا تُرسل للمتصفح). */
+function hashPassword(pw) { const salt = crypto.randomBytes(16).toString('hex'); const h = crypto.scryptSync(String(pw), salt, 64).toString('hex'); return `scrypt$${salt}$${h}`; }
+function verifyPassword(pw, stored) { try { if (!stored || !stored.startsWith('scrypt$')) return false; const parts = stored.split('$'); const salt = parts[1], h = parts[2]; const test = crypto.scryptSync(String(pw), salt, 64).toString('hex'); return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(test, 'hex')); } catch { return false; } }
 /* P1-4: allowed browser origins for state-changing requests (CSRF defense-in-depth). */
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 /* Render يضبط RENDER_EXTERNAL_URL تلقائيًا إلى رابط الخدمة العام؛ نضيفه للأصول المسموحة حتى يعمل CSRF دون ضبط يدوي. */
@@ -41,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -234,13 +240,15 @@ const T = (req, ar, en) => (langOf(req) === 'en' ? en : ar);
 const TIER_EN = { 'فضية': 'Silver', 'ذهبية': 'Gold', 'بلاتينية': 'Platinum' };
 /* ----- جلسة العميل المعزولة (كوكي مستقل عن البوابة) ----- */
 function customerSession(req) { return verify(cookie(req, 'basma_customer')); }
-function setCustomerSession(res, req, phone) {
-  const token = sign({ sub: phone, role: 'customer', exp: Date.now() + 30 * 864e5 });
+function setCustomerSession(res, req, sub, channel) {
+  const token = sign({ sub, role: 'customer', channel: channel || 'phone', exp: Date.now() + 30 * 864e5 });
   const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
   res.setHeader('Set-Cookie', `basma_customer=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${secure}`);
 }
 function clearCustomerSession(res) { res.setHeader('Set-Cookie', 'basma_customer=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); }
 function requireCustomer(req) { const s = customerSession(req); if (!s || s.role !== 'customer') { const e = new Error('unauthorized'); e.status = 401; throw e; } return s; }
+/* Task-41: مرشّح هوية العميل — هاتف أو إيميل حسب قناة الجلسة (دون كسر مسار الهاتف). */
+function custFilter(s) { const col = s.channel === 'email' ? 'email' : 'phone'; return `${col}=eq.${encodeURIComponent(s.sub)}`; }
 const otpCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
 async function sendSms(phone, code) {
@@ -481,11 +489,19 @@ async function api(req, res, u) {
     if (rec.n >= 12) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
     rec.n++; loginAttempts.set(ip, rec);
     const body = await readBody(req);
-    const code = String(body.code || '').trim();
-    if (code.length < 8) return json(res, 400, { error: 'أدخل رمز الدخول' });
-    const rows = await one(`portal_accounts?access_code_hash=eq.${keyHash(code)}&select=*`);
-    const acc = rows && rows[0];
-    if (!acc) return json(res, 401, { error: 'رمز الدخول غير صحيح' });
+    let acc = null;
+    if (body.email && body.password) {
+      const email = normEmail(body.email);
+      const rows = await one(`portal_accounts?email=ilike.${encodeURIComponent(email)}&select=*`);
+      acc = rows && rows[0];
+      if (!acc || !verifyPassword(body.password, acc.password_hash)) return json(res, 401, { error: 'البريد أو كلمة المرور غير صحيحة' });
+    } else {
+      const code = String(body.code || '').trim();
+      if (code.length < 8) return json(res, 400, { error: 'أدخل رمز الدخول أو البريد وكلمة المرور' });
+      const rows = await one(`portal_accounts?access_code_hash=eq.${keyHash(code)}&select=*`);
+      acc = rows && rows[0];
+      if (!acc) return json(res, 401, { error: 'رمز الدخول غير صحيح' });
+    }
     let merchant = null;
     if (acc.role === 'merchant' || acc.role === 'staff') {
       merchant = await merchantOr404(acc.merchant_id);
@@ -1027,6 +1043,53 @@ async function api(req, res, u) {
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
     }
+    /* ----- Task-41: إدارة المستخدمين (مزوّدون/تجار/موظفون) — الدخول الموحّد عبر الداتابيس ----- */
+    if (p === '/api/provider/users' && method === 'GET') {
+      const rows = (await one('portal_accounts?select=id,role,label,email,active,merchant_id,last_login_at,created_at,password_hash&order=created_at.asc')) || [];
+      const mids = [...new Set(rows.map(r => r.merchant_id).filter(Boolean))];
+      let mmap = {}; if (mids.length) { const ms = await one(`merchants?id=in.(${mids.join(',')})&select=id,name`); for (const m of ms || []) mmap[m.id] = m.name; }
+      const users = rows.map(r => { const { password_hash, ...rest } = r; return { ...rest, merchant_name: r.merchant_id ? mmap[r.merchant_id] || null : null, has_password: !!password_hash }; });
+      return json(res, 200, { users });
+    }
+    if (p === '/api/provider/users' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const role = ['provider', 'merchant', 'staff'].includes(b.role) ? b.role : 'provider';
+      const label = String(b.label || '').trim().slice(0, 80) || (role === 'provider' ? 'مزوّد خدمة' : 'مستخدم');
+      const email = b.email ? normEmail(b.email) : null;
+      const password = String(b.password || '');
+      if (email && password.length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' });
+      const merchant_id = role === 'provider' ? null : (typeof b.merchant_id === 'string' && /^[0-9a-f-]{36}$/.test(b.merchant_id) ? b.merchant_id : null);
+      if (role !== 'provider' && !merchant_id) return json(res, 400, { error: 'اختر تاجرًا صالحًا لهذا الحساب' });
+      if (email) { const ex = await one(`portal_accounts?email=ilike.${encodeURIComponent(email)}&select=id`); if (ex && ex.length) return json(res, 409, { error: 'البريد مستخدم مسبقًا' }); }
+      const code = 'basma-' + role + '-' + crypto.randomBytes(18).toString('base64url');
+      const row = (await one('portal_accounts', { method: 'POST', prefer: 'return=representation', body: { role, label, email, password_hash: password ? hashPassword(password) : null, merchant_id, access_code_hash: keyHash(code), hint_label: label, active: true } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'user.create', entity: 'portal_accounts', entity_id: row.id, details: { role, email } } }).catch(() => {});
+      return json(res, 201, { user: { id: row.id, role: row.role, label: row.label, email: row.email, active: row.active }, access_code: code });
+    }
+    let um = p.match(/^\/api\/provider\/users\/([0-9a-f-]{36})$/);
+    if (um && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      const cur = await one(`portal_accounts?id=eq.${um[1]}&select=session_version,role`);
+      if (!cur || !cur[0]) return json(res, 404, { error: 'المستخدم غير موجود' });
+      if (b.label !== undefined) patch.label = String(b.label).trim().slice(0, 80);
+      if (b.email !== undefined) patch.email = b.email ? normEmail(b.email) : null;
+      if (b.active !== undefined) patch.active = !!b.active;
+      if (b.password) { if (String(b.password).length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' }); patch.password_hash = hashPassword(b.password); }
+      if (b.password || b.active !== undefined) patch.session_version = (cur[0].session_version || 0) + 1;
+      const rows = await one(`portal_accounts?id=eq.${um[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      accountCache.delete(um[1]);
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'user.update', entity: 'portal_accounts', entity_id: um[1], details: { active: patch.active, password_reset: !!b.password } } }).catch(() => {});
+      const r = rows[0]; return json(res, 200, { user: { id: r.id, role: r.role, label: r.label, email: r.email, active: r.active } });
+    }
+    if (um && method === 'DELETE') {
+      guardCsrf(req);
+      if (um[1] === ps.sub) return json(res, 400, { error: 'لا يمكنك حذف حسابك الحالي' });
+      const cur = await one(`portal_accounts?id=eq.${um[1]}&select=role`);
+      if (cur && cur[0] && cur[0].role === 'provider') { const others = await one(`portal_accounts?role=eq.provider&active=eq.true&id=neq.${um[1]}&select=id`); if (!others || !others.length) return json(res, 400, { error: 'لا يمكن حذف آخر مزوّد نشط' }); }
+      await sb(`portal_accounts?id=eq.${um[1]}`, { method: 'DELETE' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'user.delete', entity: 'portal_accounts', entity_id: um[1], details: {} } }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/provider/merchants' && method === 'GET') {
       const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status'); const plan = u.searchParams.get('plan');
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
@@ -1226,40 +1289,82 @@ async function api(req, res, u) {
   /* ----- Customer app (معزول: جوال + OTP، كوكي basma_customer) ----- */
   if (p.startsWith('/api/customer/')) {
     if (p === '/api/customer/otp/request' && method === 'POST') {
-      guardCsrf(req); const b = await readBody(req); const phone = normPhone(b.phone);
-      /* P1-1: durable, atomic throttle — phone 5/15min and ip 10/hour (survives restarts & replicas). */
-      const phoneOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `phone:${phone}`, p_max: 5, p_window: '15 minutes' } });
-      if (phoneOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+      guardCsrf(req); const b = await readBody(req);
+      const isEmail = !b.phone && !!b.email;
+      const phone = isEmail ? null : normPhone(b.phone);
+      const email = isEmail ? normEmail(b.email) : null;
+      if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا' });
+      const destKey = isEmail ? `email:${email}` : `phone:${phone}`;
+      const ok1 = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: destKey, p_max: 5, p_window: '15 minutes' } });
+      if (ok1 === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
       const ipOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `ip:${clientIp(req)}`, p_max: 10, p_window: '1 hour' } });
       if (ipOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
-      /* P0-1: never leak the code. Production without a configured sender (WhatsApp/SMS) ⇒ 503. */
-      if (!DEV_OTP && !whatsappConfigured() && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
       const code = otpCode(); const now = Date.now();
-      /* P1-2: invalidate any prior unconsumed codes for this phone before issuing a new one. */
+      if (isEmail) {
+        if (!DEV_EMAIL && !emailSenderConfigured()) return json(res, 503, { error: 'خدمة البريد غير مُهيّأة' });
+        await sb(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.email&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
+        await one('customer_otps', { method: 'POST', body: { email, channel: 'email', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
+        const out = { ok: true, expires_in: 600, channel: 'email' };
+        if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+        return json(res, 200, out);
+      }
+      if (!DEV_OTP && !whatsappConfigured() && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
       await sb(`customer_otps?phone=eq.${encodeURIComponent(phone)}&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
-      await one('customer_otps', { method: 'POST', body: { phone, code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
+      await one('customer_otps', { method: 'POST', body: { phone, channel: 'phone', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
       const out = { ok: true, expires_in: 600 };
       if (DEV_OTP) { out.dev_code = code; out.delivery = 'dev'; }
       else { try { out.delivery = await deliverOtp(phone, code); } catch { return json(res, 503, { error: 'تعذر إرسال الرمز، حاول لاحقًا' }); } }
       return json(res, 200, out);
     }
     if (p === '/api/customer/otp/verify' && method === 'POST') {
-      guardCsrf(req); const b = await readBody(req); const phone = normPhone(b.phone); const code = String(b.code || '').trim();
+      guardCsrf(req); const b = await readBody(req); const code = String(b.code || '').trim();
       if (!/^\d{6}$/.test(code)) return json(res, 400, { error: 'أدخل الرمز المكوّن من 6 أرقام' });
-      const rows = await one(`customer_otps?phone=eq.${encodeURIComponent(phone)}&consumed_at=is.null&order=created_at.desc&limit=1&select=*`);
+      const isEmail = !b.phone && !!b.email;
+      const phone = isEmail ? null : normPhone(b.phone);
+      const email = isEmail ? normEmail(b.email) : null;
+      if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا' });
+      const filter = isEmail ? `email=eq.${encodeURIComponent(email)}&channel=eq.email` : `phone=eq.${encodeURIComponent(phone)}`;
+      const rows = await one(`customer_otps?${filter}&consumed_at=is.null&order=created_at.desc&limit=1&select=*`);
       const otp = rows && rows[0]; if (!otp) return json(res, 400, { error: 'اطلب رمزًا أولًا' });
       if (new Date(otp.expires_at) < new Date()) return json(res, 400, { error: 'انتهت صلاحية الرمز، اطلب رمزًا جديدًا' });
       if (otp.attempts >= 5) return json(res, 429, { error: 'محاولات كثيرة، اطلب رمزًا جديدًا' });
       if (otp.code_hash !== keyHash(code)) { await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { attempts: otp.attempts + 1 } }); return json(res, 401, { error: 'الرمز غير صحيح' }); }
       await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { consumed_at: new Date().toISOString() } });
-      setCustomerSession(res, req, phone);
-      return json(res, 200, { ok: true, phone });
+      setCustomerSession(res, req, isEmail ? email : phone, isEmail ? 'email' : 'phone');
+      return json(res, 200, { ok: true, phone: isEmail ? null : phone, email: isEmail ? email : null, channel: isEmail ? 'email' : 'phone' });
+    }
+    /* Task-41: الرابط السحري بالدخول عبر الإيميل (ضغطة واحدة، صالح 15 دقيقة، لمرة واحدة). */
+    if (p === '/api/customer/magic/request' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const email = normEmail(b.email);
+      const ok1 = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `magic:${email}`, p_max: 5, p_window: '15 minutes' } });
+      if (ok1 === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+      const ipOk = await one('rpc/bump_otp_throttle', { method: 'POST', body: { p_key: `ip:${clientIp(req)}`, p_max: 10, p_window: '1 hour' } });
+      if (ipOk === false) return json(res, 429, { error: 'محاولات كثيرة، انتظر قليلًا' });
+      if (!DEV_EMAIL && !emailSenderConfigured()) return json(res, 503, { error: 'خدمة البريد غير مُهيّأة' });
+      const token = crypto.randomBytes(24).toString('base64url'); const now = Date.now();
+      await sb(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.magic&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
+      await one('customer_otps', { method: 'POST', body: { email, channel: 'magic', code_hash: keyHash(token), expires_at: new Date(now + 900000).toISOString() } });
+      const link = `${baseUrl(req)}/app.html?magic=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+      const out = { ok: true, expires_in: 900 };
+      if (DEV_EMAIL) { out.dev_link = link; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+      return json(res, 200, out);
+    }
+    if (p === '/api/customer/magic/verify' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req); const email = normEmail(b.email); const token = String(b.token || '').trim();
+      if (!token) return json(res, 400, { error: 'الرابط غير صالح' });
+      const rows = await one(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.magic&consumed_at=is.null&order=created_at.desc&limit=1&select=*`);
+      const otp = rows && rows[0]; if (!otp) return json(res, 400, { error: 'الرابط غير صالح أو مستخدم' });
+      if (new Date(otp.expires_at) < new Date()) return json(res, 400, { error: 'انتهت صلاحية الرابط، اطلب رابطًا جديدًا' });
+      if (otp.code_hash !== keyHash(token)) return json(res, 401, { error: 'الرابط غير صالح' });
+      await sb(`customer_otps?id=eq.${otp.id}`, { method: 'PATCH', body: { consumed_at: new Date().toISOString() } });
+      setCustomerSession(res, req, email, 'email');
+      return json(res, 200, { ok: true, email, channel: 'email' });
     }
     if (p === '/api/customer/logout' && method === 'POST') { guardCsrf(req); clearCustomerSession(res); return json(res, 200, { ok: true }); }
     let cw = p.match(/^\/api\/customer\/wallet\/google\/([0-9a-f-]{36})$/);
     if (cw && method === 'GET') {
       const cs = requireCustomer(req);
-      const rows = await one(`customer_wallet?card_id=eq.${cw[1]}&phone=eq.${encodeURIComponent(cs.sub)}&select=*`);
+      const rows = await one(`customer_wallet?card_id=eq.${cw[1]}&${custFilter(cs)}&select=*`);
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       if (!wallet.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
@@ -1271,7 +1376,7 @@ async function api(req, res, u) {
     let sw = p.match(/^\/api\/customer\/wallet\/samsung\/([0-9a-f-]{36})$/);
     if (sw && method === 'GET') {
       const cs = requireCustomer(req);
-      const rows = await one(`customer_wallet?card_id=eq.${sw[1]}&phone=eq.${encodeURIComponent(cs.sub)}&select=*`);
+      const rows = await one(`customer_wallet?card_id=eq.${sw[1]}&${custFilter(cs)}&select=*`);
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
@@ -1283,17 +1388,17 @@ async function api(req, res, u) {
     }
     if ((p === '/api/customer/me' || p === '/api/customer/cards') && method === 'GET') {
       const s = requireCustomer(req);
-      const cards = await one(`customer_wallet?phone=eq.${encodeURIComponent(s.sub)}&select=*&order=card_updated_at.desc`);
+      const cards = await one(`customer_wallet?${custFilter(s)}&select=*&order=card_updated_at.desc`);
       const mids = [...new Set((cards || []).map(c => c.merchant_id))];
       const arts = mids.length ? await one(`merchants?id=in.(${mids.join(',')})&select=id,card_image_url`) : [];
       const artMap = {}; for (const a of arts || []) artMap[a.id] = a.card_image_url || null;
       const withArt = (cards || []).map(c => ({ ...c, card_image_url: artMap[c.merchant_id] || null }));
-      return json(res, 200, { phone: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
+      return json(res, 200, { phone: s.channel === 'email' ? null : s.sub, email: s.channel === 'email' ? s.sub : null, channel: s.channel || 'phone', identifier: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
     let m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/(consent|activate)$/);
     if (m && method === 'POST') {
       guardCsrf(req); const s = requireCustomer(req);
-      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=customer_id,card_id`);
+      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&${custFilter(s)}&select=customer_id,card_id`);
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       const b = await readBody(req);
       if (m[2] === 'consent') {
@@ -1308,7 +1413,7 @@ async function api(req, res, u) {
     m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') {
       const s = requireCustomer(req);
-      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&phone=eq.${encodeURIComponent(s.sub)}&select=*`);
+      const rows = await one(`customer_wallet?card_id=eq.${m[1]}&${custFilter(s)}&select=*`);
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       const [stamps, reds] = await Promise.all([
         one(`stamps?card_id=eq.${card.card_id}&select=created_at,source&order=created_at.desc&limit=60`),

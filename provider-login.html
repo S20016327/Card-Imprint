@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title data-i18n="plogin.title">دخول المزوّد · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=23">
+<link rel="stylesheet" href="/assets/css/console.css?v=24">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -18,26 +18,48 @@
     <h1 data-i18n="plogin.h1">لوحة مزوّد الخدمة</h1>
     <div class="sub" data-i18n="plogin.sub">سلطة إدارة المنصّة والتجار</div>
     <div id="loginAlert" class="alert hidden"></div>
-    <form id="loginForm">
+    <div class="login-tabs" style="display:flex;gap:6px;background:var(--soft,#F4F8F6);border:1px solid var(--line,#E7EDF2);border-radius:999px;padding:5px;margin-bottom:16px">
+      <button type="button" id="tabEmail" style="flex:1;border:none;background:var(--green,#135643);color:#fff;border-radius:999px;padding:8px;font-size:13px;font-weight:700;cursor:pointer" data-i18n="login.emailTab">البريد وكلمة المرور</button>
+      <button type="button" id="tabCode" style="flex:1;border:none;background:none;color:var(--muted,#6B7C86);border-radius:999px;padding:8px;font-size:13px;font-weight:700;cursor:pointer" data-i18n="login.codeTab">رمز الدخول</button>
+    </div>
+    <form id="emailForm">
+      <div class="field"><label data-i18n="login.email">البريد الإلكتروني</label><input type="email" id="email" autocomplete="username" placeholder="admin@imprint-cr.sa" dir="ltr" required></div>
+      <div class="field"><label data-i18n="login.password">كلمة المرور</label><input type="password" id="password" autocomplete="current-password" dir="ltr" required></div>
+      <button class="btn gold block" id="emailBtn" type="submit" data-i18n="login.signin">دخول</button>
+    </form>
+    <form id="codeForm" class="hidden">
       <div class="field"><label data-i18n="login.code">رمز الدخول</label><input type="password" id="code" autocomplete="off" placeholder="basma-provider-…" dir="ltr" required></div>
       <button class="btn gold block" id="loginBtn" type="submit" data-i18n="login.signin">دخول</button>
     </form>
-    <div class="login-note" data-i18n="plogin.note">🔒 دخول خاص بإدارة المنصّة. الرموز مخزّنة كبصمة SHA-256 فقط.</div>
+    <div class="login-note" data-i18n="login.unifiedNote">🔒 دخول موحّد عبر الداتابيس. كلمة المرور مخزّنة مُجزّأة (scrypt) خادميًا فقط، والرمز يبقى بديلًا.</div>
     <div class="divider" data-i18n="login.or">أو</div>
     <div class="login-foot"><a href="/login.html" data-i18n="plogin.backMerchant">← دخول التاجر</a></div>
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=23"></script>
+<script src="/assets/js/console.js?v=24"></script>
 <script>
 applyLang(); bindLang();
-$('#loginForm').addEventListener('submit', async e => {
-  e.preventDefault(); const al = $('#loginAlert'); al.className = 'alert hidden'; $('#loginBtn').disabled = true;
-  try { const r = await api('/api/auth/login', { method: 'POST', body: { code: $('#code').value.trim() } }); al.className = 'alert ok'; al.textContent = t('login.redirecting'); setTimeout(() => location.href = roleHome(r.role), 350); }
-  catch (err) { al.className = 'alert bad'; al.textContent = err.message; $('#loginBtn').disabled = false; }
-});
-api('/api/auth/me').then(r => { location.href = roleHome(r.role); }).catch(() => {});
+function setTab(which){
+  var email=which==='email';
+  $('#emailForm').classList.toggle('hidden',!email);
+  $('#codeForm').classList.toggle('hidden',email);
+  $('#tabEmail').style.background=email?'var(--green,#135643)':'none';
+  $('#tabEmail').style.color=email?'#fff':'var(--muted,#6B7C86)';
+  $('#tabCode').style.background=email?'none':'var(--green,#135643)';
+  $('#tabCode').style.color=email?'var(--muted,#6B7C86)':'#fff';
+}
+$('#tabEmail').addEventListener('click',function(){setTab('email')});
+$('#tabCode').addEventListener('click',function(){setTab('code')});
+async function doLogin(body,btn){
+  var al=$('#loginAlert'); al.className='alert hidden'; btn.disabled=true;
+  try{ var r=await api('/api/auth/login',{method:'POST',body:body}); al.className='alert ok'; al.textContent=t('login.redirecting'); setTimeout(function(){location.href=roleHome(r.role)},350); }
+  catch(err){ al.className='alert bad'; al.textContent=err.message; btn.disabled=false; }
+}
+$('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value},$('#emailBtn'));});
+$('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim()},$('#loginBtn'));});
+api('/api/auth/me').then(function(r){location.href=roleHome(r.role);}).catch(function(){});
 </script>
-<script src="/assets/js/monitor.js?v=23"></script>
+<script src="/assets/js/monitor.js?v=24"></script>
 </body>
 </html>

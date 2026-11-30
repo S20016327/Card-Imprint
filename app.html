@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>محفظة بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/portal.css?v=23">
-<link rel="stylesheet" href="/assets/css/skin.css?v=23">
-<link rel="stylesheet" href="/assets/css/app.css?v=23">
-<link rel="stylesheet" href="/assets/css/geo.css?v=23">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=23">
+<link rel="stylesheet" href="/assets/css/portal.css?v=24">
+<link rel="stylesheet" href="/assets/css/skin.css?v=24">
+<link rel="stylesheet" href="/assets/css/app.css?v=24">
+<link rel="stylesheet" href="/assets/css/geo.css?v=24">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=24">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -19,7 +19,7 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=23"></script>
+<script src="/assets/js/skin.js?v=24"></script>
 </head>
 <body>
 <div class="app-frame">
@@ -34,11 +34,21 @@
 
   <!-- LOGIN -->
   <section class="app-screen active" id="screen-login">
-    <div class="app-hero"><div class="ic">🔐</div><h2 data-i18n="a.welcome">أهلًا بك</h2><p data-i18n="a.loginSub">ادخل بجوالك لتصل إلى كروت الولاء الخاصة بك</p></div>
+    <div class="app-hero"><div class="ic">🔐</div><h2 data-i18n="a.welcome">أهلًا بك</h2><p data-i18n="a.loginSub2">ادخل ببريدك أو جوالك لتصل إلى كروت الولاء الخاصة بك</p></div>
     <div class="app-panel">
+      <div class="chan-tabs" style="display:flex;gap:6px;background:#F4F8F6;border:1px solid #E7EDF2;border-radius:999px;padding:5px;margin-bottom:16px">
+        <button type="button" id="chanEmail" style="flex:1;border:none;background:#135643;color:#fff;border-radius:999px;padding:9px;font-size:13px;font-weight:700;cursor:pointer" data-i18n="a.emailTab">البريد</button>
+        <button type="button" id="chanPhone" style="flex:1;border:none;background:none;color:#6B7C86;border-radius:999px;padding:9px;font-size:13px;font-weight:700;cursor:pointer" data-i18n="a.phoneTab">الجوال</button>
+      </div>
       <div id="phoneAlert"></div>
-      <form id="phoneForm">
-        <div class="field"><label data-i18n="a.phone">رقم الجوال</label><input type="tel" id="phone" dir="ltr" placeholder="05xxxxxxxx" autocomplete="tel" required></div>
+      <form id="emailForm">
+        <div class="field"><label data-i18n="a.email">البريد الإلكتروني</label><input type="email" id="email" dir="ltr" placeholder="you@email.com" autocomplete="email" required></div>
+        <button class="btn block" id="emailCodeBtn" type="submit" data-i18n="a.emailCode">إرسال كود للدخول</button>
+        <button class="btn ghost block" id="emailMagicBtn" type="button" style="margin-top:9px" data-i18n="a.magicLink">أو رابط سحري بضغطة واحدة ✨</button>
+        <div class="devhint hidden" id="magicHint" style="margin-top:12px"></div>
+      </form>
+      <form id="phoneForm" class="hidden">
+        <div class="field"><label data-i18n="a.phone">رقم الجوال</label><input type="tel" id="phone" dir="ltr" placeholder="05xxxxxxxx" autocomplete="tel"></div>
         <button class="btn block" id="phoneBtn" type="submit" data-i18n="a.sendCode">إرسال الرمز</button>
       </form>
       <form id="otpForm" class="hidden">
@@ -49,10 +59,10 @@
         <div id="otpAlert"></div>
         <div class="devhint hidden" id="devHint"></div>
         <button class="btn block" id="otpBtn" type="submit" data-i18n="a.confirm">تأكيد والدخول</button>
-        <div style="text-align:center;margin-top:12px"><button type="button" class="linkbtn" id="resendBtn" data-i18n="a.resend">إعادة إرسال الرمز</button> · <button type="button" class="linkbtn" id="changePhone" data-i18n="a.changePhone">تغيير الرقم</button></div>
+        <div style="text-align:center;margin-top:12px"><button type="button" class="linkbtn" id="resendBtn" data-i18n="a.resend">إعادة إرسال الرمز</button> · <button type="button" class="linkbtn" id="changePhone" data-i18n="a.changeId">تغيير</button></div>
       </form>
     </div>
-    <p class="muted small" style="text-align:center;margin-top:16px" data-i18n="a.otpNote">🔒 رمز لمرة واحدة صالح لمدة 10 دقائق. لا نطلب كلمة مرور.</p>
+    <p class="muted small" style="text-align:center;margin-top:16px" data-i18n="a.otpNote2">🔒 رمز لمرة واحدة أو رابط سحري صالح لدقائق. لا نطلب كلمة مرور.</p>
   </section>
 
   <!-- WALLET -->
@@ -70,11 +80,11 @@
   <div class="app-foot" data-i18n="a.foot">بصمة ابداع · كل زيارة تترك بصمة ☕</div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=23"></script>
-<script src="/assets/js/geo.js?v=23"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=23"></script>
-<script src="/assets/js/wallet.js?v=23"></script>
-<script src="/assets/js/app.js?v=23"></script>
-<script src="/assets/js/monitor.js?v=23"></script>
+<script src="/assets/js/shared.js?v=24"></script>
+<script src="/assets/js/geo.js?v=24"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=24"></script>
+<script src="/assets/js/wallet.js?v=24"></script>
+<script src="/assets/js/app.js?v=24"></script>
+<script src="/assets/js/monitor.js?v=24"></script>
 </body>
 </html>
