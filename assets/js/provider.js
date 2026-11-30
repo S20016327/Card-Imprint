@@ -275,18 +275,30 @@ function billModal(html) {
 }
 function showBankForm(b) {
   b = b || {};
-  const ov = billModal(`<h3 style="margin-bottom:14px">${b.id ? t('bill.edit') : t('bill.addBank')}</h3>
-    <div class="field"><label>${t('bill.bankName')}</label><input id="bfBank" value="${esc(b.bank_name || '')}"></div>
-    <div class="field"><label>${t('bill.accountName')}</label><input id="bfName" value="${esc(b.account_name || '')}"></div>
-    <div class="field"><label>${t('bill.iban')}</label><input id="bfIban" class="ltr" value="${esc(b.iban || '')}" placeholder="SA00 0000 0000 0000 0000 0000"></div>
-    <div class="field"><label>${t('bill.accountNumber')}</label><input id="bfNum" class="ltr" value="${esc(b.account_number || '')}"></div>
-    <label class="check" style="margin:10px 0"><input type="checkbox" id="bfActive" ${b.active === false ? '' : 'checked'}><span>${t('bill.active')}</span></label>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="bfSave">${t('bill.save')}</button><button class="btn ghost" id="bfCancel">${t('bill.cancel')}</button></div>`);
-  ov.querySelector('#bfCancel').onclick = () => ov.remove();
-  ov.querySelector('#bfSave').onclick = async () => {
-    const body = { bank_name: ov.querySelector('#bfBank').value.trim(), account_name: ov.querySelector('#bfName').value.trim(), iban: ov.querySelector('#bfIban').value.trim(), account_number: ov.querySelector('#bfNum').value.trim(), active: ov.querySelector('#bfActive').checked };
+  const secH = (icon, key) => `<div class="bnsec-h"><span class="si">${icon}</span><span>${t(key)}</span><span class="ln"></span></div>`;
+  const ov = billModal(`
+    <div class="bnhead"><div class="hic">🏦</div><div><h3>${b.id ? t('bill.edit') : t('bill.addBank')}</h3><div class="mini">${t('bill.formSub')}</div></div></div>
+    <div class="bnsec">${secH('🏦', 'bill.secBank')}
+      <div class="field"><label>${t('bill.bankName')} *</label><input id="bfBank" value="${esc(b.bank_name || '')}" placeholder="${t('bill.bankNamePh')}"></div>
+      <div class="field"><label>${t('bill.accountName')} *</label><input id="bfName" value="${esc(b.account_name || '')}" placeholder="${t('bill.accountNamePh')}"></div>
+    </div>
+    <div class="bnsec">${secH('💳', 'bill.secAccount')}
+      <div class="field"><label>${t('bill.iban')} *</label><input id="bfIban" class="ltr" value="${esc(b.iban || '')}" placeholder="SA00 0000 0000 0000 0000 0000" maxlength="29" style="letter-spacing:.04em;font-weight:600"><span class="hint" id="bfIbanHint">${t('bill.ibanHint')}</span></div>
+      <div class="field"><label>${t('bill.accountNumber')}</label><input id="bfNum" class="ltr" value="${esc(b.account_number || '')}" placeholder="${t('bill.accountNumberPh')}"></div>
+      <label class="bnswitch"><input type="checkbox" id="bfActive" ${b.active === false ? '' : 'checked'}><span class="track"></span><span class="swl"><b>${t('bill.active')}</b><span>${t('bill.activeHint')}</span></span></label>
+    </div>
+    <div class="bnfoot"><button class="btn" id="bfSave" style="flex:1">${t('bill.save')}</button><button class="btn ghost" id="bfCancel">${t('bill.cancel')}</button></div>`);
+  ov.firstChild.style.maxWidth = '560px';
+  const q = s => ov.querySelector(s);
+  const iban = q('#bfIban');
+  function fmtIban() { let v = iban.value.replace(/\s+/g, '').toUpperCase().slice(0, 24); iban.value = v.replace(/(.{4})/g, '$1 ').trim(); const raw = v; const h = q('#bfIbanHint'); if (!raw) { h.textContent = t('bill.ibanHint'); h.style.color = ''; } else if (/^SA\d{22}$/.test(raw)) { h.textContent = '✓ ' + t('bill.ibanValid'); h.style.color = 'var(--ok)'; } else { h.textContent = t('bill.ibanInvalid'); h.style.color = 'var(--bad)'; } }
+  iban.addEventListener('input', fmtIban); if (b.iban) fmtIban();
+  q('#bfCancel').onclick = () => ov.remove();
+  q('#bfSave').onclick = async () => {
+    const body = { bank_name: q('#bfBank').value.trim(), account_name: q('#bfName').value.trim(), iban: iban.value.trim(), account_number: q('#bfNum').value.trim(), active: q('#bfActive').checked };
     if (!body.bank_name || !body.account_name || !body.iban) return toast(t('bill.needFields'), 'bad');
-    try { if (b.id) await api('/api/provider/bank-accounts/' + b.id, { method: 'PATCH', body }); else await api('/api/provider/bank-accounts', { method: 'POST', body }); toast(t('bill.saved'), 'ok'); ov.remove(); loadBilling(); } catch (e) { toast(e.message, 'bad'); }
+    const btn = q('#bfSave'); btn.disabled = true;
+    try { if (b.id) await api('/api/provider/bank-accounts/' + b.id, { method: 'PATCH', body }); else await api('/api/provider/bank-accounts', { method: 'POST', body }); toast(t('bill.saved'), 'ok'); ov.remove(); loadBilling(); } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
   };
 }
 function renderRequests(r) {
@@ -570,24 +582,49 @@ function renderDiscounts() {
   $$('#discBody .d-del').forEach(b => b.onclick = () => deleteDisc(b.dataset.id));
 }
 function showDiscForm() {
-  const ov = billModal(`<h3 style="margin-bottom:14px">${t('disc.add')}</h3>
-    <div class="field"><label>${t('disc.code')}</label><input id="dcCode" class="ltr" placeholder="CR27" maxlength="40" style="text-transform:uppercase"></div>
-    <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field"><label>${t('disc.type')}</label><select id="dcType"><option value="percent">${t('disc.percent')}</option><option value="fixed">${t('disc.fixed')}</option></select></div>
-      <div class="field"><label>${t('disc.value')}</label><input id="dcValue" class="ltr" type="number" min="0" step="0.01" placeholder="27"></div>
+  let dtype = 'percent';
+  const secH = (icon, key) => `<div class="bnsec-h"><span class="si">${icon}</span><span>${t(key)}</span><span class="ln"></span></div>`;
+  const ov = billModal(`
+    <div class="bnhead"><div class="hic" style="background:var(--gold);color:#3D2F0E">🎟️</div><div><h3>${t('disc.add')}</h3><div class="mini">${t('disc.formSub')}</div></div></div>
+    <div class="bnsec">${secH('🏷️', 'disc.secCode')}
+      <div class="field"><label>${t('disc.code')} *</label><div style="display:flex;gap:8px"><input id="dcCode" class="ltr" placeholder="CR27" maxlength="40" style="flex:1;text-transform:uppercase;letter-spacing:.05em;font-weight:700"><button class="btn ghost sm" id="dcGen" type="button" title="${t('disc.generate')}">🎲</button></div><span class="hint">${t('disc.codeHint')}</span></div>
     </div>
-    <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field"><label>${t('disc.maxUses')}</label><input id="dcMax" class="ltr" type="number" min="1" placeholder="${t('disc.unlimited')}"></div>
-      <div class="field"><label>${t('disc.expires')}</label><input id="dcExp" class="ltr" type="date"></div>
+    <div class="bnsec">${secH('💰', 'disc.secValue')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px" id="dcTypeWrap">
+        <div class="btype" data-type="percent"><div class="ti" style="font-size:22px;font-weight:800;color:var(--gold-deep)">٪</div><b>${t('disc.percent')}</b><div class="mini">${t('disc.percentDesc')}</div></div>
+        <div class="btype" data-type="fixed"><div class="ti" style="font-size:18px;font-weight:800;color:var(--gold-deep)">ر.س</div><b>${t('disc.fixed')}</b><div class="mini">${t('disc.fixedDesc')}</div></div>
+      </div>
+      <div class="field"><label>${t('disc.value')} *</label><div style="display:flex;align-items:center;gap:9px"><input id="dcValue" class="ltr" type="number" min="0" step="0.01" placeholder="27" style="flex:1"><span id="dcUnit" style="font-weight:800;color:var(--green);min-width:34px">٪</span></div></div>
+      <div id="dcCalc" style="background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:11px 13px;font-size:12.5px"></div>
     </div>
-    <div class="field"><label>${t('disc.desc')}</label><input id="dcDesc" maxlength="200" placeholder="${t('disc.descPh')}"></div>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="dcCreate">${t('disc.create')}</button><button class="btn ghost" id="dcCancel">${t('bill.cancel')}</button></div>
+    <div class="bnsec">${secH('⚙️', 'disc.secLimits')}
+      <div class="bnrow">
+        <div class="field"><label>${t('disc.maxUses')}</label><input id="dcMax" class="ltr" type="number" min="1" placeholder="${t('disc.unlimited')}"></div>
+        <div class="field"><label>${t('disc.expires')}</label><input id="dcExp" class="ltr" type="date"></div>
+      </div>
+      <div class="field"><label>${t('disc.desc')}</label><input id="dcDesc" maxlength="200" placeholder="${t('disc.descPh')}"></div>
+      <label class="bnswitch"><input type="checkbox" id="dcActive" checked><span class="track"></span><span class="swl"><b>${t('disc.activeNow')}</b><span>${t('disc.activeHint')}</span></span></label>
+    </div>
+    <div class="bnfoot"><button class="btn" id="dcCreate" style="flex:1">${t('disc.create')}</button><button class="btn ghost" id="dcCancel">${t('bill.cancel')}</button></div>
     <div id="dcResult" style="margin-top:12px"></div>`);
-  ov.querySelector('#dcCancel').onclick = () => ov.remove();
-  ov.querySelector('#dcCreate').onclick = async () => {
-    const body = { code: ov.querySelector('#dcCode').value.trim(), type: ov.querySelector('#dcType').value, value: ov.querySelector('#dcValue').value, max_uses: ov.querySelector('#dcMax').value, expires_at: ov.querySelector('#dcExp').value, description: ov.querySelector('#dcDesc').value.trim() };
+  ov.firstChild.style.maxWidth = '560px';
+  const q = s => ov.querySelector(s);
+  function syncType() { $$('#dcTypeWrap .btype').forEach(c => { const on = c.dataset.type === dtype; c.style.borderColor = on ? 'var(--green)' : 'var(--line)'; c.style.background = on ? 'var(--soft)' : '#fff'; }); q('#dcUnit').textContent = dtype === 'percent' ? '٪' : t('bill.sar'); calc(); }
+  $$('#dcTypeWrap .btype').forEach(c => c.onclick = () => { dtype = c.dataset.type; syncType(); });
+  function calc() {
+    const v = parseFloat(q('#dcValue').value) || 0, base = 349;
+    let d = dtype === 'percent' ? base * Math.min(v, 100) / 100 : Math.min(v, base); d = Math.round(d * 100) / 100; const f = Math.round((base - d) * 100) / 100;
+    q('#dcCalc').innerHTML = '<div class="mini" style="margin-bottom:5px">' + t('disc.previewExample') + '</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="mono" style="text-decoration:line-through;color:var(--muted)">' + num(base) + ' ' + t('bill.sar') + '</span><span style="color:var(--gold-deep);font-weight:700">− ' + num(d) + '</span><span style="color:var(--green);font-weight:800;font-size:15px" class="mono">' + num(f) + ' ' + t('bill.sar') + '</span></div>';
+  }
+  q('#dcValue').addEventListener('input', calc);
+  q('#dcGen').onclick = () => { const a = new Uint32Array(6); crypto.getRandomValues(a); const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += ch[a[i] % ch.length]; q('#dcCode').value = c; };
+  syncType();
+  q('#dcCancel').onclick = () => ov.remove();
+  q('#dcCreate').onclick = async () => {
+    const body = { code: q('#dcCode').value.trim(), type: dtype, value: q('#dcValue').value, max_uses: q('#dcMax').value, expires_at: q('#dcExp').value, description: q('#dcDesc').value.trim(), active: q('#dcActive').checked };
     if (!body.code || body.value === '') return toast(t('disc.needFields'), 'bad');
-    try { await api('/api/provider/discount-codes', { method: 'POST', body }); toast(t('disc.created'), 'ok'); ov.remove(); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); }
+    const btn = q('#dcCreate'); btn.disabled = true;
+    try { await api('/api/provider/discount-codes', { method: 'POST', body }); toast(t('disc.created'), 'ok'); ov.remove(); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
   };
 }
 async function toggleDisc(x) { try { await api('/api/provider/discount-codes/' + x.id, { method: 'PATCH', body: { active: !x.active } }); toast(t('disc.updated'), 'ok'); loadDiscounts(); } catch (e) { toast(e.message, 'bad'); } }
