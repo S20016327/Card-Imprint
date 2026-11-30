@@ -142,13 +142,22 @@ function json(res, code, obj) {
 }
 /* الجسم الخام كما وصل — لازم للتحقق من توقيع HMAC للويبهوك (لا يُعاد ترتيب المفاتيح). */
 function readRawBody(req, maxBytes = 1e6) {
-  if (typeof req.body === 'string') return Promise.resolve(req.body);
-  if (req.body && typeof req.body === 'object') return Promise.resolve(JSON.stringify(req.body));
+  /* مهم: لا نلمس req.body قبل قراءة الدفق. على Vercel يكون req.body «getter» كسولًا —
+     مجرد قراءته تُحلّل الجسم وتستهلك الدفق، فتضيع البايتات الخام اللازمة لتوقيع HMAC.
+     نقرأ الدفق أولًا؛ وإن كان فارغًا/منتهيًا نعود إلى جسم خام مُقدَّم أو الكائن المُحلّل. */
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > maxBytes) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    let size = 0; const chunks = []; let settled = false;
+    const settle = v => { if (!settled) { settled = true; resolve(v); } };
+    const fallback = () => {
+      if (typeof req.body === 'string') return settle(req.body);
+      if (Buffer.isBuffer(req.body)) return settle(req.body.toString('utf8'));
+      if (req.body && typeof req.body === 'object') return settle(JSON.stringify(req.body));
+      settle('');
+    };
+    req.on('data', c => { size += c.length; if (size > maxBytes) { settled = true; reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (chunks.length) settle(Buffer.concat(chunks).toString('utf8')); else fallback(); });
+    req.on('error', e => { if (!settled) { settled = true; reject(e); } });
+    if (req.readableEnded) fallback();
   });
 }
 function readBody(req, maxBytes = 1e6) {
@@ -3137,7 +3146,6 @@ async function api(req, res, u) {
     wr.n++; posWebhookRate.set(conn.id, wr);
     const raw = await readRawBody(req);
     const sig = req.headers[POS_PROVIDERS[provider].sig_header] || req.headers['x-basma-signature'];
-    if (req.headers['x-basma-debug'] === '1') return json(res, 200, { dbg: { hasBody: req.body !== undefined && req.body !== null, bodyType: typeof req.body, isBuf: Buffer.isBuffer(req.body), rawLen: raw.length, rawHead: raw.slice(0, 80), sigPresent: !!sig } });
     if (!verifyPosSignature(conn.webhook_secret, raw, sig)) {
       await sb(`pos_connections?id=eq.${conn.id}&merchant_id=eq.${wmid}`, { method: 'PATCH', body: { last_error: 'invalid_signature', updated_at: new Date().toISOString() } }).catch(() => {});
       return json(res, 401, { error: 'توقيع الويبهوك غير صالح' });
