@@ -1,6 +1,6 @@
 /* بصمة إبداع · عامل خدمة بسيط: يخزّن هيكل التطبيق فقط.
    لا يخزّن أي نداء API ولا أي بيانات عميل — الكرت يُجلب حيًّا من الخادم دائمًا. */
-const CACHE = 'basma-shell-v22';
+const CACHE = 'basma-shell-v23';
 const SHELL = [
   '/assets/css/portal.css', '/assets/css/skin.css', '/assets/css/app.css', '/assets/css/geo.css', '/assets/css/wallet.css',
   '/assets/js/shared.js', '/assets/js/skin.js', '/assets/js/app.js', '/assets/js/wallet.js', '/assets/js/geo.js',

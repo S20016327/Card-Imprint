@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=22">
-<link rel="stylesheet" href="/assets/css/skin.css?v=22">
-<link rel="stylesheet" href="/assets/css/geo.css?v=22">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=22">
+<link rel="stylesheet" href="/assets/css/console.css?v=23">
+<link rel="stylesheet" href="/assets/css/skin.css?v=23">
+<link rel="stylesheet" href="/assets/css/geo.css?v=23">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=23">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=22"></script>
+<script src="/assets/js/skin.js?v=23"></script>
 </head>
 <body>
 <div class="shell">
@@ -25,6 +25,7 @@
       <a href="#wallets" data-page="wallets"><span class="ic">📲</span> <span data-i18n="nav.wallets">محافظ الجوال</span></a>
       <a href="#cardart" data-page="cardart"><span class="ic">🎨</span> <span data-i18n="nav.cardart">تصاميم الكروت</span></a>
       <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
+      <a href="#billing" data-page="billing"><span class="ic">💰</span> <span data-i18n="nav.billing">الدفع والاشتراكات</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
     </nav>
     <div class="side-foot"><div class="merchant" data-i18n="side.provider">مزود الخدمة</div><div data-i18n="side.platform">إدارة المنصة</div></div>
@@ -118,6 +119,22 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
         <div class="card"><div class="hd"><h3 data-i18n="plans.title">مصفوفة الباقات والمزايا</h3><span class="sub" data-i18n="plans.sub">تحكّم كامل بمزايا كل باقة — يُطبّق فورًا على كل التجار</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="plansRefresh" data-i18n="action.refresh">تحديث</button></div>
         <div class="bd"><div class="tablewrap" id="plansMatrix"></div></div></div>
       </section>
+      <section class="page" id="page-billing">
+        <div class="stats" id="billStats"></div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3 data-i18n="bill.banksTitle">الحسابات البنكية</h3><span class="sub" data-i18n="bill.banksSub">تظهر للعميل في صفحة الدفع — أضف حسابك ليتم التحويل إليه</span><div class="spacer" style="flex:1"></div><button class="btn sm" id="bankAddBtn" data-i18n="bill.addBank">＋ إضافة حساب</button></div>
+          <div class="bd"><div id="bankList"></div>
+            <div class="alert" style="margin-top:12px" data-i18n="bill.banksNote">🏦 لا تُدخل حسابات وهمية. عند عدم وجود حساب نشط يرى العميل رسالة «سيتم تزويدكم بالحسابات البنكية».</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="bill.reqTitle">طلبات الدفع والاشتراك</h3><span class="sub" data-i18n="bill.reqSub">راجع التحويلات، أكّدها لتفعيل الباقة، أو ارفضها</span><div class="spacer" style="flex:1"></div>
+            <select id="billFilter" style="width:auto;min-width:140px;padding:8px 10px;font-size:13px"><option value="" data-i18n="bill.all">الكل</option><option value="pending" data-i18n="bill.pending">قيد المراجعة</option><option value="confirmed" data-i18n="bill.confirmed">مؤكّدة</option><option value="rejected" data-i18n="bill.rejected">مرفوضة</option></select>
+            <button class="btn ghost sm" id="billRefresh" data-i18n="action.refresh">تحديث</button>
+          </div>
+          <div class="bd"><div class="tablewrap" id="billBody"></div></div>
+        </div>
+      </section>
       <section class="page" id="page-audit">
         <div class="card"><div class="hd"><h3 data-i18n="audit.title">سجلّ تدقيق المنصّة</h3><span class="sub" data-i18n="audit.sub">كل إجراءات الإعداد والهوية عبر المنصّة</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="auditRefresh" data-i18n="action.refresh">تحديث</button></div>
         <div class="bd"><div class="tablewrap" id="auditBody"></div></div></div>
@@ -137,9 +154,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=22"></script>
-<script src="/assets/js/geo.js?v=22"></script>
-<script src="/assets/js/provider.js?v=22"></script>
-<script src="/assets/js/monitor.js?v=22"></script>
+<script src="/assets/js/console.js?v=23"></script>
+<script src="/assets/js/geo.js?v=23"></script>
+<script src="/assets/js/provider.js?v=23"></script>
+<script src="/assets/js/monitor.js?v=23"></script>
 </body>
 </html>

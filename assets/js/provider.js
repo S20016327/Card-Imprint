@@ -1,6 +1,7 @@
 'use strict';
 /* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
 let CURRENT = null, currentPage = 'overview';
+let BILL_BANKS = [], billStatus = '';
 async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
@@ -21,6 +22,9 @@ function bindNav() {
   $('#pvRefresh').addEventListener('click', loadOverview);
   $('#plansRefresh').addEventListener('click', loadPlans);
   $('#auditRefresh').addEventListener('click', loadAudit);
+  $('#billRefresh').addEventListener('click', loadBilling);
+  $('#billFilter').addEventListener('change', e => { billStatus = e.target.value; loadBilling(); });
+  $('#bankAddBtn').addEventListener('click', () => showBankForm(null));
 }
 async function showPage(page) {
   currentPage = page;
@@ -35,9 +39,10 @@ async function showPage(page) {
   if (page === 'onboard' && obPicker) obPicker.refresh();
   if (page === 'wallets') await loadWallets();
   if (page === 'cardart') await loadCardArtGallery();
+  if (page === 'billing') await loadBilling();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -217,6 +222,84 @@ async function loadAudit() {
   const head = `<thead><tr><th>${t('audit.when')}</th><th>${t('audit.actor')}</th><th>${t('audit.action')}</th><th>${t('audit.entity')}</th></tr></thead>`;
   const body = (r.rows || []).map(a => `<tr><td class="mini">${fmtDateTime(a.at)}</td><td>${esc(a.actor || '—')}</td><td class="name">${esc(a.action)}</td><td class="mini">${esc(a.entity)}${a.entity_id ? ' · ' + esc(String(a.entity_id).slice(0, 18)) : ''}</td></tr>`).join('');
   $('#auditBody').innerHTML = `<table class="data" style="min-width:560px">${head}<tbody>${body || `<tr><td colspan="4"><div class="empty">${t('audit.none')}</div></td></tr>`}</tbody></table>`;
+}
+/* ----- Task-40: الدفع والاشتراكات (تحويل بنكي) — وجه المزوّد ----- */
+async function loadBilling() {
+  $('#billStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#bankList').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  $('#billBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try {
+    const [banks, reqs] = await Promise.all([api('/api/provider/bank-accounts'), api('/api/provider/payment-requests' + (billStatus ? '?status=' + billStatus : ''))]);
+    BILL_BANKS = banks.accounts || [];
+    const activeBanks = BILL_BANKS.filter(b => b.active).length;
+    $('#billStats').innerHTML = stat(t('bill.statPending'), reqs.pending || 0, t('bill.reqSub'), '⏳') + stat(t('bill.statRevenue'), reqs.revenue || 0, t('bill.sar'), '💰') + stat(t('bill.statBanks'), activeBanks, t('bill.banksTitle'), '🏦');
+    renderBanks(); renderRequests(reqs);
+  } catch (e) { $('#billBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+function renderBanks() {
+  const box = $('#bankList');
+  if (!BILL_BANKS.length) { box.innerHTML = '<div class="empty">' + t('bill.noBanks') + '</div>'; return; }
+  box.innerHTML = BILL_BANKS.map(b => `<div class="settingcard" data-bank="${b.id}" style="margin-bottom:10px">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px"><h4 style="margin:0">${esc(b.bank_name)} ${b.active ? badge(t('bill.activeShort'), 'ok') : badge(t('bill.inactive'), 'neutral')}</h4>
+        <div class="sub" style="margin:2px 0">${esc(b.account_name)}${b.account_number ? ' · ' + esc(b.account_number) : ''}</div>
+        <div class="mono ltr" style="font-size:12.5px">${esc(b.iban)}</div></div>
+      <div class="rowactions"><button class="btn xs ghost bank-edit">${t('bill.edit')}</button><button class="btn xs ghost bank-toggle">${b.active ? t('bill.deactivate') : t('bill.activate')}</button><button class="btn xs danger bank-del">${t('bill.delete')}</button></div>
+    </div></div>`).join('');
+  $$('#bankList .settingcard').forEach(card => {
+    const b = BILL_BANKS.find(x => x.id === card.dataset.bank);
+    card.querySelector('.bank-edit').onclick = () => showBankForm(b);
+    card.querySelector('.bank-toggle').onclick = async () => { try { await api('/api/provider/bank-accounts/' + b.id, { method: 'PATCH', body: { active: !b.active } }); toast(t('bill.saved'), 'ok'); loadBilling(); } catch (e) { toast(e.message, 'bad'); } };
+    card.querySelector('.bank-del').onclick = async () => { if (!confirm(t('bill.deleteConfirm'))) return; try { await api('/api/provider/bank-accounts/' + b.id, { method: 'DELETE' }); toast(t('bill.deleted'), 'ok'); loadBilling(); } catch (e) { toast(e.message, 'bad'); } };
+  });
+}
+function billModal(html) {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(14,68,54,.5);backdrop-filter:blur(3px);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:30px 16px;overflow-y:auto';
+  ov.innerHTML = '<div style="background:var(--card);border-radius:18px;max-width:520px;width:100%;padding:24px;margin:auto;box-shadow:0 30px 80px rgba(0,0,0,.3)">' + html + '</div>';
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  document.body.appendChild(ov); return ov;
+}
+function showBankForm(b) {
+  b = b || {};
+  const ov = billModal(`<h3 style="margin-bottom:14px">${b.id ? t('bill.edit') : t('bill.addBank')}</h3>
+    <div class="field"><label>${t('bill.bankName')}</label><input id="bfBank" value="${esc(b.bank_name || '')}"></div>
+    <div class="field"><label>${t('bill.accountName')}</label><input id="bfName" value="${esc(b.account_name || '')}"></div>
+    <div class="field"><label>${t('bill.iban')}</label><input id="bfIban" class="ltr" value="${esc(b.iban || '')}" placeholder="SA00 0000 0000 0000 0000 0000"></div>
+    <div class="field"><label>${t('bill.accountNumber')}</label><input id="bfNum" class="ltr" value="${esc(b.account_number || '')}"></div>
+    <label class="check" style="margin:10px 0"><input type="checkbox" id="bfActive" ${b.active === false ? '' : 'checked'}><span>${t('bill.active')}</span></label>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="bfSave">${t('bill.save')}</button><button class="btn ghost" id="bfCancel">${t('bill.cancel')}</button></div>`);
+  ov.querySelector('#bfCancel').onclick = () => ov.remove();
+  ov.querySelector('#bfSave').onclick = async () => {
+    const body = { bank_name: ov.querySelector('#bfBank').value.trim(), account_name: ov.querySelector('#bfName').value.trim(), iban: ov.querySelector('#bfIban').value.trim(), account_number: ov.querySelector('#bfNum').value.trim(), active: ov.querySelector('#bfActive').checked };
+    if (!body.bank_name || !body.account_name || !body.iban) return toast(t('bill.needFields'), 'bad');
+    try { if (b.id) await api('/api/provider/bank-accounts/' + b.id, { method: 'PATCH', body }); else await api('/api/provider/bank-accounts', { method: 'POST', body }); toast(t('bill.saved'), 'ok'); ov.remove(); loadBilling(); } catch (e) { toast(e.message, 'bad'); }
+  };
+}
+function renderRequests(r) {
+  const rows = r.rows || [];
+  const head = `<thead><tr><th>${t('bill.thRef')}</th><th>${t('bill.thBusiness')}</th><th>${t('bill.thPlan')}</th><th>${t('bill.thAmount')}</th><th>${t('bill.thTransfer')}</th><th>${t('bill.thStatus')}</th><th>${t('bill.thDate')}</th><th></th></tr></thead>`;
+  const body = rows.map(x => {
+    const st = { pending: ['warn', t('bill.pending')], confirmed: ['ok', t('bill.confirmed')], rejected: ['bad', t('bill.rejected')] }[x.status] || ['neutral', x.status];
+    const cyc = x.billing_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly');
+    const merch = x.merchant ? esc(x.merchant.name) : t('bill.newMerchant');
+    const actions = x.status === 'pending' ? `<button class="btn xs bill-confirm" data-id="${x.id}">${t('bill.confirm')}</button><button class="btn xs danger bill-reject" data-id="${x.id}">${t('bill.reject')}</button>` : (x.invoice_no ? `<span class="mini mono">${esc(x.invoice_no)}</span>` : '');
+    const receipt = x.receipt_data ? `<button class="btn xs ghost bill-receipt" data-id="${x.id}" title="${t('bill.viewReceipt')}">📎</button>` : '';
+    return `<tr><td class="mono">${esc(x.ref)}</td><td class="name">${esc(x.business_name)}<div class="mini">${merch} · <span class="ltr">${esc(x.contact)}</span></div></td><td>${badge(planName(x.plan), 'gold')}<div class="mini">${cyc}</div></td><td class="mono">${num(x.amount)} ${t('bill.sar')}</td><td class="mono ltr">${esc(x.transfer_ref || '—')} ${receipt}</td><td>${badge(st[1], st[0])}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td class="rowactions">${actions}</td></tr>`;
+  }).join('');
+  $('#billBody').innerHTML = `<table class="data" style="min-width:860px">${head}<tbody>${body || `<tr><td colspan="8"><div class="empty">${t('bill.noRequests')}</div></td></tr>`}</tbody></table>`;
+  $$('#billBody .bill-confirm').forEach(b => b.onclick = () => reviewRequest(b.dataset.id, 'confirm'));
+  $$('#billBody .bill-reject').forEach(b => b.onclick = () => reviewRequest(b.dataset.id, 'reject'));
+  $$('#billBody .bill-receipt').forEach(b => b.onclick = () => { const x = rows.find(rr => rr.id === b.dataset.id); if (x && x.receipt_data) showReceipt(x.receipt_data); });
+}
+async function reviewRequest(id, action) {
+  const note = prompt(action === 'confirm' ? t('bill.confirmPrompt') : t('bill.rejectPrompt'), '');
+  if (note === null) return;
+  try { await api('/api/provider/payment-requests/' + id + '/' + action, { method: 'POST', body: { note } }); toast(action === 'confirm' ? t('bill.confirmedMsg') : t('bill.rejectedMsg'), 'ok'); loadBilling(); } catch (e) { toast(e.message, 'bad'); }
+}
+function showReceipt(src) {
+  const ov = billModal('<div style="text-align:center"><img src="' + esc(src) + '" style="max-width:100%;border-radius:12px"><div style="margin-top:14px"><button class="btn ghost" id="rcClose">' + t('bill.close') + '</button></div></div>');
+  ov.querySelector('#rcClose').onclick = () => ov.remove();
 }
 function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
 async function loadOverview() {

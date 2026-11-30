@@ -41,8 +41,18 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 const ARCHIVE_RETENTION_DAYS = 30;
+/* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
+const PLANS = {
+  seed: { ar: 'بذرة', en: 'Seed', monthly: 0, yearly: 0, tag_ar: 'للانطلاق المجاني', tag_en: 'Free to start' },
+  athar: { ar: 'أثر', en: 'Athar', monthly: 149, yearly: 1490, tag_ar: 'للمتاجر النامية', tag_en: 'For growing stores' },
+  ibdaa: { ar: 'إبداع', en: 'Ibdaa', monthly: 349, yearly: 3490, tag_ar: 'الأكثر طلبًا', tag_en: 'Most popular' },
+  chains: { ar: 'سلاسل', en: 'Chains', monthly: 899, yearly: 8990, tag_ar: 'للسلاسل والفروع', tag_en: 'For chains' }
+};
+const TRIAL_DAYS = 14;
+const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
+function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
 const clientErrIp = new Map();  /* حد بلاغات أخطاء المتصفح: 30/دقيقة لكل IP */
 const delReqIp = new Map();     /* حد طلبات حذف البيانات: 5/ساعة لكل IP */
 let lastDownAlert = 0;
@@ -967,6 +977,56 @@ async function api(req, res, u) {
       guardCsrf(req);
       return json(res, 200, await purgeExpiredArchived());
     }
+    if (p === '/api/provider/bank-accounts' && method === 'GET') {
+      return json(res, 200, { accounts: (await one('bank_accounts?select=*&order=sort.asc,created_at.asc')) || [] });
+    }
+    if (p === '/api/provider/bank-accounts' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const bank_name = String(b.bank_name || '').trim().slice(0, 80), account_name = String(b.account_name || '').trim().slice(0, 120), iban = String(b.iban || '').trim().replace(/\s+/g, '').toUpperCase().slice(0, 34);
+      if (!bank_name || !account_name || !iban) return json(res, 400, { error: 'اسم البنك واسم الحساب والآيبان مطلوبة' });
+      const row = (await one('bank_accounts', { method: 'POST', prefer: 'return=representation', body: { bank_name, account_name, iban, account_number: String(b.account_number || '').trim().slice(0, 40) || null, currency: 'SAR', active: b.active !== false, sort: Number(b.sort) || 0 } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'bank_account_add', entity: 'bank_accounts', entity_id: row.id, details: { bank_name } } }).catch(() => {});
+      return json(res, 201, { account: row });
+    }
+    let bam = p.match(/^\/api\/provider\/bank-accounts\/([0-9a-f-]{36})$/);
+    if (bam && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      for (const k of ['bank_name', 'account_name', 'iban', 'account_number']) if (b[k] !== undefined) patch[k] = String(b[k]).trim() || null;
+      if (b.active !== undefined) patch.active = !!b.active; if (b.sort !== undefined) patch.sort = Number(b.sort) || 0;
+      const rows = await one(`bank_accounts?id=eq.${bam[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      return json(res, 200, { account: rows[0] });
+    }
+    if (bam && method === 'DELETE') { guardCsrf(req); await sb(`bank_accounts?id=eq.${bam[1]}`, { method: 'DELETE' }); return json(res, 200, { ok: true }); }
+    if (p === '/api/provider/payment-requests' && method === 'GET') {
+      const status = u.searchParams.get('status');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
+      if (status) params.set('status', `eq.${status}`);
+      const rows = (await one(`payment_requests?${params}`)) || [];
+      const ids = [...new Set(rows.map(r => r.merchant_id).filter(Boolean))];
+      let mmap = {}; if (ids.length) { const ms = await one(`merchants?id=in.(${ids.join(',')})&select=id,name,plan,status`); for (const m of ms || []) mmap[m.id] = m; }
+      const out = rows.map(r => ({ ...r, merchant: r.merchant_id ? mmap[r.merchant_id] || null : null }));
+      const pending = rows.filter(r => r.status === 'pending').length;
+      const revenue = rows.filter(r => r.status === 'confirmed').reduce((a, r) => a + Number(r.amount || 0), 0);
+      return json(res, 200, { rows: out, pending, revenue });
+    }
+    let prm = p.match(/^\/api\/provider\/payment-requests\/([0-9a-f-]{36})\/(confirm|reject)$/);
+    if (prm && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req).catch(() => ({}));
+      const rows = await one(`payment_requests?id=eq.${prm[1]}&select=*`); const pr = rows && rows[0];
+      if (!pr) return json(res, 404, { error: 'الطلب غير موجود' });
+      if (pr.status !== 'pending') return json(res, 400, { error: 'الطلب مُعالج مسبقًا' });
+      if (prm[2] === 'reject') {
+        const upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'rejected', provider_note: String(b.note || '').slice(0, 500) || null, reviewed_at: new Date().toISOString() } }))[0];
+        await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_rejected', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref } } }).catch(() => {});
+        return json(res, 200, { request: upd });
+      }
+      const invoice_no = 'INV-' + new Date().getFullYear() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      const upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
+      let activated = null;
+      if (pr.merchant_id) { const mrows = await one(`merchants?id=eq.${pr.merchant_id}`, { method: 'PATCH', prefer: 'return=representation', body: { plan: pr.plan, status: 'active', trial_ends_at: null } }); activated = mrows[0] || null; }
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
+      return json(res, 200, { request: upd, invoice_no, activated });
+    }
     if (p === '/api/provider/merchants' && method === 'GET') {
       const q = cleanSearch(u.searchParams.get('search')); const status = u.searchParams.get('status'); const plan = u.searchParams.get('plan');
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
@@ -1300,6 +1360,34 @@ async function api(req, res, u) {
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }
 
+  /* ----- Public plans / bank accounts / bank-transfer payment requests (Task-40) ----- */
+  if (p === '/api/public/plans' && method === 'GET') {
+    const feats = {}; for (const pl of PROVIDER_PLANS) feats[pl] = await featuresFor(pl);
+    const plans = PROVIDER_PLANS.map(k => ({ key: k, name: PLANS[k].ar, name_en: PLANS[k].en, monthly: PLANS[k].monthly, yearly: PLANS[k].yearly, tag: PLANS[k].tag_ar, tag_en: PLANS[k].tag_en, features: feats[k] }));
+    return json(res, 200, { plans, features: PROVIDER_FEATURES, status: FEATURE_STATUS, trial_days: TRIAL_DAYS, currency: 'SAR' });
+  }
+  if (p === '/api/public/bank-accounts' && method === 'GET') {
+    return json(res, 200, { accounts: (await one('bank_accounts?active=eq.true&select=*&order=sort.asc,created_at.asc')) || [] });
+  }
+  if (p === '/api/public/payment-request' && method === 'POST') {
+    guardCsrf(req);
+    const ip = clientIp(req); const now = Date.now(); const rec = payReqIp.get(ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 10) return json(res, 429, { error: 'طلبات كثيرة، حاول لاحقًا' }); rec.n++; payReqIp.set(ip, rec);
+    const b = await readBody(req).catch(() => ({}));
+    const business = String(b.business_name || '').trim().slice(0, 120), contact = String(b.contact || '').trim().slice(0, 120);
+    const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
+    const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!business || !contact) return json(res, 400, { error: 'اسم المنشأة ووسيلة التواصل مطلوبان' });
+    const amount = planAmount(plan, cycle);
+    const transfer_ref = String(b.transfer_ref || '').trim().slice(0, 80);
+    if (amount > 0 && !transfer_ref) return json(res, 400, { error: 'أدخل رقم الحوالة/المرجع للتحويل' });
+    let receipt = null; if (typeof b.receipt_data === 'string' && b.receipt_data.length <= 560000 && /^data:image\//.test(b.receipt_data)) receipt = b.receipt_data;
+    const merchant_id = (typeof b.merchant_id === 'string' && /^[0-9a-f-]{36}$/.test(b.merchant_id)) ? b.merchant_id : null;
+    const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: { merchant_id, business_name: business, contact, plan, billing_cycle: cycle, amount, currency: 'SAR', payer_name: String(b.payer_name || '').trim().slice(0, 120) || null, transfer_ref: transfer_ref || null, receipt_data: receipt, note: String(b.note || '').trim().slice(0, 500) || null, status: 'pending' } }))[0];
+    await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'payment_request', entity: 'payment_requests', entity_id: row.id, merchant_id, details: { plan, cycle, amount, ref: row.ref } } }).catch(() => {});
+    return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, status: 'pending' });
+  }
+
   /* ----- Public monitoring + PDPL data-deletion requests (Task-39) ----- */
   if (p === '/api/public/client-error' && method === 'POST') {
     const ip = clientIp(req); const now = Date.now(); const rec = clientErrIp.get(ip) || { n: 0, reset: now + 60000 };
@@ -1421,6 +1509,7 @@ function serveStatic(req, res, u) {
   if (pathname === '/app' || pathname.startsWith('/app/')) pathname = '/app.html';
   if (pathname.startsWith('/join/')) pathname = '/join.html';
   if (pathname.startsWith('/card/')) pathname = '/card.html';
+  if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';
   const safe = path.normalize(path.join(ROOT, pathname));
   if (!safe.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(safe, (err, st) => {

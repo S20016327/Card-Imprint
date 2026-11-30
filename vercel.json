@@ -80,6 +80,14 @@
       "dest": "/card.html"
     },
     {
+      "src": "/pay",
+      "dest": "/checkout.html"
+    },
+    {
+      "src": "/checkout",
+      "dest": "/checkout.html"
+    },
+    {
       "handle": "filesystem"
     },
     {
