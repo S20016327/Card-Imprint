@@ -47,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -1073,6 +1073,45 @@ async function api(req, res, u) {
       await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'discount.delete', entity: 'discount_codes', entity_id: dcm[1], details: {} } }).catch(() => {});
       return json(res, 200, { ok: true });
     }
+    /* ----- Task-44 Part A: البانر الترويجي (إدارة المزوّد) ----- */
+    if (p === '/api/provider/banners' && method === 'GET') {
+      const rows = (await one('promo_banners?select=*&order=created_at.desc')) || [];
+      return json(res, 200, { banners: rows });
+    }
+    if (p === '/api/provider/banners' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const title = String(b.title || '').trim().slice(0, 120);
+      if (!title) return json(res, 400, { error: 'أدخل عنوان البانر' });
+      const display_type = b.display_type === 'spotlight' ? 'spotlight' : 'carousel';
+      const image_data = (typeof b.image_data === 'string' && b.image_data.startsWith('data:image/')) ? b.image_data.slice(0, 560000) : null;
+      const row = (await one('promo_banners', { method: 'POST', prefer: 'return=representation', body: { title, subtitle: String(b.subtitle || '').trim().slice(0, 200) || null, cta_text: String(b.cta_text || '').trim().slice(0, 40) || null, link_url: String(b.link_url || '').trim().slice(0, 300) || null, image_data, display_type, slide_order: Math.max(1, parseInt(b.slide_order) || 1), active: b.active !== false, starts_at: b.starts_at ? new Date(b.starts_at).toISOString() : null, expires_at: b.expires_at ? new Date(b.expires_at).toISOString() : null, target_merchant_id: (b.target_merchant_id && /^[0-9a-f-]{36}$/.test(b.target_merchant_id)) ? b.target_merchant_id : null } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'banner.create', entity: 'promo_banners', entity_id: row.id, details: { title, display_type } } }).catch(() => {});
+      return json(res, 201, { banner: row });
+    }
+    let bnm = p.match(/^\/api\/provider\/banners\/([0-9a-f-]{36})$/);
+    if (bnm && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req); const patch = {};
+      if (b.title !== undefined) { const ti = String(b.title).trim().slice(0, 120); if (!ti) return json(res, 400, { error: 'أدخل عنوان البانر' }); patch.title = ti; }
+      if (b.subtitle !== undefined) patch.subtitle = String(b.subtitle || '').trim().slice(0, 200) || null;
+      if (b.cta_text !== undefined) patch.cta_text = String(b.cta_text || '').trim().slice(0, 40) || null;
+      if (b.link_url !== undefined) patch.link_url = String(b.link_url || '').trim().slice(0, 300) || null;
+      if (b.image_data !== undefined) patch.image_data = (typeof b.image_data === 'string' && b.image_data.startsWith('data:image/')) ? b.image_data.slice(0, 560000) : null;
+      if (b.display_type !== undefined) patch.display_type = b.display_type === 'spotlight' ? 'spotlight' : 'carousel';
+      if (b.slide_order !== undefined) patch.slide_order = Math.max(1, parseInt(b.slide_order) || 1);
+      if (b.active !== undefined) patch.active = !!b.active;
+      if (b.starts_at !== undefined) patch.starts_at = b.starts_at ? new Date(b.starts_at).toISOString() : null;
+      if (b.expires_at !== undefined) patch.expires_at = b.expires_at ? new Date(b.expires_at).toISOString() : null;
+      if (b.target_merchant_id !== undefined) patch.target_merchant_id = (b.target_merchant_id && /^[0-9a-f-]{36}$/.test(b.target_merchant_id)) ? b.target_merchant_id : null;
+      const rows = await one(`promo_banners?id=eq.${bnm[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows || !rows[0]) return json(res, 404, { error: 'البانر غير موجود' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'banner.update', entity: 'promo_banners', entity_id: bnm[1], details: { active: patch.active, display_type: patch.display_type } } }).catch(() => {});
+      return json(res, 200, { banner: rows[0] });
+    }
+    if (bnm && method === 'DELETE') {
+      guardCsrf(req); await sb(`promo_banners?id=eq.${bnm[1]}`, { method: 'DELETE' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'banner.delete', entity: 'promo_banners', entity_id: bnm[1], details: {} } }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/provider/payment-requests' && method === 'GET') {
       const status = u.searchParams.get('status');
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
@@ -1573,6 +1612,21 @@ async function api(req, res, u) {
   }
   if (p === '/api/public/bank-accounts' && method === 'GET') {
     return json(res, 200, { accounts: (await one('bank_accounts?active=eq.true&select=*&order=sort.asc,created_at.asc')) || [] });
+  }
+  /* ----- Task-44 Part A: البانرات النشطة للوحة المتجر (عام) ----- */
+  if (p === '/api/public/banners' && method === 'GET') {
+    const mid = u.searchParams.get('merchant_id') || '';
+    const rows = (await one('promo_banners?active=eq.true&select=*&order=slide_order.asc')) || [];
+    const now = new Date();
+    const live = rows.filter(r => {
+      if (r.starts_at && new Date(r.starts_at) > now) return false;
+      if (r.expires_at && new Date(r.expires_at) < now) return false;
+      if (r.target_merchant_id && r.target_merchant_id !== mid) return false;
+      return true;
+    });
+    const carousel = live.filter(r => r.display_type === 'carousel').sort((a, b) => a.slide_order - b.slide_order);
+    const spotlight = live.filter(r => r.display_type === 'spotlight').sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] || null;
+    return json(res, 200, { carousel, spotlight });
   }
   /* ----- Task-44: التحقق من كود الخصم (عام) ----- */
   if (p === '/api/public/discount/validate' && method === 'POST') {

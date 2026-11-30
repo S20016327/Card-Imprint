@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=27">
-<link rel="stylesheet" href="/assets/css/skin.css?v=27">
-<link rel="stylesheet" href="/assets/css/geo.css?v=27">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=27">
+<link rel="stylesheet" href="/assets/css/console.css?v=28">
+<link rel="stylesheet" href="/assets/css/skin.css?v=28">
+<link rel="stylesheet" href="/assets/css/geo.css?v=28">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=28">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=27"></script>
+<script src="/assets/js/skin.js?v=28"></script>
 </head>
 <body>
 <div class="shell">
@@ -24,6 +24,7 @@
       <a href="#onboard" data-page="onboard"><span class="ic">＋</span> <span data-i18n="nav.onboard">تسجيل تاجر</span></a>
       <a href="#wallets" data-page="wallets"><span class="ic">📲</span> <span data-i18n="nav.wallets">محافظ الجوال</span></a>
       <a href="#cardart" data-page="cardart"><span class="ic">🎨</span> <span data-i18n="nav.cardart">تصاميم الكروت</span></a>
+      <a href="#banners" data-page="banners"><span class="ic">🖼️</span> <span data-i18n="nav.banners">البانر الترويجي</span></a>
       <a href="#plans" data-page="plans"><span class="ic">🏷️</span> <span data-i18n="nav.plans">الباقات والصلاحيات</span></a>
       <a href="#billing" data-page="billing"><span class="ic">💰</span> <span data-i18n="nav.billing">الدفع والاشتراكات</span></a>
       <a href="#discounts" data-page="discounts"><span class="ic">🎟️</span> <span data-i18n="nav.discounts">أكواد الخصم</span></a>
@@ -147,6 +148,15 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
           </div>
         </div>
       </section>
+      <section class="page" id="page-banners">
+        <div class="stats" id="bannerStats"></div>
+        <div class="card">
+          <div class="hd"><h3 data-i18n="bnr.title">البانر الترويجي</h3><span class="sub" data-i18n="bnr.sub">بانرات تظهر في لوحة المتجر — Carousel أو Spotlight</span><div class="spacer" style="flex:1"></div><button class="btn sm" id="bannerAddBtn" data-i18n="bnr.add">＋ بانر جديد</button></div>
+          <div class="bd"><div class="tablewrap" id="bannerBody"></div>
+            <div class="alert" style="margin-top:12px" data-i18n="bnr.note">🖼️ نوع العرض: Carousel (شرائح تتقلب أعلى اللوحة) أو Spotlight (نافذة ترحيبية عند الدخول). ارفع صورة عرضية 1600×400، وحدّد تواريخ العرض والجمهور المستهدف.</div>
+          </div>
+        </div>
+      </section>
       <section class="page" id="page-signups">
         <div class="stats" id="signupStats"></div>
         <div class="card">
@@ -186,9 +196,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft" id="mdActions"></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=27"></script>
-<script src="/assets/js/geo.js?v=27"></script>
-<script src="/assets/js/provider.js?v=27"></script>
-<script src="/assets/js/monitor.js?v=27"></script>
+<script src="/assets/js/console.js?v=28"></script>
+<script src="/assets/js/geo.js?v=28"></script>
+<script src="/assets/js/provider.js?v=28"></script>
+<script src="/assets/js/monitor.js?v=28"></script>
 </body>
 </html>

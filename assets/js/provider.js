@@ -5,6 +5,7 @@ let BILL_BANKS = [], billStatus = '';
 let USERS = [];
 let SIGNUPS = [], signupStatus = '';
 let DISCOUNTS = [];
+let BANNERS = [];
 async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
@@ -31,6 +32,7 @@ function bindNav() {
   $('#userAddBtn').addEventListener('click', () => showUserForm());
   $('#signupRefresh').addEventListener('click', loadSignups);
   $('#discAddBtn').addEventListener('click', () => showDiscForm());
+  $('#bannerAddBtn').addEventListener('click', () => showBannerForm(null));
   $('#signupFilter').addEventListener('change', e => { signupStatus = e.target.value; loadSignups(); });
 }
 async function showPage(page) {
@@ -50,9 +52,10 @@ async function showPage(page) {
   if (page === 'users') await loadUsers();
   if (page === 'signups') await loadSignups();
   if (page === 'discounts') await loadDiscounts();
+  if (page === 'banners') await loadBanners();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'plans', 'billing', 'discounts', 'signups', 'users', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'audit'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -334,36 +337,203 @@ function renderUsers() {
   $$('#userBody .u-toggle').forEach(b => b.onclick = () => { const u = USERS.find(x => x.id === b.dataset.id); if (u) toggleUser(u); });
   $$('#userBody .u-del').forEach(b => b.onclick = () => deleteUser(b.dataset.id));
 }
+/* ----- أدوات مشتركة: مولّد كلمة مرور + مقياس قوة + نافذة تأكيد ----- */
+function genPassword(len = 12) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', sym = '!@#$%&*';
+  const a = new Uint32Array(len); crypto.getRandomValues(a);
+  let out = ''; for (let i = 0; i < len; i++) out += chars[a[i] % chars.length];
+  return out.slice(0, len - 2) + sym[a[0] % sym.length] + (a[1] % 10);
+}
+function pwStrength(pw) { let s = 0; if (pw.length >= 8) s++; if (pw.length >= 12) s++; if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++; return Math.min(s, 4); }
+function pwMeterHTML() { return '<div class="pwmeter" style="display:flex;gap:4px;margin-top:7px">' + [0, 1, 2, 3].map(() => '<i style="flex:1;height:5px;border-radius:99px;background:var(--line);transition:.2s"></i>').join('') + '</div>'; }
+function paintMeter(wrap, pw) { const bars = wrap.querySelectorAll('.pwmeter i'); const s = pwStrength(pw); const cols = ['var(--line)', 'var(--bad)', 'var(--warn)', 'var(--gold)', 'var(--ok)']; bars.forEach((b, i) => b.style.background = i < s ? cols[s] : 'var(--line)'); }
+function confirmModal(title, body, okText, danger) {
+  return new Promise(resolve => {
+    const ov = billModal(`<div style="text-align:center"><div style="font-size:36px;margin-bottom:8px">${danger ? '🗑️' : '❓'}</div><h3 style="margin-bottom:8px">${esc(title)}</h3><p class="mini" style="margin-bottom:18px;line-height:1.7">${esc(body)}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn" id="cmOk" ${danger ? 'style="background:var(--bad);color:#fff"' : ''}>${esc(okText)}</button><button class="btn ghost" id="cmCancel">${t('bill.cancel')}</button></div></div>`);
+    ov.querySelector('#cmCancel').onclick = () => { ov.remove(); resolve(false); };
+    ov.querySelector('#cmOk').onclick = () => { ov.remove(); resolve(true); };
+  });
+}
+/* ----- Task-41/44: إدارة المستخدمين — نموذج محسّن ----- */
 async function showUserForm() {
   let merchants = []; try { const r = await api('/api/provider/merchants'); merchants = r.rows || []; } catch (e) {}
   const mopts = merchants.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
-  const ov = billModal(`<h3 style="margin-bottom:14px">${t('users.add')}</h3>
-    <div class="field"><label>${t('users.role')}</label><select id="ufRole"><option value="provider">${t('users.provider')}</option><option value="merchant">${t('users.merchant')}</option><option value="staff">${t('users.staff')}</option></select></div>
-    <div class="field"><label>${t('users.label')}</label><input id="ufLabel"></div>
-    <div class="field"><label>${t('users.email')}</label><input id="ufEmail" class="ltr" type="email" placeholder="user@example.com"></div>
-    <div class="field"><label>${t('users.password')}</label><input id="ufPassword" class="ltr" type="text"><span class="hint">${t('users.passwordHint')}</span></div>
-    <div class="field" id="ufMerchantField" style="display:none"><label>${t('users.merchantPick')}</label><select id="ufMerchant">${mopts}</select></div>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="ufCreate">${t('users.create')}</button><button class="btn ghost" id="ufCancel">${t('bill.cancel')}</button></div>
+  let role = 'provider';
+  const roleCard = (r, icon, descKey) => `<div class="urole" data-role="${r}" style="border:2px solid var(--line);border-radius:13px;padding:12px 8px;cursor:pointer;text-align:center;transition:.15s"><div style="font-size:22px">${icon}</div><b style="font-size:12.5px;color:var(--green);display:block;margin:3px 0">${t('users.' + r)}</b><div class="mini" style="font-size:10.5px;line-height:1.5">${t(descKey)}</div></div>`;
+  const ov = billModal(`
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px"><div style="width:46px;height:46px;border-radius:14px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:23px;flex-shrink:0">👤</div><div><h3>${t('users.add')}</h3><div class="mini">${t('users.formSub')}</div></div></div>
+    <div class="field"><label>${t('users.role')}</label><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px" id="ufRoles">${roleCard('provider', '🛡️', 'users.roleProviderDesc')}${roleCard('merchant', '🏬', 'users.roleMerchantDesc')}${roleCard('staff', '🧑‍💼', 'users.roleStaffDesc')}</div></div>
+    <div class="field"><label>${t('users.label')} *</label><input id="ufLabel" maxlength="80" placeholder="${t('users.labelPh')}"></div>
+    <div class="field"><label>${t('users.email')}</label><input id="ufEmail" class="ltr" type="email" placeholder="user@example.com" autocomplete="off"><span class="hint" id="ufEmailHint">${t('users.emailHint')}</span></div>
+    <div class="field"><label>${t('users.password')}</label>
+      <div style="display:flex;gap:7px"><input id="ufPassword" class="ltr" type="password" style="flex:1" autocomplete="new-password"><button class="btn ghost sm" id="ufToggle" type="button" title="${t('users.show')}">👁️</button><button class="btn ghost sm" id="ufGen" type="button" title="${t('users.generate')}">🎲</button></div>
+      ${pwMeterHTML()}<span class="hint" id="ufPwHint">${t('users.passwordHint')}</span>
+    </div>
+    <div class="field" id="ufMerchantField" style="display:none"><label>${t('users.merchantPick')} *</label><input id="ufMerchantSearch" placeholder="${t('users.searchMerchant')}" style="margin-bottom:7px"><select id="ufMerchant">${mopts}</select><span class="hint" id="ufMerchantHint"></span></div>
+    <div id="ufErr" class="alert bad" style="display:none;margin-top:4px"></div>
+    <div style="display:flex;gap:8px;margin-top:16px"><button class="btn" id="ufCreate" style="flex:1">${t('users.create')}</button><button class="btn ghost" id="ufCancel">${t('bill.cancel')}</button></div>
     <div id="ufResult" style="margin-top:12px"></div>`);
-  const roleSel = ov.querySelector('#ufRole');
-  const syncRole = () => { ov.querySelector('#ufMerchantField').style.display = roleSel.value === 'provider' ? 'none' : 'block'; };
-  roleSel.onchange = syncRole; syncRole();
-  ov.querySelector('#ufCancel').onclick = () => ov.remove();
-  ov.querySelector('#ufCreate').onclick = async () => {
-    const role = roleSel.value;
-    const body = { role, label: ov.querySelector('#ufLabel').value.trim(), email: ov.querySelector('#ufEmail').value.trim(), password: ov.querySelector('#ufPassword').value };
-    if (role !== 'provider') body.merchant_id = ov.querySelector('#ufMerchant').value;
-    if (body.email && body.password.length < 8) return toast(t('users.needEmailPw'), 'bad');
-    try { const r = await api('/api/provider/users', { method: 'POST', body }); toast(t('users.created'), 'ok'); ov.querySelector('#ufResult').innerHTML = '<div class="alert ok">' + t('users.codeIssued') + ' <b class="mono ltr" style="word-break:break-all">' + esc(r.access_code) + '</b></div>'; loadUsers(); } catch (e) { toast(e.message, 'bad'); }
+  ov.firstChild.style.maxWidth = '560px';
+  const q = s => ov.querySelector(s);
+  const err = m => { const e = q('#ufErr'); if (m) { e.textContent = m; e.style.display = 'block'; } else e.style.display = 'none'; };
+  function syncRole() { $$('#ufRoles .urole').forEach(c => { const on = c.dataset.role === role; c.style.borderColor = on ? 'var(--green)' : 'var(--line)'; c.style.background = on ? 'var(--soft)' : '#fff'; }); q('#ufMerchantField').style.display = role === 'provider' ? 'none' : 'block'; }
+  $$('#ufRoles .urole').forEach(c => c.onclick = () => { role = c.dataset.role; syncRole(); err(''); });
+  syncRole();
+  // password toggle + generate + meter
+  const pw = q('#ufPassword');
+  q('#ufToggle').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; q('#ufToggle').textContent = pw.type === 'password' ? '👁️' : '🙈'; };
+  q('#ufGen').onclick = () => { pw.value = genPassword(12); pw.type = 'text'; q('#ufToggle').textContent = '🙈'; paintMeter(ov, pw.value); q('#ufPwHint').textContent = t('users.pwGenerated'); };
+  pw.addEventListener('input', () => paintMeter(ov, pw.value));
+  // email hint
+  q('#ufEmail').addEventListener('input', function () { const v = this.value.trim(); const h = q('#ufEmailHint'); if (!v) { h.textContent = t('users.emailHint'); h.style.color = ''; } else if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { h.textContent = '✓ ' + t('users.emailValid'); h.style.color = 'var(--ok)'; } else { h.textContent = t('users.emailInvalid'); h.style.color = 'var(--bad)'; } });
+  // merchant search filter
+  const msel = q('#ufMerchant'); const allOpts = merchants.slice();
+  q('#ufMerchantSearch').addEventListener('input', function () { const term = this.value.trim().toLowerCase(); msel.innerHTML = allOpts.filter(m => m.name.toLowerCase().includes(term)).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join(''); q('#ufMerchantHint').textContent = msel.options.length ? '' : t('users.noMerchantMatch'); });
+  q('#ufCancel').onclick = () => ov.remove();
+  q('#ufCreate').onclick = async () => {
+    err('');
+    const label = q('#ufLabel').value.trim(), email = q('#ufEmail').value.trim(), password = pw.value;
+    if (!label) return err(t('users.labelRequired'));
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(t('users.emailInvalid'));
+    if (email && password.length < 8) return err(t('users.needEmailPw'));
+    if (!email && !password) return err(t('users.needEmailOrCode'));
+    if (password && password.length < 8) return err(t('users.needEmailPw'));
+    const body = { role, label, email, password };
+    if (role !== 'provider') { body.merchant_id = msel.value; if (!body.merchant_id) return err(t('users.pickMerchant')); }
+    const btn = q('#ufCreate'); btn.disabled = true; btn.textContent = t('users.creating');
+    try {
+      const r = await api('/api/provider/users', { method: 'POST', body });
+      toast(t('users.created'), 'ok'); loadUsers();
+      ov.firstChild.innerHTML = `<div style="text-align:center"><div style="width:60px;height:60px;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:flex;align-items:center;justify-content:center;font-size:30px;margin:0 auto 12px">✓</div><h3 style="margin-bottom:6px">${t('users.successTitle')}</h3><p class="mini" style="margin-bottom:16px">${t('users.successSub')}</p>
+        <div style="background:var(--soft);border:1.5px dashed var(--gold);border-radius:13px;padding:16px;text-align:start"><div class="mini" style="margin-bottom:7px">${t('users.codeIssued')}</div><div style="display:flex;gap:8px;align-items:center"><code class="mono ltr" style="flex:1;word-break:break-all;font-size:12.5px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px">${esc(r.access_code)}</code><button class="btn sm" id="ufCopy">📋 ${t('users.copyCode')}</button></div>
+        <div class="mini" style="margin-top:12px;line-height:1.8">${t('users.loginInstructions')}</div></div>
+        <button class="btn" id="ufDone" style="margin-top:18px;width:100%">${t('users.done')}</button></div>`;
+      ov.firstChild.style.maxWidth = '520px';
+      ov.querySelector('#ufCopy').onclick = () => copyText(r.access_code);
+      ov.querySelector('#ufDone').onclick = () => ov.remove();
+    } catch (e) { err(e.message); btn.disabled = false; btn.textContent = t('users.create'); }
   };
 }
 async function resetUserPw(id) {
-  const pw = prompt(t('users.resetPwPrompt'), ''); if (pw === null) return;
-  if (pw.length < 8) return toast(t('users.needEmailPw'), 'bad');
-  try { await api('/api/provider/users/' + id, { method: 'PATCH', body: { password: pw } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); }
+  const u = USERS.find(x => x.id === id);
+  const ov = billModal(`<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px"><div style="width:44px;height:44px;border-radius:13px;background:var(--gold);color:#3D2F0E;display:flex;align-items:center;justify-content:center;font-size:21px">🔑</div><div><h3>${t('users.resetPwTitle')}</h3><div class="mini">${esc(u ? (u.label || u.email || '') : '')}</div></div></div>
+    <div class="field"><label>${t('users.newPassword')}</label><div style="display:flex;gap:7px"><input id="rpPw" class="ltr" type="password" style="flex:1" autocomplete="new-password"><button class="btn ghost sm" id="rpToggle" type="button">👁️</button><button class="btn ghost sm" id="rpGen" type="button">🎲</button></div>${pwMeterHTML()}<span class="hint">${t('users.passwordHint')}</span></div>
+    <div id="rpErr" class="alert bad" style="display:none"></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="rpSave" style="flex:1">${t('users.resetPw')}</button><button class="btn ghost" id="rpCancel">${t('bill.cancel')}</button></div>`);
+  const q = s => ov.querySelector(s); const pw = q('#rpPw');
+  q('#rpToggle').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; q('#rpToggle').textContent = pw.type === 'password' ? '👁️' : '🙈'; };
+  q('#rpGen').onclick = () => { pw.value = genPassword(12); pw.type = 'text'; q('#rpToggle').textContent = '🙈'; paintMeter(ov, pw.value); };
+  pw.addEventListener('input', () => paintMeter(ov, pw.value));
+  q('#rpCancel').onclick = () => ov.remove();
+  q('#rpSave').onclick = async () => {
+    if (pw.value.length < 8) { const e = q('#rpErr'); e.textContent = t('users.needEmailPw'); e.style.display = 'block'; return; }
+    try { await api('/api/provider/users/' + id, { method: 'PATCH', body: { password: pw.value } }); toast(t('users.updated'), 'ok'); ov.remove(); loadUsers(); } catch (e) { const el = q('#rpErr'); el.textContent = e.message; el.style.display = 'block'; }
+  };
 }
 async function toggleUser(u) { try { await api('/api/provider/users/' + u.id, { method: 'PATCH', body: { active: !u.active } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
-async function deleteUser(id) { if (!confirm(t('users.deleteConfirm'))) return; try { await api('/api/provider/users/' + id, { method: 'DELETE' }); toast(t('users.deleted'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }
+async function deleteUser(id) {
+  const u = USERS.find(x => x.id === id);
+  const ok = await confirmModal(t('users.deleteTitle'), t('users.deleteBody') + (u ? ' «' + (u.label || u.email || '') + '»' : ''), t('users.confirmDelete'), true);
+  if (!ok) return;
+  try { await api('/api/provider/users/' + id, { method: 'DELETE' }); toast(t('users.deleted'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); }
+}
+/* ----- Task-44 Part A: البانر الترويجي (Carousel + Spotlight) ----- */
+async function loadBanners() {
+  $('#bannerStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  $('#bannerBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try {
+    const r = await api('/api/provider/banners'); BANNERS = r.banners || [];
+    const active = BANNERS.filter(x => x.active).length, car = BANNERS.filter(x => x.display_type === 'carousel').length, spot = BANNERS.filter(x => x.display_type === 'spotlight').length;
+    $('#bannerStats').innerHTML = stat(t('bnr.statTotal'), BANNERS.length, t('bnr.sub'), '🖼️') + stat(t('bnr.statActive'), active, t('bnr.active'), '✅') + stat(t('bnr.statCarousel'), car, t('bnr.carousel'), '🎠') + stat(t('bnr.statSpotlight'), spot, t('bnr.spotlight'), '🌟');
+    renderBanners();
+  } catch (e) { $('#bannerBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
+function bnrTypeBadge(x) { return x.display_type === 'spotlight' ? badge(t('bnr.spotlight'), 'gold') : badge(t('bnr.carousel'), 'info'); }
+function renderBanners() {
+  const head = `<thead><tr><th>${t('bnr.thPreview')}</th><th>${t('bnr.thTitle')}</th><th>${t('bnr.thType')}</th><th>${t('bnr.thTarget')}</th><th>${t('bnr.thStatus')}</th><th>${t('bnr.thDates')}</th><th></th></tr></thead>`;
+  const body = BANNERS.map(x => {
+    const thumb = x.image_data ? `<img src="${x.image_data}" style="width:90px;height:34px;object-fit:cover;border-radius:7px;border:1px solid var(--line)">` : '<div style="width:90px;height:34px;border-radius:7px;background:var(--soft);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:16px">🖼️</div>';
+    const target = x.target_merchant_id ? t('bnr.specific') : t('bnr.allMerchants');
+    const dates = (x.starts_at || x.expires_at) ? `<span class="mini">${x.starts_at ? fmtDate(x.starts_at) : '…'} ← ${x.expires_at ? fmtDate(x.expires_at) : '…'}</span>` : '<span class="mini">' + t('bnr.always') + '</span>';
+    const actions = `<button class="btn xs ghost b-edit" data-id="${x.id}">${t('bill.edit')}</button><button class="btn xs ghost b-toggle" data-id="${x.id}">${x.active ? t('bill.deactivate') : t('bill.activate')}</button><button class="btn xs danger b-del" data-id="${x.id}">${t('bill.delete')}</button>`;
+    return `<tr><td>${thumb}</td><td class="name">${esc(x.title)}${x.subtitle ? '<div class="mini">' + esc(x.subtitle) + '</div>' : ''}</td><td>${bnrTypeBadge(x)}${x.display_type === 'carousel' ? '<div class="mini">#' + x.slide_order + '</div>' : ''}</td><td class="mini">${target}</td><td>${x.active ? badge(t('bnr.active'), 'ok') : badge(t('bnr.inactive'), 'neutral')}</td><td>${dates}</td><td class="rowactions">${actions}</td></tr>`;
+  }).join('');
+  $('#bannerBody').innerHTML = `<table class="data" style="min-width:900px">${head}<tbody>${body || `<tr><td colspan="7"><div class="empty">${t('bnr.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#bannerBody .b-edit').forEach(b => b.onclick = () => { const x = BANNERS.find(r => r.id === b.dataset.id); if (x) showBannerForm(x); });
+  $$('#bannerBody .b-toggle').forEach(b => b.onclick = () => { const x = BANNERS.find(r => r.id === b.dataset.id); if (x) toggleBanner(x); });
+  $$('#bannerBody .b-del').forEach(b => b.onclick = () => deleteBanner(b.dataset.id));
+}
+function showBannerForm(b) {
+  b = b || {};
+  let imgData = b.image_data || null, dtype = b.display_type || 'carousel';
+  const ov = billModal(`<h3 style="margin-bottom:4px">${b.id ? t('bnr.edit') : t('bnr.add')}</h3>
+    <div class="mini" style="margin-bottom:14px">${t('bnr.formSub')}</div>
+    <div class="field"><label>${t('bnr.type')}</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="bnTypeWrap">
+        <div class="btype" data-type="carousel" style="border:2px solid var(--line);border-radius:13px;padding:13px;cursor:pointer;text-align:center"><div style="font-size:24px">🎠</div><b style="font-size:13.5px;color:var(--green)">${t('bnr.carousel')}</b><div class="mini">${t('bnr.carouselDesc')}</div></div>
+        <div class="btype" data-type="spotlight" style="border:2px solid var(--line);border-radius:13px;padding:13px;cursor:pointer;text-align:center"><div style="font-size:24px">🌟</div><b style="font-size:13.5px;color:var(--green)">${t('bnr.spotlight')}</b><div class="mini">${t('bnr.spotlightDesc')}</div></div>
+      </div>
+    </div>
+    <div class="field"><label>${t('bnr.image')}</label>
+      <div id="bnImgBox" style="border:1.5px dashed var(--line);border-radius:12px;padding:12px;background:var(--soft)">
+        <div id="bnImgPrev" style="height:96px;border-radius:9px;background-size:cover;background-position:center;background-color:#E9F2EE;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;margin-bottom:10px">${t('bnr.noImage')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm ghost" style="cursor:pointer">${t('bnr.upload')}<input type="file" id="bnFile" accept="image/*" style="display:none"></label><button class="btn sm ghost" id="bnSample" type="button">${t('bnr.useSample')}</button><button class="btn sm ghost" id="bnClear" type="button">${t('bnr.removeImg')}</button></div>
+        <div class="hint" style="margin-top:7px">${t('bnr.imgHint')}</div>
+      </div>
+    </div>
+    <div class="field"><label>${t('bnr.titleField')} *</label><input id="bnTitle" maxlength="120" value="${esc(b.title || '')}" placeholder="${t('bnr.titlePh')}"></div>
+    <div class="field"><label>${t('bnr.subtitle')}</label><input id="bnSubtitle" maxlength="200" value="${esc(b.subtitle || '')}" placeholder="${t('bnr.subtitlePh')}"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="field"><label>${t('bnr.cta')}</label><input id="bnCta" maxlength="40" value="${esc(b.cta_text || '')}" placeholder="${t('bnr.ctaPh')}"></div>
+      <div class="field"><label>${t('bnr.link')}</label><input id="bnLink" class="ltr" maxlength="300" value="${esc(b.link_url || '')}" placeholder="/pay?plan=ibdaa"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="field" id="bnOrderField"><label>${t('bnr.order')}</label><input id="bnOrder" class="ltr" type="number" min="1" value="${b.slide_order || 1}"><span class="hint">${t('bnr.orderHint')}</span></div>
+      <div class="field"><label>${t('bnr.target')}</label><select id="bnTarget"><option value="">${t('bnr.allMerchants')}</option></select></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="field"><label>${t('bnr.starts')}</label><input id="bnStarts" class="ltr" type="date" value="${b.starts_at ? String(b.starts_at).slice(0, 10) : ''}"></div>
+      <div class="field"><label>${t('bnr.expires')}</label><input id="bnExpires" class="ltr" type="date" value="${b.expires_at ? String(b.expires_at).slice(0, 10) : ''}"></div>
+    </div>
+    <label class="check" style="margin:6px 0 12px"><input type="checkbox" id="bnActive" ${b.active === false ? '' : 'checked'}><span>${t('bnr.activeNow')}</span></label>
+    <div class="field"><label>${t('bnr.livePreview')}</label><div id="bnLive" style="border-radius:12px;overflow:hidden;border:1px solid var(--line)"></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="bnSave">${b.id ? t('bill.save') : t('bnr.create')}</button><button class="btn ghost" id="bnCancel">${t('bill.cancel')}</button></div>
+    <div id="bnResult" style="margin-top:12px"></div>`);
+  ov.firstChild.style.maxWidth = '700px';
+  const q = s => ov.querySelector(s);
+  // populate target merchants
+  api('/api/provider/merchants').then(r => { const sel = q('#bnTarget'); (r.rows || []).forEach(m => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; if (b.target_merchant_id === m.id) o.selected = true; sel.appendChild(o); }); }).catch(() => {});
+  function syncType() {
+    $$('#bnTypeWrap .btype').forEach(c => { const on = c.dataset.type === dtype; c.style.borderColor = on ? 'var(--green)' : 'var(--line)'; c.style.background = on ? 'var(--soft)' : '#fff'; });
+    q('#bnOrderField').style.display = dtype === 'carousel' ? 'block' : 'none';
+    livePreview();
+  }
+  $$('#bnTypeWrap .btype').forEach(c => c.onclick = () => { dtype = c.dataset.type; syncType(); });
+  function setImg(d) { imgData = d; const p = q('#bnImgPrev'); if (d) { p.style.backgroundImage = 'url(' + d + ')'; p.textContent = ''; } else { p.style.backgroundImage = 'none'; p.textContent = t('bnr.noImage'); } livePreview(); }
+  q('#bnFile').onchange = function () { const f = this.files[0]; if (!f) return; if (f.size > 400000) { toast(t('bnr.imgTooBig'), 'bad'); this.value = ''; return; } const rd = new FileReader(); rd.onload = () => setImg(rd.result); rd.readAsDataURL(f); };
+  q('#bnSample').onclick = async () => { try { const resp = await fetch('/assets/img/sample-banner.jpg'); const blob = await resp.blob(); const rd = new FileReader(); rd.onload = () => { setImg(rd.result); if (!q('#bnTitle').value) { q('#bnTitle').value = t('bnr.sampleTitle'); q('#bnSubtitle').value = t('bnr.sampleSub'); q('#bnCta').value = t('bnr.sampleCta'); q('#bnLink').value = '/pay'; livePreview(); } }; rd.readAsDataURL(blob); } catch (e) { toast(t('bnr.sampleFail'), 'bad'); } };
+  q('#bnClear').onclick = () => setImg(null);
+  function livePreview() {
+    const title = q('#bnTitle').value || t('bnr.titlePh'), sub = q('#bnSubtitle').value, cta = q('#bnCta').value;
+    const bg = imgData ? 'background-image:url(' + imgData + ');background-size:cover;background-position:center' : 'background:linear-gradient(120deg,#0E4436,#1A6B54)';
+    if (dtype === 'spotlight') {
+      q('#bnLive').innerHTML = '<div style="background:rgba(14,36,30,.5);padding:18px;display:flex;justify-content:center"><div style="width:300px;background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.25)"><div style="height:96px;' + bg + '"></div><div style="padding:13px;text-align:center"><div style="font-weight:800;color:var(--green);font-size:14px">' + esc(title) + '</div>' + (sub ? '<div class="mini" style="margin:4px 0">' + esc(sub) + '</div>' : '') + (cta ? '<div style="margin-top:8px;background:var(--green);color:#fff;border-radius:99px;padding:6px 14px;font-size:11.5px;font-weight:700;display:inline-block">' + esc(cta) + '</div>' : '') + '</div></div></div>';
+    } else {
+      q('#bnLive').innerHTML = '<div style="height:104px;position:relative;' + bg + '"><div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:14px 18px;max-width:64%;background:linear-gradient(90deg,rgba(14,68,54,.82),rgba(14,68,54,.45) 60%,transparent)"><div style="color:#fff;font-weight:800;font-size:15px">' + esc(title) + '</div>' + (sub ? '<div style="color:#EAF3EE;font-size:11px;margin:3px 0 7px">' + esc(sub) + '</div>' : '') + (cta ? '<div style="align-self:flex-start;background:#fff;color:var(--green);border-radius:99px;padding:5px 13px;font-size:11px;font-weight:800">' + esc(cta) + '</div>' : '') + '</div></div>';
+    }
+  }
+  ['#bnTitle', '#bnSubtitle', '#bnCta'].forEach(s => q(s).addEventListener('input', livePreview));
+  syncType(); setImg(imgData);
+  q('#bnCancel').onclick = () => ov.remove();
+  q('#bnSave').onclick = async () => {
+    const body = { title: q('#bnTitle').value.trim(), subtitle: q('#bnSubtitle').value.trim(), cta_text: q('#bnCta').value.trim(), link_url: q('#bnLink').value.trim(), image_data: imgData, display_type: dtype, slide_order: q('#bnOrder').value, target_merchant_id: q('#bnTarget').value, starts_at: q('#bnStarts').value, expires_at: q('#bnExpires').value, active: q('#bnActive').checked };
+    if (!body.title) return toast(t('bnr.needTitle'), 'bad');
+    const btn = q('#bnSave'); btn.disabled = true;
+    try { if (b.id) await api('/api/provider/banners/' + b.id, { method: 'PATCH', body }); else await api('/api/provider/banners', { method: 'POST', body }); toast(b.id ? t('bnr.updated') : t('bnr.created'), 'ok'); ov.remove(); loadBanners(); } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+  };
+}
+async function toggleBanner(x) { try { await api('/api/provider/banners/' + x.id, { method: 'PATCH', body: { active: !x.active } }); toast(t('bnr.updated'), 'ok'); loadBanners(); } catch (e) { toast(e.message, 'bad'); } }
+async function deleteBanner(id) { if (!confirm(t('bnr.deleteConfirm'))) return; try { await api('/api/provider/banners/' + id, { method: 'DELETE' }); toast(t('bnr.deleted'), 'ok'); loadBanners(); } catch (e) { toast(e.message, 'bad'); } }
 /* ----- Task-44: أكواد الخصم ----- */
 async function loadDiscounts() {
   $('#discStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';

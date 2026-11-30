@@ -154,7 +154,51 @@ async function deleteApiKey(id) {
   catch (e) { toast(e.message, 'bad'); }
 }
 function statCard(label, value, sub, icon, spark) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div>${spark ? sparkline(spark) : ''}</div>`; }
+/* ----- Task-44 Part A: البانر الترويجي (Carousel + Spotlight) ----- */
+let PROMO_CAR = [], promoIdx = 0, promoTimer = null;
+async function loadPromo() {
+  try {
+    const r = await api('/api/public/banners?merchant_id=' + encodeURIComponent(MERCHANT.id));
+    PROMO_CAR = r.carousel || [];
+    renderPromoCarousel();
+    if (r.spotlight) maybeSpotlight(r.spotlight);
+  } catch (e) { /* البانر اختياري — لا يعطّل اللوحة */ }
+}
+function promoSlideHTML(x) {
+  const bg = x.image_data ? 'background-image:url(' + x.image_data + ')' : 'background:linear-gradient(120deg,#0E4436,#1A6B54)';
+  return '<div class="promo-slide" style="' + bg + '" data-link="' + esc(x.link_url || '') + '"><div class="ov"><h2>' + esc(x.title) + '</h2>' + (x.subtitle ? '<p>' + esc(x.subtitle) + '</p>' : '') + (x.cta_text ? '<span class="cta">' + esc(x.cta_text) + '</span>' : '') + '</div></div>';
+}
+function renderPromoCarousel() {
+  const box = $('#promoCarousel'); if (!box) return;
+  if (promoTimer) { clearInterval(promoTimer); promoTimer = null; }
+  if (!PROMO_CAR.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const multi = PROMO_CAR.length > 1;
+  box.innerHTML = '<div class="promo-carousel"><div class="promo-slides" id="promoSlides">' + PROMO_CAR.map(promoSlideHTML).join('') + '</div>' + (multi ? '<button class="promo-nav prev" id="promoPrev">‹</button><button class="promo-nav next" id="promoNext">›</button><div class="promo-dots" id="promoDots">' + PROMO_CAR.map((_, i) => '<i class="' + (i === 0 ? 'on' : '') + '" data-i="' + i + '"></i>').join('') + '</div>' : '') + '</div>';
+  promoIdx = 0;
+  $$('#promoSlides .promo-slide').forEach(sl => sl.onclick = () => { const l = sl.dataset.link; if (l) location.href = l; });
+  if (multi) {
+    $('#promoPrev').onclick = e => { e.stopPropagation(); promoGo((promoIdx - 1 + PROMO_CAR.length) % PROMO_CAR.length); };
+    $('#promoNext').onclick = e => { e.stopPropagation(); promoGo((promoIdx + 1) % PROMO_CAR.length); };
+    $$('#promoDots i').forEach(d => d.onclick = e => { e.stopPropagation(); promoGo(+d.dataset.i); });
+    promoTimer = setInterval(() => promoGo((promoIdx + 1) % PROMO_CAR.length), 4500);
+  }
+}
+function promoGo(i) { promoIdx = i; const s = $('#promoSlides'); if (s) s.style.transform = 'translateX(' + (i * 100) + '%)'; $$('#promoDots i').forEach((d, j) => d.className = j === i ? 'on' : ''); }
+function maybeSpotlight(x) {
+  try { if (sessionStorage.getItem('basma_promo_spot_' + x.id)) return; } catch (e) {}
+  const bg = x.image_data ? 'background-image:url(' + x.image_data + ')' : 'background:linear-gradient(120deg,#0E4436,#1A6B54)';
+  const ov = document.createElement('div'); ov.className = 'promo-spot'; ov.id = 'promoSpot';
+  ov.innerHTML = '<div class="pcard"><div class="img" style="' + bg + '"><button class="x" id="promoSpotX">×</button></div><div class="body"><h2>' + esc(x.title) + '</h2>' + (x.subtitle ? '<p>' + esc(x.subtitle) + '</p>' : '') + (x.cta_text ? '<button class="cta" id="promoSpotCta">' + esc(x.cta_text) + '</button>' : '') + '<button class="skip" id="promoSpotSkip">' + t('promo.skip') + '</button></div></div>';
+  document.body.appendChild(ov);
+  const close = () => { try { sessionStorage.setItem('basma_promo_spot_' + x.id, '1'); } catch (e) {} ov.remove(); };
+  ov.querySelector('#promoSpotX').onclick = close;
+  ov.querySelector('#promoSpotSkip').onclick = close;
+  ov.addEventListener('click', e => { if (e.target === ov) close(); });
+  const cta = ov.querySelector('#promoSpotCta'); if (cta) cta.onclick = () => { close(); if (x.link_url) location.href = x.link_url; };
+}
 async function loadOverview() {
+  loadPromo();
   const [ov, an] = await Promise.all([api('/api/merchant/overview'), api('/api/merchant/analytics')]);
   ANALYTICS = an; const st = ov.stats || {}; const spark = an.days.map(d => d.stamps);
   $('#ovStats').innerHTML =
