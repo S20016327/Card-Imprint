@@ -47,7 +47,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v32';
+const APP_VERSION = 'v33';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -339,6 +339,46 @@ async function deliverOtp(phone, code) {
   if (process.env.SMS_WEBHOOK_URL) { await sendSms(phone, code); return 'sms'; }
   throw new Error('no_sender_configured');
 }
+/* ----- الدفعة 1: مُرسل بريد حقيقي (Resend) — يُستخدم لرمز الدخول والرابط السحري وحملات المناسبات ----- */
+async function sendEmail(to, subject, html, text) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error('email_not_configured');
+  const from = process.env.EMAIL_FROM || 'بصمة إبداع <onboarding@resend.dev>';
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to: [to], subject, html: html || `<p>${text || ''}</p>`, text: text || undefined })
+  });
+  if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('email_send_failed: ' + t.slice(0, 200)); }
+  return r.json().catch(() => ({}));
+}
+/* نص حملة عبر واتساب: البوّابة الذاتية تقبل نصًا حرًا؛ Meta Cloud يتطلب قالبًا معتمدًا (CAMPAIGN_WHATSAPP_TEMPLATE). */
+async function sendCampaignWhatsApp(phone, text) {
+  const to = phone.replace(/^\+/, '');
+  if (process.env.WHATSAPP_GATEWAY_URL) {
+    const base = process.env.WHATSAPP_GATEWAY_URL.replace(/\/$/, '');
+    const kind = (process.env.WHATSAPP_GATEWAY || 'waha').toLowerCase();
+    const key = process.env.WHATSAPP_GATEWAY_KEY || '';
+    const session = process.env.WHATSAPP_GATEWAY_SESSION || 'default';
+    let url, headers = { 'Content-Type': 'application/json' }, body;
+    if (kind === 'evolution') { url = `${base}/message/sendText/${encodeURIComponent(session)}`; if (key) headers['apikey'] = key; body = { number: to, text }; }
+    else { url = `${base}/api/sendText`; if (key) headers['X-Api-Key'] = key; body = { session, chatId: `${to}@c.us`, text }; }
+    const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('whatsapp_gateway_failed');
+    return 'whatsapp';
+  }
+  if (process.env.WHATSAPP_WEBHOOK_URL) {
+    const r = await fetch(process.env.WHATSAPP_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, text, channel: 'whatsapp' }) });
+    if (!r.ok) throw new Error('whatsapp_send_failed');
+    return 'whatsapp';
+  }
+  if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.CAMPAIGN_WHATSAPP_TEMPLATE) {
+    const body = { messaging_product: 'whatsapp', to, type: 'template', template: { name: process.env.CAMPAIGN_WHATSAPP_TEMPLATE, language: { code: process.env.WHATSAPP_LANG || 'ar' }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.slice(0, 600) }] }] } };
+    const r = await fetch(`https://graph.facebook.com/v20.0/${process.env.WHATSAPP_PHONE_ID}/messages`, { method: 'POST', headers: { 'Authorization': `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('whatsapp_send_failed');
+    return 'whatsapp';
+  }
+  throw new Error('whatsapp_not_configured');
+}
 function normPhone(v) {
   if (!v) return null;
   let p = String(v).replace(/[\s\-().]/g, '');
@@ -408,6 +448,13 @@ async function applyStamp(mid, b, req) {
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
   if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكرت غير نشط' } };
   const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
+  if (!r.duplicate && r.row) {
+    try {
+      const since = new Date(Date.now() - 24 * 3600000).toISOString();
+      const ev = await scoped(mid, `circle_events?merchant_id=eq.${mid}&card_id=eq.${row.card_id}&event_type=in.(open,enter)&created_at=gte.${since}&select=id&limit=1`);
+      if (ev && ev.length) await logCircleEvent(mid, row.card_id, b.branch_id || row.origin_branch_id, 'stamp_after_open', r.row.id);
+    } catch {}
+  }
   const after = await customerRow(mid, row.id);
   syncWalletPass(mid, after);
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
@@ -448,16 +495,67 @@ async function voidStamp(mid, stampId, actor, reason, { todayOnly = false } = {}
   if (after) syncWalletPass(mid, after);
   return { stamp: updated[0], customer: after };
 }
+/* ----- الدفعة 1: الدائرة الذكية + السلسلة/المفاجأة ----- */
+async function circleBranches(mid) {
+  return (await scoped(mid, `branches?merchant_id=eq.${mid}&active=eq.true&select=id,name,city,address,lat,lng,radius_m,circle_message,weekly_cap,quiet_hours,active&order=created_at.asc`)) || [];
+}
+function renderTpl(tpl, v) {
+  return String(tpl || '')
+    .replace(/\{الاسم\}|\{name\}/gi, v.name || '')
+    .replace(/\{المتبقي\}|\{remaining\}/gi, String(v.remaining ?? ''))
+    .replace(/\{المكافأة\}|\{reward\}/gi, v.reward || '')
+    .replace(/\{الصنف_المفضل\}|\{item\}|\{favorite\}/gi, v.item || '');
+}
+async function cardWalletExtras(mid, row) {
+  const extras = { streak_weeks: 0, longest_streak: 0, surprise_text: null, circle_message: null };
+  try {
+    const wc = await scoped(mid, `wallet_cards?merchant_id=eq.${mid}&id=eq.${row.card_id}&select=streak_weeks,longest_streak,surprise_text,origin_branch_id`);
+    const w = wc && wc[0];
+    if (w) { extras.streak_weeks = w.streak_weeks || 0; extras.longest_streak = w.longest_streak || 0; extras.surprise_text = w.surprise_text || null; }
+    const branches = await circleBranches(mid);
+    const br = branches.find(b => b.id === (w && w.origin_branch_id)) || branches[0];
+    if (br && br.circle_message) {
+      extras.circle_message = renderTpl(br.circle_message, { name: row.first_name, remaining: Math.max((row.stamps_required || 8) - (row.stamps_count || 0), 0), reward: row.reward_text, item: row.favorite_item });
+    }
+  } catch {}
+  return extras;
+}
+async function walletPayload(mid, row) {
+  const branches = await circleBranches(mid);
+  const extras = await cardWalletExtras(mid, row);
+  return { branches, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, branch_name: row.branch_name, ...extras } };
+}
 /* تحديث كرت Google Wallet بعد كل ختم/استبدال — لا يُفشل العملية الأساسية أبدًا. */
 function syncWalletPass(mid, row) {
   try {
     if (!row || !row.card_id || !wallet.config().enabled) return;
     (async () => {
       const m = await merchantOr404(mid);
-      await wallet.updateCard({ merchant: m, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text } });
+      const payload = await walletPayload(mid, row);
+      await wallet.updateCard({ merchant: m, card: payload.card, branches: payload.branches });
     })().catch(() => {});
   } catch {}
 }
+/* تحديث مواقع الدائرة على قالب Google بعد تغيير الفروع — best-effort. */
+function syncCircleClass(mid, origin) {
+  try {
+    if (!wallet.config().enabled) return;
+    (async () => {
+      const m = await merchantOr404(mid);
+      const branches = await circleBranches(mid);
+      await wallet.syncClass({ merchant: m, branches, origin });
+    })().catch(() => {});
+  } catch {}
+}
+/* تسجيل حدث دائرة ذكية (بموافقة/تفاعل العميل فقط) — يُستخدم في لوحة التحويل. */
+async function logCircleEvent(mid, cardId, branchId, type, stampId) {
+  try {
+    await one('circle_events', { method: 'POST', body: { merchant_id: mid, card_id: cardId, branch_id: branchId || null, event_type: type, consented: true, stamp_id: stampId || null } });
+  } catch {}
+}
+function riyadhNow() { return new Date(Date.now() + 3 * 3600000); } /* تقريب UTC+3 */
+function riyadhHour() { return riyadhNow().getUTCHours(); }
+function inQuietHours() { const h = riyadhHour(); return h >= 22 || h < 8; }
 async function createCardLink(mid, cid, branchId, channel = 'link') {
   const rows = await scoped(mid, 'card_links', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, customer_id: cid, branch_id: branchId || null, channel } });
   return rows[0];
@@ -492,6 +590,129 @@ async function insertIdempotent(mid, table, body, req) {
   }
 }
 
+
+/* ----- الدفعة 1: محرك المناسبات التلقائية (جدولة + إرسال حقيقي) ----- */
+const DAY_MS = 864e5;
+/* تواريخ المناسبات السعودية. الهجري تقريبي (±1 يوم حسب الرؤية) — يُحدَّث سنويًا. */
+const SA_OCCASIONS = {
+  national_day: { month: 9, day: 23 },
+  founding_day: { month: 2, day: 22 },
+  payday: { day: 27 }, /* يوم الراتب الحكومي ~27 من كل شهر */
+  ramadan_eid: {
+    2025: { ramadan: '2025-03-01', eid_fitr: '2025-03-30', eid_adha: '2025-06-06' },
+    2026: { ramadan: '2026-02-18', eid_fitr: '2026-03-20', eid_adha: '2026-05-27' },
+    2027: { ramadan: '2027-02-08', eid_fitr: '2027-03-10', eid_adha: '2027-05-17' },
+    2028: { ramadan: '2028-01-28', eid_fitr: '2028-02-26', eid_adha: '2028-05-05' }
+  }
+};
+function riyadhDateStr(d = new Date()) { return new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 10); }
+function occasionDates(kind, year) {
+  if (kind === 'national_day') return [`${year}-09-23`];
+  if (kind === 'founding_day') return [`${year}-02-22`];
+  if (kind === 'ramadan_eid') { const t = SA_OCCASIONS.ramadan_eid[year]; return t ? [t.ramadan, t.eid_fitr, t.eid_adha] : []; }
+  return [];
+}
+/* هل الحملة مستحقة اليوم؟ (birthday يوم ميلاد العميل، payday يوم 27، المناسبات بتواريخها) */
+function campaignDueToday(c, todayStr) {
+  const sch = c.schedule || {};
+  if (c.kind === 'payday') { const day = Number(sch.day || 27); return Number(todayStr.slice(8, 10)) === day; }
+  if (c.kind === 'national_day' || c.kind === 'founding_day' || c.kind === 'ramadan_eid') {
+    const year = Number(todayStr.slice(0, 4));
+    return occasionDates(c.kind, year).includes(todayStr);
+  }
+  if (c.kind === 'custom') { return sch.date === todayStr; }
+  return false; /* birthday يُعالج لكل عميل على حدة */
+}
+function nextRunAt(c, from = new Date()) {
+  const today = riyadhDateStr(from);
+  if (c.kind === 'payday') {
+    const day = Number((c.schedule || {}).day || 27);
+    let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+    for (let i = 0; i < 14; i++) {
+      const cand = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (cand > today) return cand + 'T06:00:00.000Z'; /* 09:00 الرياض */
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  }
+  if (c.kind === 'national_day' || c.kind === 'founding_day' || c.kind === 'ramadan_eid') {
+    for (let y = Number(today.slice(0, 4)); y <= Number(today.slice(0, 4)) + 1; y++) {
+      for (const d of occasionDates(c.kind, y)) if (d >= today) return d + 'T06:00:00.000Z';
+    }
+  }
+  if (c.kind === 'custom' && (c.schedule || {}).date) return c.schedule.date + 'T06:00:00.000Z';
+  if (c.kind === 'birthday') return null; /* يومي */
+  return null;
+}
+function campaignChannelStatus() {
+  return { whatsapp: whatsappConfigured(), email: emailSenderConfigured(), sms: !!process.env.SMS_WEBHOOK_URL };
+}
+/* عملاء مؤهلون للحملة: موافقة تواصل + نشطون. birthday يُصفّى باليوم. */
+async function eligibleCustomers(mid, c, todayStr) {
+  const rows = await scoped(mid, `customer_directory?merchant_id=eq.${mid}&contact_consent=eq.true&status=eq.active&select=id,first_name,phone,email,favorite_item,birthday,card_id,stamps_count,stamps_required,reward_text`);
+  let list = rows || [];
+  if (c.kind === 'birthday') {
+    const md = todayStr.slice(5);
+    list = list.filter(x => x.birthday && String(x.birthday).slice(5) === md);
+  }
+  return list;
+}
+async function runCampaign(mid, c, { dryRun = false, force = false } = {}) {
+  const today = riyadhDateStr();
+  const due = c.kind === 'birthday' ? true : campaignDueToday(c, today);
+  if (!due && !force) return { ok: true, skipped: 'not_due', today, next_run_at: nextRunAt(c) };
+  if (!force && inQuietHours()) return { ok: true, skipped: 'quiet_hours', today };
+  const customers = await eligibleCustomers(mid, c, today);
+  const channels = campaignChannelStatus();
+  const mName = (await merchantOr404(mid)).name;
+  const result = { ok: true, today, campaign_id: c.id, kind: c.kind, eligible: customers.length, sent: 0, failed: 0, skipped: 0, dry_run: dryRun, channels, deliveries: [] };
+  if (dryRun) {
+    result.preview = customers.slice(0, 3).map(x => ({ name: x.first_name, message: renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item }) }));
+    result.next_run_at = nextRunAt(c);
+    return result;
+  }
+  const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
+  for (const x of customers) {
+    const msg = renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item });
+    let channel = c.channel || 'auto';
+    let status = 'skipped', error = null;
+    /* سقف PDPL: إشعار واحد أسبوعيًا لكل عميل عبر كل الحملات */
+    const recent = await one(`campaign_deliveries?customer_id=eq.${x.id}&status=eq.sent&sent_at=gte.${weekAgo}&select=id&limit=1`);
+    if (recent && recent.length) { status = 'skipped'; error = 'weekly_cap'; }
+    else {
+      if (channel === 'auto') channel = (x.phone && channels.whatsapp) ? 'whatsapp' : (x.email && channels.email) ? 'email' : 'none';
+      if (channel === 'whatsapp' && x.phone && channels.whatsapp) {
+        try { await sendCampaignWhatsApp(x.phone, msg); status = 'sent'; } catch (e) { status = 'failed'; error = String(e.message).slice(0, 200); }
+      } else if (channel === 'email' && x.email && channels.email) {
+        try { await sendEmail(x.email, 'مناسبة سعيدة من ' + mName, `<p>${msg.replace(/\n/g, '<br>')}</p>`, msg); status = 'sent'; } catch (e) { status = 'failed'; error = String(e.message).slice(0, 200); }
+      } else { status = 'skipped'; error = 'no_channel'; }
+    }
+    try {
+      await one('campaign_deliveries', { method: 'POST', body: { merchant_id: mid, campaign_id: c.id, customer_id: x.id, card_id: x.card_id || null, run_date: today, channel, status, message: msg, error, sent_at: status === 'sent' ? new Date().toISOString() : null } });
+    } catch (e) { if (String(e.details && e.details.code) === '23505') { status = 'skipped'; error = 'duplicate'; } }
+    if (status === 'sent') result.sent++; else if (status === 'failed') result.failed++; else result.skipped++;
+    result.deliveries.push({ customer_id: x.id, name: x.first_name, channel, status, error });
+  }
+  const stats = { last_run: today, sent: result.sent, failed: result.failed, skipped: result.skipped, eligible: result.eligible };
+  await sb(`campaigns?id=eq.${c.id}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { last_run_at: new Date().toISOString(), next_run_at: nextRunAt(c), stats } });
+  return result;
+}
+async function runDueCampaigns({ force = false } = {}) {
+  const today = riyadhDateStr();
+  const camps = await one(`campaigns?active=eq.true&select=*`);
+  const out = [];
+  for (const c of camps || []) {
+    const merchant = await merchantOr404(c.merchant_id).catch(() => null);
+    if (!merchant || merchant.status === 'suspended' || merchant.archived_at) continue;
+    const feats = await featuresFor(merchant.plan);
+    if (!feats.campaigns) continue;
+    const due = c.kind === 'birthday' ? true : campaignDueToday(c, today);
+    if (!due && !force) continue;
+    if (c.last_run_at && riyadhDateStr(new Date(c.last_run_at)) === today && !force) continue;
+    try { out.push(await runCampaign(c.merchant_id, c, { force })); } catch (e) { out.push({ campaign_id: c.id, error: String(e.message).slice(0, 200) }); }
+  }
+  return { ok: true, today, ran: out.length, results: out };
+}
+
 /* ---------------- API ---------------- */
 const loginAttempts = new Map();
 const posRate = new Map();   /* حد طلبات POS لكل مفتاح: 240/دقيقة */
@@ -503,6 +724,17 @@ async function api(req, res, u) {
   if (p === '/api/health') {
     const up = await dbPing();
     return json(res, up ? 200 : 503, { ok: up, service: 'basma-portal', version: APP_VERSION, db: up ? 'up' : 'down', maintenance: !up, ts: new Date().toISOString(), uptime_s: Math.round(process.uptime()) });
+  }
+
+  /* ----- الدفعة 1: جدولة المناسبات (Vercel Cron يوميًا 06:00 UTC = 09:00 الرياض) ----- */
+  if (p === '/api/cron/campaigns' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    const ok = secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret);
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
+    const force = u.searchParams.get('force') === '1';
+    const out = await runDueCampaigns({ force });
+    return json(res, 200, out);
   }
 
   if (p === '/api/auth/login' && method === 'POST') {
@@ -806,6 +1038,7 @@ async function api(req, res, u) {
       if (patch.join_slug !== undefined && !/^[a-z0-9-]{4,40}$/.test(patch.join_slug)) return json(res, 400, { error: 'الرابط المخصص: أحرف إنجليزية صغيرة وأرقام وشرطات فقط' });
       const rows = await scoped(mid, `branches?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       if (!rows.length) return json(res, 404, { error: 'الفرع غير موجود' });
+      syncCircleClass(mid, baseUrl(req));
       return json(res, 200, { branch: rows[0], join_url: `${baseUrl(req)}/join/${rows[0].join_slug}` });
     }
     if (p === '/api/merchant/branches' && method === 'POST') {
@@ -822,6 +1055,7 @@ async function api(req, res, u) {
       if (!Number.isFinite(radius) || radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
       const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, radius_m: radius, ...g.geo } }))[0];
       await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'branch_create', entity: 'branches', entity_id: row.id, merchant_id: mid, details: { name, city } } }).catch(() => {});
+      syncCircleClass(mid, baseUrl(req));
       return json(res, 201, { branch: row, join_url: `${baseUrl(req)}/join/${row.join_slug}`, cap: cap === Infinity ? null : cap, used: (existing || []).length + 1 });
     }
     if (p === '/api/merchant/program' && method === 'PUT') {
@@ -836,9 +1070,66 @@ async function api(req, res, u) {
     if (m && method === 'PUT') {
       guardCsrf(req); await requireFeature(merchant, 'campaigns', 'المناسبات التلقائية متاحة في باقة إبداع فأعلى');
       const b = await readBody(req); const patch = {}; if (b.active !== undefined) patch.active = !!b.active; if (b.message_template !== undefined) patch.message_template = String(b.message_template);
+      if (b.channel !== undefined && ['auto', 'whatsapp', 'email'].includes(b.channel)) patch.channel = b.channel;
+      if (b.schedule !== undefined && typeof b.schedule === 'object') patch.schedule = b.schedule;
+      const existing = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}&select=*`);
+      if (!existing.length) return json(res, 404, { error: 'الحملة غير موجودة' });
+      const merged = { ...existing[0], ...patch };
+      patch.next_run_at = nextRunAt(merged);
       const rows = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
-      if (!rows.length) return json(res, 404, { error: 'الحملة غير موجودة' });
-      return json(res, 200, { campaign: rows[0] });
+      return json(res, 200, { campaign: rows[0], channels: campaignChannelStatus() });
+    }
+    /* ----- الدفعة 1: لوحة تحويل المارّة (الدائرة الذكية) ----- */
+    if (p === '/api/merchant/circle/conversion' && method === 'GET') {
+      await requireFeature(merchant, 'circle_notifications', 'الدائرة الذكية متاحة في باقة أثر فأعلى');
+      const days = Math.min(Math.max(Number(u.searchParams.get('days') || 30), 7), 90);
+      const since = new Date(Date.now() - days * DAY_MS).toISOString();
+      const [events, branches] = await Promise.all([
+        scoped(mid, `circle_events?merchant_id=eq.${mid}&created_at=gte.${since}&select=event_type,card_id,branch_id,created_at&order=created_at.asc`),
+        scoped(mid, `branches?merchant_id=eq.${mid}&select=id,name`)
+      ]);
+      const ev = events || [];
+      const entered = new Set(ev.filter(e => e.event_type === 'enter').map(e => e.card_id));
+      const opened = new Set(ev.filter(e => e.event_type === 'open').map(e => e.card_id));
+      const stamped = new Set(ev.filter(e => e.event_type === 'stamp_after_open').map(e => e.card_id));
+      const funnel = { entered: entered.size, opened: opened.size, stamped: stamped.size };
+      const rates = {
+        open_rate: funnel.entered ? Math.round(funnel.opened / funnel.entered * 100) : 0,
+        stamp_rate: funnel.opened ? Math.round(funnel.stamped / funnel.opened * 100) : 0,
+        overall: funnel.entered ? Math.round(funnel.stamped / funnel.entered * 100) : 0
+      };
+      /* سلسلة أسبوعية (آخر 8 أسابيع) */
+      const weeks = [];
+      for (let i = 7; i >= 0; i--) {
+        const end = new Date(Date.now() - i * 7 * DAY_MS); const start = new Date(end.getTime() - 7 * DAY_MS);
+        const inW = ev.filter(e => { const t = new Date(e.created_at); return t >= start && t < end; });
+        weeks.push({ week: riyadhDateStr(start), entered: new Set(inW.filter(e => e.event_type === 'enter').map(e => e.card_id)).size, opened: new Set(inW.filter(e => e.event_type === 'open').map(e => e.card_id)).size, stamped: new Set(inW.filter(e => e.event_type === 'stamp_after_open').map(e => e.card_id)).size });
+      }
+      const bmap = Object.fromEntries((branches || []).map(b => [b.id, b.name]));
+      const perBranch = (branches || []).map(b => {
+        const be = ev.filter(e => e.branch_id === b.id);
+        return { branch_id: b.id, name: b.name, entered: new Set(be.filter(e => e.event_type === 'enter').map(e => e.card_id)).size, opened: new Set(be.filter(e => e.event_type === 'open').map(e => e.card_id)).size, stamped: new Set(be.filter(e => e.event_type === 'stamp_after_open').map(e => e.card_id)).size };
+      });
+      let recommendation = null;
+      if (funnel.entered === 0) recommendation = T(req, 'لا توجد أحداث بعد — فعّل الدائرة وشارك رابط التسجيل الذاتي قرب الفرع.', 'No events yet — enable the circle and share the self sign-up link near the branch.');
+      else if (rates.open_rate < 25) recommendation = T(req, 'نسبة الفتح منخفضة — جرّب رسالة دائرة أقصر وأكثر إغراءً.', 'Low open rate — try a shorter, more tempting circle message.');
+      else if (rates.stamp_rate < 40) recommendation = T(req, 'يفتحون ولا يختمون — ذكّرهم بالمكافأة عند الكاشير.', 'They open but don’t stamp — remind them of the reward at the counter.');
+      else recommendation = T(req, 'تحويل ممتاز — حافظ على الرسالة مرة أسبوعيًا ولا تزد.', 'Excellent conversion — keep the once-a-week message, don’t increase it.');
+      return json(res, 200, { days, funnel, rates, weeks, per_branch: perBranch, recommendation, total_events: ev.length, note: T(req, 'الأرقام من أحداث بموافقة العميل فقط. نصف قطر التنبيه تحدده المحفظة (~100م) وليس التطبيق.', 'Numbers come from consented customer events only. The alert radius is set by the wallet (~100m), not the app.') });
+    }
+    /* ----- الدفعة 1: حالة قنوات الإرسال ----- */
+    if (p === '/api/merchant/campaigns/channels' && method === 'GET') {
+      return json(res, 200, { channels: campaignChannelStatus() });
+    }
+    /* ----- الدفعة 1: تشغيل/معاينة حملة يدويًا ----- */
+    m = p.match(/^\/api\/merchant\/campaigns\/([0-9a-f-]{36})\/(run|preview)$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); await requireFeature(merchant, 'campaigns', 'المناسبات التلقائية متاحة في باقة إبداع فأعلى');
+      const camps = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}&select=*`);
+      const c = camps && camps[0]; if (!c) return json(res, 404, { error: 'الحملة غير موجودة' });
+      const b = await readBody(req).catch(() => ({}));
+      const out = await runCampaign(mid, c, { dryRun: m[2] === 'preview', force: !!b.force });
+      return json(res, 200, out);
     }
     /* ----- فريق المتجر (الكاشير/الموظفون) — ميزة team_roles (باقة سلاسل) ----- */
     if (p.startsWith('/api/merchant/team')) await requireFeature(merchant, 'team_roles', 'أدوار الفريق متاحة في باقة سلاسل — تواصل مع مزود الخدمة للترقية');
@@ -1232,7 +1523,9 @@ async function api(req, res, u) {
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
         { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
-        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false }
+        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
+        { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
+        { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
       ] });
       const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
       await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
@@ -1313,7 +1606,9 @@ async function api(req, res, u) {
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
         { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
-        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false }
+        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
+        { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
+        { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
       ] });
       const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
       await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: name, access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : name } });
@@ -1654,7 +1949,8 @@ async function api(req, res, u) {
         await sb(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.email&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
         await one('customer_otps', { method: 'POST', body: { email, channel: 'email', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
         const out = { ok: true, expires_in: 600, channel: 'email' };
-        if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+        if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; }
+        else { try { await sendEmail(email, 'رمز الدخول إلى بصمة إبداع', `<p>رمز الدخول: <b>${code}</b></p><p>صالح لمدة 10 دقائق. لا تشاركه مع أحد.</p>`, `رمز الدخول: ${code} — صالح 10 دقائق`); out.delivery = 'email'; } catch { return json(res, 503, { error: 'تعذر إرسال الرمز، حاول لاحقًا' }); } }
         return json(res, 200, out);
       }
       if (!DEV_OTP && !whatsappConfigured() && !process.env.SMS_WEBHOOK_URL) return json(res, 503, { error: 'خدمة الرسائل غير مُهيّأة' });
@@ -1695,7 +1991,8 @@ async function api(req, res, u) {
       await one('customer_otps', { method: 'POST', body: { email, channel: 'magic', code_hash: keyHash(token), expires_at: new Date(now + 900000).toISOString() } });
       const link = `${baseUrl(req)}/app.html?magic=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
       const out = { ok: true, expires_in: 900 };
-      if (DEV_EMAIL) { out.dev_link = link; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+      if (DEV_EMAIL) { out.dev_link = link; out.delivery = 'dev'; }
+      else { try { await sendEmail(email, 'رابط الدخول إلى بصمة إبداع', `<p>اضغط للدخول إلى كروتك:</p><p><a href="${link}">${link}</a></p><p>صالح 15 دقيقة ولمرة واحدة.</p>`, link); out.delivery = 'email'; } catch { return json(res, 503, { error: 'تعذر إرسال الرابط، حاول لاحقًا' }); } }
       return json(res, 200, out);
     }
     if (p === '/api/customer/magic/verify' && method === 'POST') {
@@ -1718,7 +2015,8 @@ async function api(req, res, u) {
       if (!wallet.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
       try {
-        const out = wallet.saveUrl({ merchant: cm, origin: baseUrl(req), card: { card_id: card.card_id, card_code: card.card_id, first_name: card.first_name, stamps_count: card.stamps_count, stamps_required: card.stamps_required, reward_text: card.reward_text, branch_name: card.branch_name } });
+        const payload = await walletPayload(card.merchant_id, card);
+        const out = wallet.saveUrl({ merchant: cm, origin: baseUrl(req), card: payload.card, branches: payload.branches });
         return json(res, 200, { enabled: true, ...out });
       } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
     }
@@ -1729,9 +2027,9 @@ async function api(req, res, u) {
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
       const cm = await merchantOr404(card.merchant_id);
-      const brs = card.origin_branch_id ? await one(`branches?id=eq.${card.origin_branch_id}&select=name,city,address,lat,lng`) : [];
       try {
-        const out = samsung.saveUrl({ merchant: cm, origin: baseUrl(req), branch: brs[0] || null, card: { card_id: card.card_id, card_code: card.card_id, first_name: card.first_name, stamps_count: card.stamps_count, stamps_required: card.stamps_required, reward_text: card.reward_text, tier: card.tier } });
+        const payload = await walletPayload(card.merchant_id, card);
+        const out = samsung.saveUrl({ merchant: cm, origin: baseUrl(req), branches: payload.branches, card: payload.card });
         return json(res, 200, { enabled: true, ...out });
       } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
     }
@@ -1759,6 +2057,26 @@ async function api(req, res, u) {
       }
       return json(res, 200, { ok: true });
     }
+    /* الدفعة 1: إشارة «دخول الدائرة» من جهاز العميل (بموافقة صريحة، بلا إحداثيات) */
+    let ce = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/circle\/enter$/);
+    if (ce && method === 'POST') {
+      guardCsrf(req); const cs = requireCustomer(req);
+      const rows = await one(`customer_wallet?card_id=eq.${ce[1]}&${custFilter(cs)}&select=card_id,merchant_id,origin_branch_id,location_consent,push_consent`);
+      const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
+      if (!card.location_consent || !card.push_consent) return json(res, 403, { error: 'التنبيه يتطلب موافقة الموقع والإشعارات' });
+      const b = await readBody(req).catch(() => ({}));
+      const bid = b.branch_id || card.origin_branch_id;
+      const brs = bid ? await one(`branches?id=eq.${bid}&merchant_id=eq.${card.merchant_id}&select=id,active,weekly_cap,quiet_hours`) : [];
+      const br = brs && brs[0];
+      if (!br || !br.active) return json(res, 400, { error: 'الفرع غير متاح' });
+      if (Number(br.weekly_cap) === 0) return json(res, 200, { ok: true, logged: false, reason: 'cap_zero' });
+      if (br.quiet_hours && inQuietHours()) return json(res, 200, { ok: true, logged: false, reason: 'quiet_hours' });
+      const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
+      const cnt = await one(`circle_events?card_id=eq.${card.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id`);
+      if ((cnt || []).length >= Number(br.weekly_cap || 1)) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
+      await logCircleEvent(card.merchant_id, card.card_id, bid, 'enter');
+      return json(res, 200, { ok: true, logged: true });
+    }
     m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') {
       const s = requireCustomer(req);
@@ -1772,12 +2090,19 @@ async function api(req, res, u) {
       /* موقع الفرع لزر «الاتجاهات» في واجهة العميل — إحداثيات فقط، بلا أي بيانات حساسة. */
       let branch = null;
       if (card.origin_branch_id) {
-        const br = await one(`branches?id=eq.${card.origin_branch_id}&select=id,name,city,address,lat,lng,active`);
+        const br = await one(`branches?id=eq.${card.origin_branch_id}&select=id,name,city,address,lat,lng,active,radius_m`);
         const x = br && br[0];
-        if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng };
+        if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng, radius_m: x.radius_m };
       }
       const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url`);
-      return json(res, 200, { card, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      /* الدفعة 1: تسجيل «فتح» إن سبقه «دخول» بموافقة خلال 48 ساعة */
+      try {
+        const since = new Date(Date.now() - 48 * 3600000).toISOString();
+        const ent = await one(`circle_events?card_id=eq.${card.card_id}&event_type=eq.enter&created_at=gte.${since}&select=id&limit=1`);
+        if (ent && ent.length && card.location_consent) await logCircleEvent(card.merchant_id, card.card_id, card.origin_branch_id, 'open');
+      } catch {}
+      const extras = await cardWalletExtras(card.merchant_id, { card_id: card.card_id, first_name: card.first_name, stamps_count: card.stamps_count, stamps_required: card.stamps_required, reward_text: card.reward_text });
+      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -1792,9 +2117,9 @@ async function api(req, res, u) {
     if (!wallet.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
     const row = await customerRow(link.merchant_id, link.customer_id);
     if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت لهذا العميل' });
-    const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name`) : [];
     try {
-      const out = wallet.saveUrl({ merchant, origin: baseUrl(req), card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, branch_name: brs[0] && brs[0].name } });
+      const payload = await walletPayload(link.merchant_id, row);
+      const out = wallet.saveUrl({ merchant, origin: baseUrl(req), card: payload.card, branches: payload.branches });
       return json(res, 200, { enabled: true, ...out });
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }
@@ -1807,9 +2132,9 @@ async function api(req, res, u) {
     if (!samsung.config().enabled) return json(res, 200, { enabled: false, reason: 'not_configured' });
     const row = await customerRow(link.merchant_id, link.customer_id);
     if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت لهذا العميل' });
-    const brs = row.origin_branch_id ? await one(`branches?id=eq.${row.origin_branch_id}&select=name,city,address,lat,lng`) : [];
     try {
-      const out = samsung.saveUrl({ merchant, origin: baseUrl(req), branch: brs[0] || null, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier } });
+      const payload = await walletPayload(link.merchant_id, row);
+      const out = samsung.saveUrl({ merchant, origin: baseUrl(req), branches: payload.branches, card: payload.card });
       return json(res, 200, { enabled: true, ...out });
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }
@@ -1931,7 +2256,9 @@ async function api(req, res, u) {
     const code = otpCode(); const now = Date.now();
     await sb(`customer_otps?email=eq.${encodeURIComponent(email)}&channel=eq.signup&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date(now).toISOString() } });
     await one('customer_otps', { method: 'POST', body: { email, channel: 'signup', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
-    const out = { ok: true, expires_in: 600 }; if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; } else { out.delivery = 'email'; }
+    const out = { ok: true, expires_in: 600 };
+    if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; }
+    else { try { await sendEmail(email, 'رمز التحقق — بصمة إبداع', `<p>رمز التحقق: <b>${code}</b></p><p>صالح 10 دقائق.</p>`, `رمز التحقق: ${code}`); out.delivery = 'email'; } catch { return json(res, 503, { error: 'تعذر إرسال الرمز — يمكنك المتابعة دون تحقق' }); } }
     return json(res, 200, out);
   }
   if (p === '/api/public/signup/verify' && method === 'POST') {
@@ -2033,10 +2360,16 @@ async function api(req, res, u) {
     if (method === 'GET') {
       if (!link.opened_at) await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { opened_at: new Date().toISOString() } });
       const branchId = link.branch_id || row.origin_branch_id;
-      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=name,city,address,lat,lng,circle_message,active`) : [];
+      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=id,name,city,address,lat,lng,circle_message,active,radius_m`) : [];
       const br = branches[0];
-      const branchOut = br && br.active !== false ? { name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, circle_message: br.circle_message } : null;
-      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      const branchOut = br && br.active !== false ? { id: br.id, name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, radius_m: br.radius_m, circle_message: br.circle_message } : null;
+      try {
+        const since = new Date(Date.now() - 48 * 3600000).toISOString();
+        const ent = await one(`circle_events?card_id=eq.${row.card_id}&event_type=eq.enter&created_at=gte.${since}&select=id&limit=1`);
+        if (ent && ent.length && row.location_consent) await logCircleEvent(link.merchant_id, row.card_id, branchId, 'open');
+      } catch {}
+      const extras = await cardWalletExtras(link.merchant_id, row);
+      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, streak_weeks: row.streak_weeks || 0, longest_streak: row.longest_streak || 0, surprise_text: row.surprise_text || null, circle_message: extras.circle_message, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     if (method === 'POST' && action === 'activate') {
       guardCsrf(req); const now = new Date().toISOString();
@@ -2051,12 +2384,34 @@ async function api(req, res, u) {
       return json(res, 200, { ok: true });
     }
   }
+  /* الدفعة 1: إشارة دخول الدائرة عبر رابط الكرت العام (بموافقة، بلا إحداثيات) */
+  let pc = p.match(/^\/api\/public\/card\/([a-f0-9]{32})\/circle\/enter$/);
+  if (pc && method === 'POST') {
+    guardCsrf(req);
+    const links = await one(`card_links?token=eq.${pc[1]}&select=*`); const link = links && links[0];
+    if (!link || link.status !== 'active') return json(res, 404, { error: 'الرابط غير صالح' });
+    const row = await customerRow(link.merchant_id, link.customer_id);
+    if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت' });
+    if (!row.location_consent || !row.push_consent) return json(res, 403, { error: 'التنبيه يتطلب موافقة الموقع والإشعارات' });
+    const b = await readBody(req).catch(() => ({}));
+    const bid = b.branch_id || link.branch_id || row.origin_branch_id;
+    const brs = bid ? await one(`branches?id=eq.${bid}&merchant_id=eq.${link.merchant_id}&select=id,active,weekly_cap,quiet_hours`) : [];
+    const br = brs && brs[0];
+    if (!br || !br.active) return json(res, 400, { error: 'الفرع غير متاح' });
+    if (Number(br.weekly_cap) === 0) return json(res, 200, { ok: true, logged: false, reason: 'cap_zero' });
+    if (br.quiet_hours && inQuietHours()) return json(res, 200, { ok: true, logged: false, reason: 'quiet_hours' });
+    const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
+    const cnt = await one(`circle_events?card_id=eq.${row.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id`);
+    if ((cnt || []).length >= Number(br.weekly_cap || 1)) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
+    await logCircleEvent(link.merchant_id, row.card_id, bid, 'enter');
+    return json(res, 200, { ok: true, logged: true });
+  }
   return json(res, 404, { error: 'not_found' });
 }
 
 /* ---------------- Static ---------------- */
 /* ملفات الخادم والإعداد ليست أصولًا عامة — تُحجب على مسارَي Vercel وRender. */
-const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/samsung\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
+const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/samsung\.js$/, /^\/apple\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
   /^\/package(-lock)?\.json$/, /^\/Dockerfile$/, /^\/render\.yaml$/, /^\/vercel\.json$/, /^\/\.env/, /^\/\.git\//, /^\/supabase-schema\.sql$/, /^\/معاينة-/];
 function serveStatic(req, res, u) {
   let pathname = decodeURIComponent(u.pathname);

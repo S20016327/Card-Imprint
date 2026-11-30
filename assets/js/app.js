@@ -75,7 +75,11 @@ function renderCard(r) {
   const invited = c.customer_status === 'invited';
   const tl = (r.timeline || []).map(x => '<li><span class="ic">' + (x.kind === 'stamp' ? '☕' : '🎁') + '</span><span>' + (x.kind === 'stamp' ? t('a.visitStamp') : t('a.redeem') + ' ' + esc(x.text || '')) + '</span><span class="at">' + rel(x.at) + '</span></li>').join('') || '<li class="muted">' + t('a.noActivity') + '</li>';
   const artStyle = r.card_image_url ? ' style="background-image:linear-gradient(to bottom,rgba(19,86,67,.55),rgba(19,86,67,.82)),url(&quot;' + esc(r.card_image_url) + '&quot;);background-size:cover;background-position:center"' : '';
+  const streak = Number(c.streak_weeks || 0);
+  const streakHtml = streak > 0 ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#FFF6E5,#F7ECD6);border:1px solid #E6DCC6"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🔥</div><div style="flex:1"><div style="font-weight:800;color:var(--green,#135643)">' + t('a.streak') + ' · <span class="mono">' + streak + '</span> ' + t('a.week') + '</div><div class="small muted">' + t('a.streakWeeks', { n: streak }) + ' · ' + t('a.longest') + ': <span class="mono">' + Number(c.longest_streak || 0) + '</span></div></div></div><div class="small" style="margin-top:8px;color:#8A6D1F">' + t('a.keepStreak') + '</div></div>' : '';
+  const surpriseHtml = c.surprise_text ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#135643,#1A6B54);color:#fff"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🎁</div><div style="flex:1"><div style="font-weight:800">' + t('a.surprise') + '</div><div class="small" style="opacity:.92">' + esc(c.surprise_text) + '</div></div></div></div>' : '';
   $('#cardDetail').innerHTML = '<div class="bigcard"' + artStyle + '><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">' + esc(c.merchant_name) + '</div><div class="sub">' + t('a.basmaCard') + ' ' + esc(c.first_name) + '</div></div></div><div class="stampgrid">' + dots + '</div><div class="msg">' + esc(c.reward_text || '') + '</div><div class="foot"><span>' + tierBadge(c.tier) + '</span><span class="mono">' + cnt + '/' + req + '</span></div></div>'
+    + streakHtml + surpriseHtml
     + (r.branch ? '<div style="margin-top:14px">' + BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) + '</div>' : '')
     + '<div id="cWallet"></div>'
     + (invited ? '<div class="app-panel" style="text-align:center"><p class="muted small">' + t('a.activateHint') + '</p><button class="btn block" id="cActivate">' + t('a.activate') + '</button></div>' : '<div class="alert ok" style="margin-top:14px">' + t('a.cardActive') + '</div>')
@@ -84,5 +88,23 @@ function renderCard(r) {
   $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   BasmaWallet.render($('#cWallet'), { cardCode: c.card_id, googleEnabled: !!(r.wallet && r.wallet.google_enabled), walletApi: '/api/customer/wallet/google/' + c.card_id, samsungEnabled: !!(r.wallet && r.wallet.samsung_enabled), samsungApi: '/api/customer/wallet/samsung/' + c.card_id });
   $('#cConsent').addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/consent', { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked } }); toast(t('a.prefsSaved'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
+  maybeCircleEnter('/api/customer/card/' + c.card_id + '/circle/enter', c, r.branch);
+}
+/* الدفعة 1: إشارة «دخول الدائرة» — فحص قرب لمرة واحدة بموافقة صريحة. لا تُرسل الإحداثيات لأي جهة. */
+function maybeCircleEnter(url, card, branch) {
+  try {
+    if (!card.location_consent || !branch || branch.lat == null || branch.lng == null) return;
+    if (!navigator.geolocation) return;
+    const key = 'basma_circle_' + card.card_id; const last = Number(sessionStorage.getItem(key) || 0);
+    if (Date.now() - last < 6 * 3600000) return; /* مرة كل 6 ساعات كحد أقصى على الجهاز */
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const d = BasmaGeo.distanceM(pos.coords.latitude, pos.coords.longitude, branch.lat, branch.lng);
+      const radius = Number(branch.radius_m || 120);
+      if (d <= radius) {
+        sessionStorage.setItem(key, String(Date.now()));
+        try { const r = await api(url, { method: 'POST', body: { branch_id: branch.id } }); if (r && r.logged) toast(t('a.circleNear'), 'ok'); } catch {}
+      }
+    }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+  } catch {}
 }
 boot();

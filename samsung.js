@@ -96,7 +96,7 @@ function jwsSign(jwe, partnerKeyPem, { certificateId, partnerId }) {
 const tierName = t => ({ silver: 'فضية', gold: 'ذهبية', platinum: 'بلاتينية' }[t] || 'فضية');
 
 /* ---- بناء بيانات بطاقة الولاء وفق مواصفات Samsung ---- */
-function buildCardData({ merchant, card, branch, origin }) {
+function buildCardData({ merchant, card, branch, branches, origin }) {
   const now = Date.now();
   const code = String(card.card_code || card.card_id || '').trim();
   const refId = code.replace(/-/g, '').slice(0, 32) || ('basma' + now);
@@ -124,9 +124,15 @@ function buildCardData({ merchant, card, branch, origin }) {
     appLinkData: originBase + '/app'
   };
   if (merchant.card_image_url) attrs.bgImage = merchant.card_image_url; // التصميم المخصص يظهر خلفيةً للكرت
-  if (card.reward_text) attrs.noticeDesc = String(card.reward_text).slice(0, 500);
-  if (branch && branch.lat != null && branch.lng != null) {
-    attrs.locations = JSON.stringify([{ lat: Number(branch.lat), lng: Number(branch.lng), address: branch.address || branch.city || '', name: branch.name || '' }]);
+  const notice = [];
+  if (card.reward_text) notice.push(String(card.reward_text));
+  if (card.circle_message) notice.push(String(card.circle_message));
+  if (Number(card.streak_weeks) > 0) notice.push('سلسلة الزيارات 🔥: ' + card.streak_weeks + ' أسابيع متتالية');
+  if (card.surprise_text) notice.push(String(card.surprise_text));
+  if (notice.length) attrs.noticeDesc = notice.join('<br>').slice(0, 1000);
+  const list = (branches && branches.length ? branches : (branch ? [branch] : [])).filter(b => b && b.active !== false && b.lat != null && b.lng != null && Number(b.weekly_cap) !== 0).slice(0, 10);
+  if (list.length) {
+    attrs.locations = JSON.stringify(list.map(b => ({ lat: Number(b.lat), lng: Number(b.lng), address: b.address || b.city || '', name: b.name || '' })));
   }
   return {
     card: {

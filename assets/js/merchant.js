@@ -512,7 +512,28 @@ function renderBranches() {
   }
   setTimeout(() => { geoPickers.forEach(p => p.refresh()); if (nbPicker) nbPicker.refresh(); }, 80);
 }
+let convBound = false;
+async function loadConversion() {
+  const days = Number($('#convDays')?.value || 30);
+  $('#convStats').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  try {
+    const r = await api('/api/merchant/circle/conversion?days=' + days);
+    const f = r.funnel, rt = r.rates;
+    $('#convStats').innerHTML = statCard(t('conv.entered'), f.entered, t('conv.sub'), '📍') + statCard(t('conv.opened'), f.opened, t('conv.openRate') + ' ' + rt.open_rate + '%', '📂') + statCard(t('conv.stamped'), f.stamped, t('conv.overall') + ' ' + rt.overall + '%', '☕');
+    const max = Math.max(1, f.entered);
+    const step = (label, val, pct, color) => `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>${label}</span><b class="mono">${num(val)}${pct != null ? ' · ' + pct + '%' : ''}</b></div><div style="height:14px;border-radius:7px;background:var(--line,#E6DCC6);overflow:hidden"><div style="height:100%;width:${Math.round(val / max * 100)}%;background:${color};border-radius:7px"></div></div></div>`;
+    $('#convFunnel').innerHTML = step(t('conv.entered'), f.entered, null, '#135643') + step(t('conv.opened'), f.opened, rt.open_rate, '#1A6B54') + step(t('conv.stamped'), f.stamped, rt.stamp_rate, '#DAAD53');
+    /* weekly SVG */
+    const w = r.weeks || []; const W = 560, H = 120, pad = 24; const mx = Math.max(1, ...w.map(x => x.entered));
+    const pts = key => w.map((x, i) => `${(pad + i * (W - 2 * pad) / (w.length - 1 || 1)).toFixed(1)},${(H - pad - (x[key] / mx) * (H - 2 * pad)).toFixed(1)}`).join(' ');
+    $('#convChart').innerHTML = `<div class="sectiontitle" style="margin-bottom:8px">${t('conv.weekly')}</div><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--cream,#F7ECD6);border-radius:12px"><polyline points="${pts('entered')}" fill="none" stroke="#135643" stroke-width="2.5"/><polyline points="${pts('opened')}" fill="none" stroke="#1A6B54" stroke-width="2.5" stroke-dasharray="4 3"/><polyline points="${pts('stamped')}" fill="none" stroke="#DAAD53" stroke-width="2.5"/></svg><div class="legend" style="margin-top:6px"><span class="k"><span class="sw" style="background:#135643"></span>${t('conv.entered')}</span><span class="k"><span class="sw" style="background:#1A6B54"></span>${t('conv.opened')}</span><span class="k"><span class="sw" style="background:#DAAD53"></span>${t('conv.stamped')}</span></div>`;
+    $('#convBranches').innerHTML = (r.per_branch || []).length ? `<div class="sectiontitle" style="margin-bottom:8px">${t('conv.perBranch')}</div><div class="tablewrap"><table><thead><tr><th>${t('nav.branches')}</th><th>${t('conv.entered')}</th><th>${t('conv.opened')}</th><th>${t('conv.stamped')}</th></tr></thead><tbody>${r.per_branch.map(b => `<tr><td class="name">${esc(b.name)}</td><td class="mono">${num(b.entered)}</td><td class="mono">${num(b.opened)}</td><td class="mono">${num(b.stamped)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    $('#convNote').innerHTML = (r.recommendation ? `<div class="alert ok" style="margin-bottom:8px">💡 ${esc(r.recommendation)}</div>` : '') + `<span class="mini">${esc(r.note || t('conv.note'))}</span>`;
+  } catch (e) { $('#convStats').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
+}
 function renderCircle() {
+  if (!convBound) { convBound = true; $('#convRefresh')?.addEventListener('click', loadConversion); $('#convDays')?.addEventListener('change', loadConversion); }
+  loadConversion();
   $('#circleBranches').innerHTML = BRANCHES.map(b => `<div class="settingcard" data-b="${b.id}">
     <h4>${esc(b.name)}</h4><div class="sub">${esc(b.city)}${b.address ? ' · ' + esc(b.address) : ''}</div>
     <div class="geo-meta" style="padding:0 0 12px">${branchLocChip(b)}<button class="btn xs ghost" onclick="showPage('branches')">${t('geo.editLoc')}</button></div>
@@ -533,8 +554,39 @@ function renderCircle() {
 function renderCampaigns() {
   const gated = !FEATURES.campaigns;
   $('#campaignGate').innerHTML = gated ? `<div class="alert warn" style="margin-bottom:16px">${t('camp.gate')}</div>` : '';
-  $('#campaignList').innerHTML = CAMPAIGNS.map(c => `<div class="settingcard" data-c="${c.id}"><div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><h4>${t('camp.' + c.kind)}</h4><div class="sub">${t('camp.' + c.kind + 'D')}</div></div><label class="switch"><input type="checkbox" class="cActive" ${c.active ? 'checked' : ''} ${gated ? 'disabled' : ''}><span class="track"></span></label></div><div class="field" style="margin-top:12px"><label>${t('camp.tpl')}</label><textarea class="cTpl" ${gated ? 'disabled' : ''}>${esc(c.message_template)}</textarea><span class="hint">${t('camp.tplHint')}</span></div><button class="btn cSave" ${gated ? 'disabled' : ''}>${t('action.save')}</button></div>`).join('');
-  $$('#campaignList .settingcard').forEach(card => { const c = CAMPAIGNS.find(x => x.id === card.dataset.c); card.querySelector('.cSave').addEventListener('click', async () => { try { await api('/api/merchant/campaigns/' + c.id, { method: 'PUT', body: { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value } }); toast(t('toast.campSaved'), 'ok'); } catch (e) { toast(e.message, 'bad'); } }); });
+  loadCampChannels();
+  $('#campaignList').innerHTML = CAMPAIGNS.map(c => {
+    const st = c.stats || {};
+    const next = c.kind === 'birthday' ? t('camp.daily') : (c.next_run_at ? fmtDateTime(c.next_run_at) : '—');
+    return `<div class="settingcard" data-c="${c.id}">
+      <div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><h4>${t('camp.' + c.kind)}</h4><div class="sub">${t('camp.' + c.kind + 'D')}</div></div><label class="switch"><input type="checkbox" class="cActive" ${c.active ? 'checked' : ''} ${gated ? 'disabled' : ''}><span class="track"></span></label></div>
+      <div class="formgrid" style="margin-top:12px">
+        <div class="field"><label>${t('camp.channel')}</label><select class="cChannel" ${gated ? 'disabled' : ''}><option value="auto" ${c.channel === 'auto' ? 'selected' : ''}>${t('camp.chAuto')}</option><option value="whatsapp" ${c.channel === 'whatsapp' ? 'selected' : ''}>${t('camp.chWhatsapp')}</option><option value="email" ${c.channel === 'email' ? 'selected' : ''}>${t('camp.chEmail')}</option></select></div>
+        <div class="field"><label>${t('camp.nextRun')}</label><div class="mono" style="padding:10px 0;font-weight:700;color:var(--green)">${next}</div></div>
+      </div>
+      <div class="field" style="margin-top:4px"><label>${t('camp.tpl')}</label><textarea class="cTpl" ${gated ? 'disabled' : ''}>${esc(c.message_template)}</textarea><span class="hint">${t('camp.tplHint')}</span></div>
+      ${st.last_run ? `<div class="mini" style="margin:8px 0">${t('camp.lastRun')}: ${fmtDateTime(c.last_run_at)} · ${t('camp.sent')} <b class="mono">${num(st.sent || 0)}</b> · ${t('camp.failed')} <b class="mono">${num(st.failed || 0)}</b> · ${t('camp.skipped')} <b class="mono">${num(st.skipped || 0)}</b> · ${t('camp.eligible')} <b class="mono">${num(st.eligible || 0)}</b></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn cSave" ${gated ? 'disabled' : ''}>${t('action.save')}</button><button class="btn ghost cPreview" ${gated ? 'disabled' : ''}>${t('camp.preview')}</button><button class="btn gold cRun" ${gated ? 'disabled' : ''}>${t('camp.runNow')}</button></div>
+      <div class="cPreviewBox" style="margin-top:10px"></div>
+    </div>`;
+  }).join('');
+  $$('#campaignList .settingcard').forEach(card => {
+    const c = CAMPAIGNS.find(x => x.id === card.dataset.c);
+    card.querySelector('.cSave').addEventListener('click', async () => { try { await api('/api/merchant/campaigns/' + c.id, { method: 'PUT', body: { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value, channel: card.querySelector('.cChannel').value } }); toast(t('toast.campSaved'), 'ok'); await loadSettings(); renderCampaigns(); } catch (e) { toast(e.message, 'bad'); } });
+    card.querySelector('.cPreview').addEventListener('click', async () => { const box = card.querySelector('.cPreviewBox'); box.innerHTML = '<div class="skeleton" style="height:60px"></div>'; try { const r = await api('/api/merchant/campaigns/' + c.id + '/preview', { method: 'POST', body: {} }); box.innerHTML = `<div class="alert ok"><b>${t('camp.previewTitle')} · ${t('camp.eligible')}: ${num(r.eligible)}</b>${(r.preview || []).map(p => `<div style="margin-top:6px;padding:8px;background:var(--cream,#F7ECD6);border-radius:8px"><b>${esc(p.name)}</b><br>${esc(p.message)}</div>`).join('') || '<div class="mini">' + t('conv.empty') + '</div>'}</div>`; } catch (e) { box.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; } });
+    card.querySelector('.cRun').addEventListener('click', async () => { if (!confirm(t('camp.runConfirm'))) return; const btn = card.querySelector('.cRun'); btn.disabled = true; try { const r = await api('/api/merchant/campaigns/' + c.id + '/run', { method: 'POST', body: {} }); if (r.skipped === 'not_due') toast(t('camp.notDue'), 'warn'); else if (r.skipped === 'quiet_hours') toast(t('camp.quiet'), 'warn'); else toast(t('camp.ran') + ' · ' + t('camp.sent') + ' ' + num(r.sent || 0), 'ok'); await loadSettings(); renderCampaigns(); } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; } });
+  });
+}
+async function loadCampChannels() {
+  const box = $('#campChannels'); if (!box) return;
+  try {
+    const r = await api('/api/merchant/settings');
+    /* channel status from a lightweight preview of first campaign, or infer from wallet status */
+    const ch = await api('/api/merchant/campaigns/channels').catch(() => null);
+    const channels = (ch && ch.channels) || {};
+    const chip = (name, on) => `<span class="badge ${on ? 'ok' : 'neutral'}"><span class="dot"></span>${name} ${on ? '✅' : '🔒'}</span>`;
+    box.innerHTML = `<div class="alert ${channels.whatsapp || channels.email ? 'ok' : 'warn'}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${chip(t('camp.chWhatsapp'), channels.whatsapp)} ${chip(t('camp.chEmail'), channels.email)} ${!channels.whatsapp && !channels.email ? '<span class="mini">' + t('camp.noChannel') + '</span>' : ''}</div>`;
+  } catch { box.innerHTML = ''; }
 }
 function renderPlan() {
   $('#planCard').innerHTML = `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1"><div class="sectiontitle">${t('plan.current')}</div><div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${planName(MERCHANT.plan)} <span class="mono" style="font-size:16px;color:var(--gold-deep)">${PLAN_PRICE[MERCHANT.plan] || ''}${t('plan.perMo')}</span></div><div class="mini">${t('plan.status')} ${merchantStatus(MERCHANT.status)[0]}${MERCHANT.status === 'trial' ? ' · ' + t('plan.trial') : ''}</div></div><a class="btn gold" href="/pay${MERCHANT.id ? '?merchant=' + MERCHANT.id : ''}" style="text-decoration:none">${t('plan.upgrade')}</a></div>`;

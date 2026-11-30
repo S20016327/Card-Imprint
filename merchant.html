@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=32">
-<link rel="stylesheet" href="/assets/css/skin.css?v=32">
-<link rel="stylesheet" href="/assets/css/geo.css?v=32">
+<link rel="stylesheet" href="/assets/css/console.css?v=33">
+<link rel="stylesheet" href="/assets/css/skin.css?v=33">
+<link rel="stylesheet" href="/assets/css/geo.css?v=33">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=32"></script>
+<script src="/assets/js/skin.js?v=33"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -205,12 +205,17 @@
 
       <section class="page" id="page-circle">
         <div class="alert warn" style="margin-bottom:16px" data-i18n="circle.note">📍 الدائرة الذكية تنبّه العميل مرة واحدة عند مروره قرب الفرع — بموافقته فقط، دون تتبّع مستمر. ساعات الهدوء 22:00–08:00، ورسالة واحدة أسبوعيًا كحد أقصى (PDPL).</div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3 data-i18n="conv.title">تحويل المارّة إلى عملاء</h3><span class="sub" data-i18n="conv.sub">من مرّ قرب الفرع ← فتح الكرت ← ختم زيارة</span><div class="spacer" style="flex:1"></div><select id="convDays" class="input" style="width:auto"><option value="30">30</option><option value="60">60</option><option value="90">90</option></select><button class="btn ghost sm" id="convRefresh" data-i18n="action.refresh">تحديث</button></div>
+          <div class="bd"><div id="convStats" class="statgrid"></div><div id="convFunnel" style="margin-top:16px"></div><div id="convChart" style="margin-top:16px"></div><div id="convBranches" style="margin-top:16px"></div><div id="convNote" class="mini" style="margin-top:12px"></div></div>
+        </div>
         <div id="circleBranches"></div>
       </section>
 
       <!-- CAMPAIGNS -->
       <section class="page" id="page-campaigns">
         <div id="campaignGate"></div>
+        <div id="campChannels" style="margin-bottom:16px"></div>
         <div id="campaignList"></div>
       </section>
 
@@ -316,9 +321,9 @@
   <div class="ft"><button class="btn" id="mtTicketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="mtTicketDCloseTicket" data-i18n="tickets.closeTicket">إغلاق التذكرة</button><button class="btn ghost" id="mtTicketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=32"></script>
-<script src="/assets/js/geo.js?v=32"></script>
-<script src="/assets/js/merchant.js?v=32"></script>
-<script src="/assets/js/monitor.js?v=32"></script>
+<script src="/assets/js/console.js?v=33"></script>
+<script src="/assets/js/geo.js?v=33"></script>
+<script src="/assets/js/merchant.js?v=33"></script>
+<script src="/assets/js/monitor.js?v=33"></script>
 </body>
 </html>

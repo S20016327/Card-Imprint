@@ -12,7 +12,7 @@
       "continue": true
     },
     {
-      "src": "/(server|wallet|cardart|samsung)\\.js",
+      "src": "/(server|wallet|cardart|samsung|apple)\\.js",
       "status": 404
     },
     {
@@ -117,6 +117,12 @@
     {
       "src": "/(.*)",
       "status": 404
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/campaigns",
+      "schedule": "0 6 * * *"
     }
   ]
 }

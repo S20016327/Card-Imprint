@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="c.title">كرت البصمة · بصمة ابداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=32">
-<link rel="stylesheet" href="/assets/css/skin.css?v=32">
-<link rel="stylesheet" href="/assets/css/geo.css?v=32">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=32">
+<link rel="stylesheet" href="/assets/css/portal.css?v=33">
+<link rel="stylesheet" href="/assets/css/skin.css?v=33">
+<link rel="stylesheet" href="/assets/css/geo.css?v=33">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=33">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,7 +18,7 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=32"></script>
+<script src="/assets/js/skin.js?v=33"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -31,6 +31,8 @@
       <div id="cLoading" class="skeleton" style="height:220px"></div>
       <div id="cContent" class="hidden">
         <div class="bigcard" id="cCard"></div>
+        <div id="cStreak"></div>
+        <div id="cSurprise"></div>
         <div id="cActivateBox" class="hidden" style="margin-top:16px">
           <div class="alert ok" data-i18n="c.ready">كرتك جاهز! فعّله ليبدأ عدّ البصمات ☕</div>
           <button class="btn block" id="cActivate" data-i18n="c.activate">تفعيل الكرت ✅</button>
@@ -53,10 +55,10 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=32"></script>
-<script src="/assets/js/geo.js?v=32"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=32"></script>
-<script src="/assets/js/wallet.js?v=32"></script>
+<script src="/assets/js/shared.js?v=33"></script>
+<script src="/assets/js/geo.js?v=33"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=33"></script>
+<script src="/assets/js/wallet.js?v=33"></script>
 <script>
 applyLang(); bindLang(); BasmaWallet.registerSW();
 const token = location.pathname.split('/').filter(Boolean).pop();
@@ -69,13 +71,33 @@ function render() {
     <div class="stampgrid">${Array.from({ length: req }, (_, i) => `<div class="stampdot ${i < c ? 'full' : ''}">${i < c ? '☕' : ''}</div>`).join('')}</div>
     <div class="msg">${esc(r.card.reward_text || '')}</div>
     <div class="foot"><span>${tierBadge(r.card.tier)} · ${esc(r.branch?.name || '')}</span><span class="mono">${c}/${req}</span></div>`;
+  const streak = Number(r.card.streak_weeks || 0);
+  $('#cStreak').innerHTML = streak > 0 ? `<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#FFF6E5,#F7ECD6);border:1px solid #E6DCC6"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🔥</div><div style="flex:1"><div style="font-weight:800;color:#135643">${t('a.streak')} · <span class="mono">${streak}</span> ${t('a.week')}</div><div class="small muted">${t('a.streakWeeks', { n: streak })} · ${t('a.longest')}: <span class="mono">${Number(r.card.longest_streak || 0)}</span></div></div></div><div class="small" style="margin-top:8px;color:#8A6D1F">${t('a.keepStreak')}</div></div>` : '';
+  $('#cSurprise').innerHTML = r.card.surprise_text ? `<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#135643,#1A6B54);color:#fff"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🎁</div><div style="flex:1"><div style="font-weight:800">${t('a.surprise')}</div><div class="small" style="opacity:.92">${esc(r.card.surprise_text)}</div></div></div></div>` : '';
   $('#cBranchLoc').innerHTML = r.branch ? BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) : '';
+  maybeCircleEnterPublic(r);
   BasmaWallet.render($('#cWallet'), { cardCode: r.card.card_code, googleEnabled: r.wallet && r.wallet.google_enabled, walletApi: `/api/public/wallet/google/${token}`, samsungEnabled: r.wallet && r.wallet.samsung_enabled, samsungApi: `/api/public/wallet/samsung/${token}` });
   $('#cActivateBox').classList.toggle('hidden', r.activated);
   $('#cActiveBox').classList.toggle('hidden', !r.activated);
   $('#cLoc').checked = !!r.customer.location_consent; $('#cContact').checked = !!r.customer.contact_consent;
 }
 function onLangChange() { if (DATA) render(); }
+/* الدفعة 1: إشارة دخول الدائرة عبر الرابط العام — فحص قرب لمرة واحدة بموافقة، بلا إرسال إحداثيات. */
+function maybeCircleEnterPublic(r) {
+  try {
+    if (!r.customer.location_consent || !r.branch || r.branch.lat == null || r.branch.lng == null) return;
+    if (!navigator.geolocation) return;
+    const key = 'basma_circle_pub_' + token; const last = Number(sessionStorage.getItem(key) || 0);
+    if (Date.now() - last < 6 * 3600000) return;
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const d = BasmaGeo.distanceM(pos.coords.latitude, pos.coords.longitude, r.branch.lat, r.branch.lng);
+      if (d <= Number(r.branch.radius_m || 120)) {
+        sessionStorage.setItem(key, String(Date.now()));
+        try { const res = await api(`/api/public/card/${token}/circle/enter`, { method: 'POST', body: { branch_id: r.branch.id } }); if (res && res.logged) toast(t('a.circleNear'), 'ok'); } catch {}
+      }
+    }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+  } catch {}
+}
 async function load() {
   try { DATA = await api(`/api/public/card/${token}`); $('#cLoading').classList.add('hidden'); $('#cBrand').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
   catch (e) { $('#cLoading').classList.add('hidden'); $('#cAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
@@ -85,6 +107,6 @@ $('#cSaveConsent').addEventListener('click', async () => { try { await api(`/api
 load();
 </script>
 <div style="text-align:center;padding:14px 16px;font-size:12px;color:#6B7C86"><a href="/privacy.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الخصوصية</a>·<a href="/terms.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الشروط</a>·<a href="/delete-data.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">حذف البيانات</a></div>
-<script src="/assets/js/monitor.js?v=32"></script>
+<script src="/assets/js/monitor.js?v=33"></script>
 </body>
 </html>
