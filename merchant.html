@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=34">
-<link rel="stylesheet" href="/assets/css/skin.css?v=34">
-<link rel="stylesheet" href="/assets/css/geo.css?v=34">
+<link rel="stylesheet" href="/assets/css/console.css?v=35">
+<link rel="stylesheet" href="/assets/css/skin.css?v=35">
+<link rel="stylesheet" href="/assets/css/geo.css?v=35">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=34"></script>
+<script src="/assets/js/skin.js?v=35"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -91,6 +91,11 @@
     <div class="side-section" data-i18n="nav.growthSection">النمو الفيروسي</div>
     <nav class="side-nav">
       <a href="#growth" data-page="growth"><span class="ic">🚀</span> <span data-i18n="nav.growth">النمو الفيروسي</span></a>
+    </nav>
+    <div class="side-section" data-i18n="nav.intelSection">الذكاء والتكامل</div>
+    <nav class="side-nav">
+      <a href="#pos" data-page="pos"><span class="ic">🧾</span> <span data-i18n="nav.pos">ربط الكاشير</span></a>
+      <a href="#reports" data-page="reports"><span class="ic">📊</span> <span data-i18n="nav.reports">التقارير الأسبوعية</span></a>
     </nav>
     <div class="side-section" data-i18n="nav.support">الدعم</div>
     <nav class="side-nav">
@@ -269,6 +274,56 @@
         <div class="gwpane" id="gw-reward"></div>
       </section>
 
+      <!-- POS INTEGRATION (Batch 3) -->
+      <section class="page" id="page-pos">
+        <div id="posGate" class="hidden"><div class="alert warn" data-i18n="pos.gate">🔒 ربط الكاشير ميزة حصرية — تواصل مع المزود لتفعيلها لمتجرك.</div></div>
+        <div id="posBody" class="hidden">
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="pos.addTitle">إضافة اتصال</h3><span class="sub" data-i18n="pos.sub">اربط فودكس أو سلة أو زد ليُختم الكرت تلقائيًا مع كل طلب.</span></div><div class="bd">
+            <form id="posForm" class="formgrid">
+              <div class="field"><label data-i18n="pos.provider">المنصة</label><select id="posProvider"></select></div>
+              <div class="field"><label data-i18n="pos.label">اسم الاتصال</label><input id="posLabel" data-i18n-ph="pos.labelPh" placeholder="مثال: كاشير الفرع الرئيسي"></div>
+              <div class="field"><label data-i18n="pos.minTotal">أقل قيمة للختم (ر.س)</label><input id="posMin" type="number" min="0" value="0"></div>
+              <div class="field"><label data-i18n="pos.perOrder">أختام لكل طلب</label><input id="posPer" type="number" min="1" max="5" value="1"></div>
+            </form>
+            <label class="check" style="margin-top:10px"><input type="checkbox" id="posAuto" checked><span data-i18n="pos.autoStamp">ختم تلقائي مع كل طلب مؤهل</span></label>
+            <label class="check" style="margin-top:8px"><input type="checkbox" id="posLearn" checked><span data-i18n="pos.learnTaste">تعلّم بصمة الذوق من الأصناف</span></label>
+            <button class="btn" id="posAdd" style="margin-top:12px" data-i18n="pos.add">+ إنشاء اتصال</button>
+            <div id="posResult" style="margin-top:12px"></div>
+          </div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="pos.list">الاتصالات</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="posRefresh" data-i18n="action.refresh">تحديث</button></div><div class="bd"><div class="tablewrap" id="posList"></div><div id="posDetail" style="margin-top:14px"></div></div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="pos.testTitle">تجربة الربط</h3><span class="sub" data-i18n="pos.testSub">يحاكي طلبًا حقيقيًا عبر نفس مسار الاستقبال.</span></div><div class="bd">
+            <div class="formgrid">
+              <div class="field"><label data-i18n="pos.testPhone">جوال العميل</label><input id="posTestPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
+              <div class="field"><label data-i18n="pos.testTotal">قيمة الطلب</label><input id="posTestTotal" type="number" min="0" value="25"></div>
+              <div class="field"><label data-i18n="pos.testItem">الصنف</label><input id="posTestItem" value="قهوة مختصة"></div>
+            </div>
+            <button class="btn" id="posTestBtn" style="margin-top:10px" data-i18n="pos.testBtn">▶ إرسال طلب تجريبي</button>
+            <div id="posTestResult" style="margin-top:10px"></div>
+          </div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="pos.ordersTitle">الطلبات الواردة</h3></div><div class="bd"><div id="posOrderStats" class="gwstats"></div><div class="tablewrap" id="posOrders"></div></div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="pos.tasteMapTitle">خريطة الذوق</h3><span class="sub" data-i18n="pos.tasteMapSub">الأصناف الأكثر طلبًا عبر عملائك.</span></div><div class="bd" id="posTasteMap"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="pos.docsTitle">دليل الربط</h3></div><div class="bd"><p class="mini" data-i18n="pos.docsSub">أرسل طلباتك إلى الرابط مع توقيع HMAC-SHA256.</p><pre class="codeblock" id="posDocs" dir="ltr"></pre></div></div>
+        </div>
+      </section>
+
+      <!-- WEEKLY REPORTS (Batch 3) -->
+      <section class="page" id="page-reports">
+        <div id="repGate" class="hidden"><div class="alert warn" data-i18n="rep.gate">🔒 التقارير الأسبوعية ميزة حصرية — تواصل مع المزود لتفعيلها.</div></div>
+        <div id="repBody" class="hidden">
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="rep.settings">إعدادات التقرير</h3><span class="sub" data-i18n="rep.sub">ملخص أداء متجرك كل أسبوع على بريدك أو واتساب.</span></div><div class="bd">
+            <label class="check"><input type="checkbox" id="repEnabled"><span data-i18n="rep.enabled">تقرير أسبوعي تلقائي</span></label>
+            <div class="formgrid" style="margin-top:12px">
+              <div class="field"><label data-i18n="rep.channel">القناة</label><select id="repChannel"><option value="auto" data-i18n="rep.chAuto">تلقائي</option><option value="email" data-i18n="rep.chEmail">البريد</option><option value="whatsapp" data-i18n="rep.chWhats">واتساب</option><option value="off" data-i18n="rep.chOff">إيقاف</option></select></div>
+              <div class="field"><label data-i18n="rep.to">بريد الاستلام (اختياري)</label><input id="repTo" dir="ltr" data-i18n-ph="rep.toPh" placeholder="owner@store.com"></div>
+            </div>
+            <button class="btn" id="repSave" style="margin-top:12px" data-i18n="rep.save">حفظ الإعدادات</button>
+            <div id="repDest" style="margin-top:12px"></div>
+          </div></div>
+          <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="rep.previewTitle">معاينة تقرير هذا الأسبوع</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="repPreview" data-i18n="rep.preview">⟳ معاينة</button><button class="btn sm" id="repSend" data-i18n="rep.sendNow">✉ إرسال الآن</button></div><div class="bd"><div id="repPreviewBox"></div><div id="repSendResult" style="margin-top:10px"></div></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="rep.history">سجل التقارير</h3></div><div class="bd"><div class="tablewrap" id="repHistory"></div></div></div>
+        </div>
+      </section>
+
       <!-- PLAN -->
       <section class="page" id="page-plan">
         <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
@@ -343,9 +398,9 @@
   <div class="ft"><button class="btn" id="mtTicketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="mtTicketDCloseTicket" data-i18n="tickets.closeTicket">إغلاق التذكرة</button><button class="btn ghost" id="mtTicketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=34"></script>
-<script src="/assets/js/geo.js?v=34"></script>
-<script src="/assets/js/merchant.js?v=34"></script>
-<script src="/assets/js/monitor.js?v=34"></script>
+<script src="/assets/js/console.js?v=35"></script>
+<script src="/assets/js/geo.js?v=35"></script>
+<script src="/assets/js/merchant.js?v=35"></script>
+<script src="/assets/js/monitor.js?v=35"></script>
 </body>
 </html>

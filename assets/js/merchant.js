@@ -2,7 +2,7 @@
 /* Merchant Console — bilingual (AR default / EN toggle), Latin numbers */
 let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CAMPAIGNS = [], ANALYTICS = null;
 let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
-const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️' };
+const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️', weekly_reports: '📊' };
 const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
 
 async function init() {
@@ -13,7 +13,7 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'growth', 'plan', 'tickets'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'growth', 'pos', 'reports', 'plan', 'tickets'];
 function initialMerchantPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return MERCHANT_PAGES.includes(h) ? h : 'overview';
@@ -66,6 +66,8 @@ async function showPage(page) {
   if (page === 'team') await loadTeam();
   if (page === 'api') await loadApi();
   if (page === 'growth') await renderGrowth();
+  if (page === 'pos') await loadPos();
+  if (page === 'reports') await loadReports();
   if (page === 'plan') renderPlan();
   if (page === 'tickets') await loadMerchantTickets();
 }
@@ -238,7 +240,10 @@ async function loadTaste(id) {
   const box = $('#dTaste'); if (!box) return;
   try {
     const r = await api('/api/merchant/customers/' + id + '/taste');
-    box.innerHTML = `<div class="taste-insights">${(r.insights || []).map(i => `<div class="ti">✨ ${esc(i)}</div>`).join('') || `<div class="mini">${t('taste.noData')}</div>`}</div>
+    const items = r.top_items || [];
+    const srcBadge = r.favorite_item ? badge(r.favorite_source === 'auto' ? t('taste.autoLearned') : t('taste.manualSet'), r.favorite_source === 'auto' ? 'ok' : 'neutral') : '';
+    const itemsHtml = items.length ? `<div style="margin:8px 0"><div class="mini" style="margin-bottom:5px">${t('taste.topItems')} · ${t('taste.posOrders')}: <b class="mono">${num(r.pos_orders || 0)}</b></div>${items.map(x => `<span class="badge gold" style="margin-inline-end:5px"><span class="dot"></span>${esc(x.name)} <b class="mono">${num(x.qty)}</b></span>`).join('')}</div>` : '';
+    box.innerHTML = `<div style="margin-bottom:6px">${srcBadge}</div><div class="taste-insights">${(r.insights || []).map(i => `<div class="ti">✨ ${esc(i)}</div>`).join('') || `<div class="mini">${t('taste.noData')}</div>`}</div>${itemsHtml}
       <div class="taste-sug"><div class="k">${t('taste.suggested')}</div><p>${esc(r.suggestion || '')}</p><button class="btn xs ghost" id="tasteCopy">${t('taste.copy')}</button></div>`;
     $('#tasteCopy')?.addEventListener('click', () => copyText(r.suggestion || ''));
   } catch (e) { box.innerHTML = `<div class="mini">${esc(e.message)}</div>`; }
@@ -716,6 +721,166 @@ async function gwRwCreate() {
 async function gwRwToggle(id, active) { try { await api('/api/merchant/rewards/' + id, { method: 'PUT', body: { active: !active } }); toast(t('gw.rwSaved'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
 async function gwRwDelete(id) { const ok = await confirmDialog({ title: t('gw.rwDelete'), body: t('gw.rwConfirmDel'), okLabel: t('gw.rwDelete'), danger: true }); if (!ok) return; try { await api('/api/merchant/rewards/' + id, { method: 'DELETE' }); toast(t('gw.rwDeleted'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
 async function gwRwFulfill(id) { try { await api('/api/merchant/rewards/redemptions/' + id + '/fulfill', { method: 'POST', body: {} }); toast(t('gw.rwFulfilled'), 'ok'); gwReward(); } catch (e) { toast(e.message, 'bad'); } }
+
+/* ----- الدفعة 3: ربط الكاشير + خريطة الذوق (بوابة المتجر) ----- */
+let posBound = false, POS_CONNS = [], POS_PROVIDERS_MAP = {};
+async function loadPos() {
+  const on = !!FEATURES.pos_integrations;
+  $('#posGate').classList.toggle('hidden', on);
+  $('#posBody').classList.toggle('hidden', !on);
+  if (!on) return;
+  if (!posBound) {
+    posBound = true;
+    $('#posAdd').addEventListener('click', posCreate);
+    $('#posRefresh').addEventListener('click', loadPos);
+    $('#posTestBtn').addEventListener('click', posTest);
+  }
+  await renderPosConnections();
+  await renderPosOrders();
+  await renderTasteMap();
+}
+async function renderPosConnections() {
+  $('#posList').innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  let r; try { r = await api('/api/merchant/pos/connections'); } catch (e) { $('#posList').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  POS_CONNS = r.rows || []; POS_PROVIDERS_MAP = r.providers || {};
+  $('#posProvider').innerHTML = Object.keys(POS_PROVIDERS_MAP).map(k => `<option value="${k}">${esc(POS_PROVIDERS_MAP[k].ar)} — ${esc(POS_PROVIDERS_MAP[k].en)}</option>`).join('');
+  const stMap = { connected: ['ok', t('pos.stConnected')], disconnected: ['neutral', t('pos.stDisconnected')], error: ['bad', t('pos.stError')] };
+  const rows = POS_CONNS.map(c => {
+    const sb = stMap[c.status] || ['neutral', c.status]; const st = c.stats || {};
+    const pv = POS_PROVIDERS_MAP[c.provider] || {};
+    return `<tr><td class="name">${esc(pv.ar || c.provider)}<div class="mini">${esc(pv.en || '')}</div></td><td>${esc(c.label || '—')}</td><td>${badge(sb[1], sb[0])}</td><td class="mono">${num(st.orders || 0)}</td><td class="mono">${num(st.stamped || 0)}</td><td class="mini">${c.last_event_at ? fmtDateTime(c.last_event_at) : '—'}</td><td class="rowactions"><button class="btn xs ghost" data-posview="${c.id}">${t('pos.settings')}</button><button class="btn xs ghost" data-posrotate="${c.id}">${t('pos.rotate')}</button><button class="btn xs danger" data-posdel="${c.id}">${t('pos.delete')}</button></td></tr>`;
+  }).join('');
+  $('#posList').innerHTML = `<table class="data" style="min-width:760px"><thead><tr><th>${t('pos.colProvider')}</th><th>${t('pos.colLabel')}</th><th>${t('pos.colStatus')}</th><th>${t('pos.colOrders')}</th><th>${t('pos.colStamped')}</th><th>${t('pos.colLast')}</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="7"><div class="empty">${t('pos.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#posList [data-posview]').forEach(b => b.addEventListener('click', () => posView(b.dataset.posview)));
+  $$('#posList [data-posrotate]').forEach(b => b.addEventListener('click', () => posRotate(b.dataset.posrotate)));
+  $$('#posList [data-posdel]').forEach(b => b.addEventListener('click', () => posDelete(b.dataset.posdel)));
+  posDocs();
+}
+function posDocs() {
+  const c = POS_CONNS[0];
+  const url = c ? c.webhook_url : '/api/pos/webhook/{provider}/{merchant_id}';
+  const hdr = c ? c.sig_header : 'x-basma-signature';
+  $('#posDocs').textContent = `POST ${url}\n${hdr}: <HMAC-SHA256(secret, raw_body) hex>\nContent-Type: application/json\n\n{\n  "order": {\n    "id": "ORDER-1001",\n    "total": 42.5,\n    "currency": "SAR",\n    "customer": { "name": "Sara", "phone_number": "+9665xxxxxxx" },\n    "products": [ { "name": "Latte", "quantity": 2 } ]\n  }\n}\n\n# أو عبر مفتاح API (Bearer):\nPOST /api/pos/orders\nAuthorization: Bearer basma-api-...\n{ "provider": "generic", "order": { ... } }`;
+}
+function posSecretBox(r) {
+  return `<div class="alert ok">${t('pos.created')}</div>
+    <div class="field"><label>${t('pos.webhookUrl')}</label><div class="copybox"><code dir="ltr">${esc(r.webhook_url)}</code><button class="btn xs ghost" onclick="copyText('${esc(r.webhook_url)}')">${t('action.copy')}</button></div></div>
+    <div class="field"><label>${t('pos.sigHeader')}</label><code dir="ltr">${esc(r.sig_header)}</code></div>
+    <div class="field"><label>${t('pos.secretOnce')}</label><div class="copybox"><code dir="ltr">${esc(r.webhook_secret)}</code><button class="btn xs ghost" onclick="copyText('${esc(r.webhook_secret)}')">${t('action.copy')}</button></div></div>`;
+}
+async function posCreate() {
+  $('#posResult').innerHTML = '';
+  try {
+    const r = await api('/api/merchant/pos/connections', { method: 'POST', body: { provider: $('#posProvider').value, label: $('#posLabel').value, min_total: Number($('#posMin').value || 0), stamps_per_order: Number($('#posPer').value || 1), auto_stamp: $('#posAuto').checked, learn_taste: $('#posLearn').checked } });
+    $('#posResult').innerHTML = posSecretBox(r);
+    toast(t('pos.created'), 'ok'); await renderPosConnections();
+  } catch (e) { $('#posResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+function posView(id) {
+  const c = POS_CONNS.find(x => x.id === id); if (!c) return;
+  $('#posDetail').innerHTML = `<div class="card"><div class="bd">
+    <div class="sectiontitle">${t('pos.settings')} — ${esc(c.label || c.provider)}</div>
+    <div class="field"><label>${t('pos.webhookUrl')}</label><div class="copybox"><code dir="ltr">${esc(c.webhook_url)}</code><button class="btn xs ghost" onclick="copyText('${esc(c.webhook_url)}')">${t('action.copy')}</button></div></div>
+    <div class="mini" style="margin-bottom:10px">${t('pos.sigHeader')}: <code dir="ltr">${esc(c.sig_header)}</code></div>
+    <div class="formgrid">
+      <div class="field"><label>${t('pos.label')}</label><input id="pdLabel" value="${esc(c.label || '')}"></div>
+      <div class="field"><label>${t('pos.minTotal')}</label><input id="pdMin" type="number" min="0" value="${Number(c.min_total || 0)}"></div>
+      <div class="field"><label>${t('pos.perOrder')}</label><input id="pdPer" type="number" min="1" max="5" value="${c.stamps_per_order || 1}"></div>
+    </div>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="pdAuto" ${c.auto_stamp ? 'checked' : ''}><span>${t('pos.autoStamp')}</span></label>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="pdLearn" ${c.learn_taste ? 'checked' : ''}><span>${t('pos.learnTaste')}</span></label>
+    <button class="btn sm" id="pdSave" style="margin-top:10px">${t('action.save')}</button>
+  </div></div>`;
+  $('#pdSave').addEventListener('click', async () => {
+    try { await api('/api/merchant/pos/connections/' + id, { method: 'PUT', body: { label: $('#pdLabel').value, min_total: Number($('#pdMin').value || 0), stamps_per_order: Number($('#pdPer').value || 1), auto_stamp: $('#pdAuto').checked, learn_taste: $('#pdLearn').checked } }); toast(t('pos.saved'), 'ok'); await renderPosConnections(); $('#posDetail').innerHTML = ''; }
+    catch (e) { toast(e.message, 'bad'); }
+  });
+}
+async function posRotate(id) {
+  try { const r = await api('/api/merchant/pos/connections/' + id + '/rotate-secret', { method: 'POST', body: {} }); $('#posResult').innerHTML = `<div class="alert ok">${t('pos.rotated')}</div>` + posSecretBox({ ...r, webhook_url: r.webhook_url, sig_header: r.sig_header }); toast(t('pos.rotated'), 'ok'); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+async function posDelete(id) {
+  const ok = await confirmDialog({ title: t('pos.delete'), body: t('pos.deleteConfirm'), okLabel: t('pos.delete'), danger: true });
+  if (!ok) return;
+  try { await api('/api/merchant/pos/connections/' + id, { method: 'DELETE' }); toast(t('pos.deleted'), 'ok'); $('#posDetail').innerHTML = ''; await renderPosConnections(); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+async function posTest() {
+  $('#posTestResult').innerHTML = '';
+  try {
+    const r = await api('/api/merchant/pos/test', { method: 'POST', body: { phone: $('#posTestPhone').value, total: Number($('#posTestTotal').value || 25), items: [{ name: $('#posTestItem').value || 'قهوة مختصة', quantity: 1 }] } });
+    $('#posTestResult').innerHTML = `<div class="alert ${r.stamped ? 'ok' : 'warn'}">${r.stamped ? t('pos.testOk') : t('pos.testSkip')}${r.order && r.order.skip_reason ? ' — ' + esc(r.order.skip_reason) : ''}</div>`;
+    await renderPosOrders(); await renderTasteMap(); await renderPosConnections();
+  } catch (e) { $('#posTestResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+async function renderPosOrders() {
+  let r; try { r = await api('/api/merchant/pos/orders'); } catch { return; }
+  const st = r.stats || {};
+  $('#posOrderStats').innerHTML = `<div class="gwstat"><div class="n mono">${num(st.total || 0)}</div><div class="l">${t('pos.colOrders')}</div></div><div class="gwstat"><div class="n mono">${num(st.stamped || 0)}</div><div class="l">${t('pos.stamped')}</div></div><div class="gwstat"><div class="n mono">${num(st.skipped || 0)}</div><div class="l">${t('pos.skipped')}</div></div>`;
+  const stMap = { stamped: ['ok', t('pos.stamped')], skipped: ['warn', t('pos.skipped')], received: ['info', t('pos.received')], duplicate: ['neutral', t('pos.duplicate')] };
+  const rows = (r.rows || []).map(o => { const sb = stMap[o.status] || ['neutral', o.status]; const items = (o.items || []).map(i => `${i.name}×${i.qty}`).join(' · ');
+    return `<tr><td class="mono mini" dir="ltr">${esc(o.external_id)}</td><td class="name">${esc(o.customer_name || '—')}</td><td class="mono">${o.total != null ? num(o.total) : '—'}</td><td class="mini">${esc(items || '—')}</td><td>${badge(sb[1], sb[0])}${o.skip_reason ? `<div class="mini">${esc(o.skip_reason)}</div>` : ''}</td><td class="mini">${fmtDateTime(o.created_at)}</td></tr>`; }).join('');
+  $('#posOrders').innerHTML = `<table class="data" style="min-width:720px"><thead><tr><th>${t('pos.colOrder')}</th><th>${t('pos.colCustomer')}</th><th>${t('pos.colTotal')}</th><th>${t('pos.colItems')}</th><th>${t('f.status')}</th><th>${t('pos.colWhen')}</th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty">${t('pos.ordersNone')}</div></td></tr>`}</tbody></table>`;
+}
+async function renderTasteMap() {
+  if (!FEATURES.ai_taste) { $('#posTasteMap').innerHTML = `<div class="mini">${t('gw.gate')}</div>`; return; }
+  let r; try { r = await api('/api/merchant/taste/map'); } catch (e) { $('#posTasteMap').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const items = r.top_items || [];
+  const max = items.length ? items[0].qty : 1;
+  $('#posTasteMap').innerHTML = `<div class="gwstats"><div class="gwstat"><div class="n mono">${num(r.learned_profiles || 0)}</div><div class="l">${t('pos.learnedProfiles')}</div></div><div class="gwstat"><div class="n mono">${num(r.manual_profiles || 0)}</div><div class="l">${t('pos.manualProfiles')}</div></div><div class="gwstat"><div class="n mono">${num(r.orders || 0)}</div><div class="l">${t('pos.ordersCount')}</div></div><div class="gwstat"><div class="n mono">${num(r.orders_stamped || 0)}</div><div class="l">${t('pos.stamped')}</div></div></div>`
+    + (items.length ? items.map(x => `<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;font-size:13px"><b>${esc(x.name)}</b><span class="mono mini">${num(x.qty)} · ${num(x.customers)} ${t('nav.customers')}</span></div><div class="gwbar"><i style="width:${Math.round(x.qty / max * 100)}%"></i></div></div>`).join('') : `<div class="empty">${t('pos.noItems')}</div>`);
+}
+/* ----- الدفعة 3: التقارير الأسبوعية ----- */
+let repBound = false;
+async function loadReports() {
+  const on = !!FEATURES.weekly_reports;
+  $('#repGate').classList.toggle('hidden', on);
+  $('#repBody').classList.toggle('hidden', !on);
+  if (!on) return;
+  if (!repBound) {
+    repBound = true;
+    $('#repSave').addEventListener('click', repSave);
+    $('#repPreview').addEventListener('click', repPreview);
+    $('#repSend').addEventListener('click', repSend);
+  }
+  let r; try { r = await api('/api/merchant/reports'); } catch (e) { $('#repHistory').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const s = r.settings || {};
+  $('#repEnabled').checked = s.enabled !== false;
+  $('#repChannel').value = s.channel || 'auto';
+  $('#repTo').value = s.to || '';
+  const d = r.destinations || {}, ch = r.channels || {};
+  $('#repDest').innerHTML = `<div class="mini"><b>${t('rep.dest')}:</b> ${t('rep.destEmail')}: <code dir="ltr">${esc(d.email || '—')}</code> ${ch.email ? '✅' : '⚠️'} · ${t('rep.destPhone')}: <code dir="ltr">${esc(d.phone || '—')}</code> ${ch.whatsapp ? '✅' : '⚠️'}</div>` + ((!ch.email && !ch.whatsapp) ? `<div class="alert warn" style="margin-top:8px">${t('rep.noDest')}</div>` : '');
+  const stMap = { sent: ['ok', t('rep.stSent')], failed: ['bad', t('rep.stFailed')], skipped: ['warn', t('rep.stSkipped')], pending: ['neutral', t('rep.stPending')] };
+  const rows = (r.rows || []).map(x => { const sb = stMap[x.status] || ['neutral', x.status]; return `<tr><td class="mono mini">${esc(x.week_start)} ← ${esc(x.week_end)}</td><td>${x.channel === 'email' ? t('rep.chEmail') : t('rep.chWhats')}</td><td>${badge(sb[1], sb[0])}${x.error ? `<div class="mini">${esc(x.error)}</div>` : ''}</td><td class="mini">${x.sent_at ? fmtDateTime(x.sent_at) : '—'}</td></tr>`; }).join('');
+  $('#repHistory').innerHTML = `<table class="data" style="min-width:520px"><thead><tr><th>${t('rep.colWeek')}</th><th>${t('rep.colChannel')}</th><th>${t('rep.colStatus')}</th><th>${t('rep.colWhen')}</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><div class="empty">${t('rep.none')}</div></td></tr>`}</tbody></table>`;
+  await repPreview();
+}
+async function repSave() {
+  try { await api('/api/merchant/reports/settings', { method: 'PUT', body: { enabled: $('#repEnabled').checked, channel: $('#repChannel').value, to: $('#repTo').value || null } }); toast(t('rep.saved'), 'ok'); await loadReports(); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+function repKpi(l, v) { return `<div class="gwstat"><div class="n mono">${v}</div><div class="l">${l}</div></div>`; }
+async function repPreview() {
+  $('#repPreviewBox').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  let r; try { r = await api('/api/merchant/reports/preview'); } catch (e) { $('#repPreviewBox').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const p = r.report || {}; const c = p.circle || {}, v = p.viral || {};
+  const items = (p.top_items || []).map(x => `${x.name} (${x.qty})`).join(' · ') || '—';
+  $('#repPreviewBox').innerHTML = `<div class="mini" style="margin-bottom:10px">${esc(p.week_start)} ← ${esc(p.week_end)}</div>
+    <div class="gwstats">${repKpi(t('rep.kStamps'), num(p.stamps))}${repKpi(t('rep.kRedeems'), num(p.redemptions))}${repKpi(t('rep.kNew'), num(p.new_customers))}${repKpi(t('rep.kVisitors'), num(p.visitors))}${repKpi(t('rep.kRepeat'), (p.repeat_rate || 0) + '%')}${repKpi(t('rep.kCards'), num(p.active_cards))}${repKpi(t('rep.kPos'), num(p.pos_stamps))}${repKpi(t('rep.kDormant'), num(p.dormant))}</div>
+    <div class="kv" style="margin-top:12px"><span class="k">${t('rep.kCircle')}</span><span class="v mono">${num(c.entered)} ← ${num(c.opened)}</span><span class="k">${t('rep.kViral')}</span><span class="v mono">${num(v.gifts)} / ${num(v.referrals)} / ${num(v.market_redemptions)}</span><span class="k">${t('rep.kBranch')}</span><span class="v">${esc(p.best_branch || '—')}</span><span class="k">${t('rep.kItems')}</span><span class="v">${esc(items)}</span></div>
+    <div class="alert ok" style="margin-top:12px"><b>${t('rep.recommend')}:</b> ${esc(p.recommendation || '')}</div>`;
+}
+async function repSend() {
+  $('#repSendResult').innerHTML = '';
+  try {
+    const r = await api('/api/merchant/reports/send', { method: 'POST', body: {} });
+    if (r.skipped === 'no_channel') $('#repSendResult').innerHTML = `<div class="alert warn">${t('rep.skippedNoChannel')}</div>`;
+    else if (r.status === 'sent') { $('#repSendResult').innerHTML = `<div class="alert ok">${t('rep.sent')} — ${r.channel === 'email' ? t('rep.chEmail') : t('rep.chWhats')}</div>`; toast(t('rep.sent'), 'ok'); }
+    else $('#repSendResult').innerHTML = `<div class="alert bad">${esc(r.error || r.skipped || '')}</div>`;
+    await loadReports();
+  } catch (e) { $('#repSendResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
 
 function renderPlan() {
   $('#planCard').innerHTML = `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1"><div class="sectiontitle">${t('plan.current')}</div><div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${planName(MERCHANT.plan)} <span class="mono" style="font-size:16px;color:var(--gold-deep)">${PLAN_PRICE[MERCHANT.plan] || ''}${t('plan.perMo')}</span></div><div class="mini">${t('plan.status')} ${merchantStatus(MERCHANT.status)[0]}${MERCHANT.status === 'trial' ? ' · ' + t('plan.trial') : ''}</div></div><a class="btn gold" href="/pay${MERCHANT.id ? '?merchant=' + MERCHANT.id : ''}" style="text-decoration:none">${t('plan.upgrade')}</a></div>`;

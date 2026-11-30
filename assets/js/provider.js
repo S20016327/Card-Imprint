@@ -765,7 +765,7 @@ async function loadMerchantCustomers() {
   $('#mdCustomers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('f.name')}</th><th>${t('th.status')}</th><th>${t('th.tier')}</th><th>${t('th.stamps')}</th><th>${t('th.source')}</th></tr></thead><tbody>${r.rows.map(c => `<tr><td class="name">${esc(c.first_name)}</td><td>${statusBadge(c.status)}</td><td>${tierBadge(c.tier)}</td><td class="mono">${num(c.stamps_count)}</td><td class="mini">${esc(sourceLabel(c.source))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('md.noCustomers')}</div></td></tr>`}</tbody></table></div>`;
 }
 /* ----- الدفعة 2: حوكمة الميزات الحصرية لكل تاجر ----- */
-const VIRAL_KEYS = ['gift_stamps', 'group_challenges', 'referrals', 'rewards_market'];
+const VIRAL_KEYS = ['gift_stamps', 'group_challenges', 'referrals', 'rewards_market', 'weekly_reports'];
 async function loadMerchantFeatures() {
   $('#mdFeatures').innerHTML = '<div class="skeleton" style="height:80px"></div>';
   let r; try { r = await api('/api/provider/merchants/' + CURRENT.id + '/features'); } catch (e) { $('#mdFeatures').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }

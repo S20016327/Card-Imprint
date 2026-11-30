@@ -40,21 +40,22 @@ if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL
 for (const k of ['VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_URL']) { const v = (process.env[k] || '').trim(); if (v) { const u = v.startsWith('http') ? v : 'https://' + v; if (!ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); } }
 /* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
-const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art', 'gift_stamps', 'group_challenges', 'referrals', 'rewards_market'];
-/* ميزات الدفعة 2 الحصرية — كتالوج للعرض لدى المزود (اسم/وصف/سعر إضافة مقترح) */
+const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art', 'gift_stamps', 'group_challenges', 'referrals', 'rewards_market', 'weekly_reports'];
+/* الميزات الحصرية — كتالوج للعرض لدى المزود (اسم/وصف/سعر إضافة مقترح) */
 const VIRAL_FEATURES = {
   gift_stamps: { ar: 'إهداء ختم', en: 'Gift a stamp', desc_ar: 'العميل يهدي ختمًا لصديق فيجرب المحل', desc_en: 'Customers gift a stamp to a friend', addon: 49 },
   group_challenges: { ar: 'تحديات جماعية', en: 'Group challenges', desc_ar: 'مكتب/عائلة تتنافس لهدف مشترك', desc_en: 'Teams compete toward a shared goal', addon: 49 },
   referrals: { ar: 'إحالة ثنائية', en: 'Two-sided referral', desc_ar: 'المُحيل والمُحال يكسبان عند أول زيارة', desc_en: 'Both referrer and referee earn on first visit', addon: 79 },
-  rewards_market: { ar: 'سوق المكافآت', en: 'Rewards marketplace', desc_ar: 'كتالوج مكافآت متنوّع يُستبدل بالأختام', desc_en: 'A varied rewards catalog redeemable with stamps', addon: 79 }
+  rewards_market: { ar: 'سوق المكافآت', en: 'Rewards marketplace', desc_ar: 'كتالوج مكافآت متنوّع يُستبدل بالأختام', desc_en: 'A varied rewards catalog redeemable with stamps', addon: 79 },
+  weekly_reports: { ar: 'تقرير أسبوعي بالبريد/واتساب', en: 'Weekly email/WhatsApp report', desc_ar: 'ملخص أداء أسبوعي يُرسل لصاحب المتجر تلقائيًا', desc_en: 'Automatic weekly performance digest to the owner', addon: 39 }
 };
 /* حالة نضج كل ميزة: working = مطبّقة وبوابتها فعلية · base = تعمل للجميع (أساسية) · nominal = اسمية/قريبًا (بلا تنفيذ بعد) */
-const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'working', advanced_reports: 'working', gift_stamps: 'working', group_challenges: 'working', referrals: 'working', rewards_market: 'working' };
+const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'working', advanced_reports: 'working', gift_stamps: 'working', group_challenges: 'working', referrals: 'working', rewards_market: 'working', weekly_reports: 'working' };
 
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v34';
+const APP_VERSION = 'v35';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -138,6 +139,17 @@ function json(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(body);
+}
+/* الجسم الخام كما وصل — لازم للتحقق من توقيع HMAC للويبهوك (لا يُعاد ترتيب المفاتيح). */
+function readRawBody(req, maxBytes = 1e6) {
+  if (typeof req.body === 'string') return Promise.resolve(req.body);
+  if (req.body && typeof req.body === 'object') return Promise.resolve(JSON.stringify(req.body));
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > maxBytes) { reject(new Error('body_too_large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
 }
 function readBody(req, maxBytes = 1e6) {
   /* Vercel serverless قد يحلّل الجسم مسبقًا (req.body) — نستخدمه إن وُجد بدل قراءة الدفق. */
@@ -761,8 +773,11 @@ async function maybeRewardReferral(mid, customerId, cardId) {
     const ref = refs && refs[0]; if (!ref) return;
     const referrerCards = await one(`wallet_cards?customer_id=eq.${ref.referrer_customer_id}&merchant_id=eq.${mid}&select=id&limit=1`);
     const rc = referrerCards && referrerCards[0];
-    if (rc) await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: rc.id, source: 'referral' } }).catch(() => {});
-    await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: cardId, source: 'referral' } }).catch(() => {});
+    /* المُحيل: ختمان إضافيان · المُحال: ختم الزيارة نفسه (لا مكافأة إضافية) — كما تعد واجهة gw.refSettings. */
+    if (rc) {
+      await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: rc.id, source: 'referral' } }).catch(() => {});
+      await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: rc.id, source: 'referral' } }).catch(() => {});
+    }
     await sb(`referrals?id=eq.${ref.id}`, { method: 'PATCH', body: { status: 'rewarded', rewarded_at: new Date().toISOString(), visited_at: new Date().toISOString() } });
   } catch {}
 }
@@ -789,7 +804,235 @@ async function viralEnsureCard(mid, firstName, phone, email, source) {
   return { merchant, customer: cust, card, branch, isNew };
 }
 
+/* ===== الدفعة 3: الذكاء والتكامل — الكاشير + بصمة الذوق + التقارير الأسبوعية ===== */
+const POS_PROVIDERS = {
+  foodics: { ar: 'فودكس', en: 'Foodics', kind: 'pos', sig_header: 'x-foodics-signature', docs: 'https://developers.foodics.com/docs/webhooks' },
+  salla: { ar: 'سلة', en: 'Salla', kind: 'store', sig_header: 'x-salla-signature', docs: 'https://docs.salla.dev/' },
+  zid: { ar: 'زد', en: 'Zid', kind: 'store', sig_header: 'x-zid-signature', docs: 'https://docs.zid.dev/' },
+  generic: { ar: 'ربط عام (Webhook)', en: 'Generic webhook', kind: 'pos', sig_header: 'x-basma-signature', docs: '' }
+};
+const posSecret = () => 'whsec_' + crypto.randomBytes(24).toString('hex');
+const posWebhookRate = new Map(); /* سقف 300 حدث/دقيقة لكل اتصال */
+/* تحقّق توقيع الويبهوك: HMAC-SHA256 على الجسم الخام، مقارنة ثابتة الزمن. */
+function verifyPosSignature(secret, rawBody, headerVal) {
+  if (!secret || !headerVal) return false;
+  const given = String(headerVal).trim().replace(/^sha256=/i, '');
+  const calc = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
+  try { return given.length === calc.length && crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(calc, 'hex')); } catch { return false; }
+}
+/* تطبيع طلب وارد من أي مزوّد إلى شكل موحّد. يتحمّل أشكال الحقول الشائعة لكل منصة. */
+function normalizePosOrder(provider, payload) {
+  const p = payload || {};
+  const o = p.order || p.data || p.payload || p;
+  const cust = o.customer || o.client || p.customer || {};
+  const pick = (...vals) => vals.find(v => v !== undefined && v !== null && String(v).trim() !== '') || null;
+  const external_id = pick(o.id, o.order_id, o.reference, o.order_number, o.number, p.id, p.order_id);
+  const phone = pick(cust.phone_number, cust.mobile, cust.phone, cust.phone_number_e164, o.customer_phone, o.mobile, p.phone);
+  const email = pick(cust.email, cust.email_address, o.customer_email, p.email);
+  const name = pick(cust.name, cust.first_name, cust.full_name, o.customer_name, p.first_name, 'عميل');
+  const totalRaw = pick(o.total, o.total_amount, o.grand_total, o.final_total, o.amount, o.totals && o.totals.total, p.total);
+  const total = totalRaw == null ? null : Number(totalRaw);
+  const currency = pick(o.currency, o.currency_code, p.currency, 'SAR');
+  const rawItems = o.products || o.items || o.order_items || o.lines || p.items || [];
+  const items = (Array.isArray(rawItems) ? rawItems : []).map(it => ({
+    name: String(pick(it.name, it.product_name, it.product && it.product.name, it.title, it.item_name, '') || '').trim().slice(0, 120),
+    qty: Math.max(1, Number(pick(it.quantity, it.qty, it.count, 1)) || 1)
+  })).filter(it => it.name);
+  const branch_ref = pick(o.branch_id, o.branch && o.branch.id, o.store_id, o.location_id, p.branch_id);
+  const occurred_at = pick(o.closed_at, o.created_at, o.order_date, o.completed_at, p.created_at) || new Date().toISOString();
+  return { external_id: external_id == null ? null : String(external_id).slice(0, 120), phone, email, name: String(name).slice(0, 80), total: Number.isFinite(total) ? total : null, currency: String(currency).slice(0, 8), items, branch_ref: branch_ref == null ? null : String(branch_ref), occurred_at };
+}
+/* بصمة الذوق: يتعلّم الصنف المفضّل من الطلبات — لا يستبدل اختيار التاجر اليدوي. */
+async function learnTaste(mid, customerId) {
+  try {
+    const rows = await one(`customer_item_counts?merchant_id=eq.${mid}&customer_id=eq.${customerId}&select=item_name,qty&order=qty.desc&limit=5`);
+    const top = rows && rows[0]; if (!top) return null;
+    const cs = await one(`customers?id=eq.${customerId}&merchant_id=eq.${mid}&select=favorite_item,favorite_source`);
+    const c = cs && cs[0]; if (!c) return null;
+    if (c.favorite_source === 'manual' && c.favorite_item) return { favorite_item: c.favorite_item, source: 'manual', top_items: rows };
+    if (c.favorite_item !== top.item_name || c.favorite_source !== 'auto') {
+      await sb(`customers?id=eq.${customerId}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { favorite_item: top.item_name, favorite_source: 'auto', taste_updated_at: new Date().toISOString() } });
+    }
+    return { favorite_item: top.item_name, source: 'auto', top_items: rows };
+  } catch { return null; }
+}
+/* استقبال طلب من الكاشير/المتجر: idempotent + ختم تلقائي + تعلّم الذوق. */
+async function ingestPosOrder(mid, conn, norm, { provider }) {
+  if (!norm.external_id) { const e = new Error('معرّف الطلب الخارجي مطلوب (external_id)'); e.status = 400; throw e; }
+  const ex = await one(`pos_orders?merchant_id=eq.${mid}&provider=eq.${encodeURIComponent(provider)}&external_id=eq.${encodeURIComponent(norm.external_id)}&select=*`);
+  if (ex && ex.length) return { duplicate: true, order: ex[0], stamped: ex[0].status === 'stamped' };
+  if (!norm.phone && !norm.email) {
+    const row = (await one('pos_orders', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, connection_id: conn ? conn.id : null, provider, external_id: norm.external_id, total: norm.total, currency: norm.currency, items: norm.items, status: 'skipped', skip_reason: 'no_customer_contact' } }))[0];
+    return { duplicate: false, order: row, stamped: false, skipped: 'no_customer_contact' };
+  }
+  const phone = norm.phone ? normPhone(norm.phone) : null;
+  const email = norm.email ? normEmail(norm.email) : null;
+  const { customer, card, branch } = await viralEnsureCard(mid, norm.name, phone, email, 'pos');
+  /* الفرع: مطابقة المرجع الخارجي إن وُجد، وإلا فرع العميل الأصلي */
+  let branchId = card.origin_branch_id || (branch && branch.id) || null;
+  if (norm.branch_ref) {
+    const bs = await one(`branches?merchant_id=eq.${mid}&select=id,name,join_slug`).catch(() => []);
+    const hit = (bs || []).find(b => String(b.id) === norm.branch_ref || b.name === norm.branch_ref || String(b.join_slug || '') === norm.branch_ref);
+    if (hit) branchId = hit.id;
+  }
+  let status = 'received', skipReason = null, stampId = null;
+  const minTotal = conn ? Number(conn.min_total || 0) : 0;
+  const autoStamp = conn ? conn.auto_stamp !== false : true;
+  const perOrder = conn ? Math.min(Math.max(Number(conn.stamps_per_order || 1), 1), 5) : 1;
+  if (!autoStamp) { status = 'skipped'; skipReason = 'auto_stamp_off'; }
+  else if (norm.total != null && norm.total < minTotal) { status = 'skipped'; skipReason = 'below_min_total'; }
+  const row = (await one('pos_orders', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, connection_id: conn ? conn.id : null, provider, external_id: norm.external_id, customer_id: customer.id, card_id: card.id, branch_id: branchId, total: norm.total, currency: norm.currency, items: norm.items, status, skip_reason: skipReason } }))[0];
+  if (status !== 'skipped') {
+    try {
+      await applyStamp(mid, { customer_id: customer.id, branch_id: branchId, source: 'pos', idempotency_key: `pos-${provider}-${norm.external_id}` }, { headers: {} });
+      const st = await one(`stamps?merchant_id=eq.${mid}&card_id=eq.${card.id}&idempotency_key=eq.${encodeURIComponent(mid + ':pos-' + provider + '-' + norm.external_id)}&select=id&limit=1`);
+      stampId = st && st[0] ? st[0].id : null;
+      await sb(`pos_orders?id=eq.${row.id}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { status: 'stamped', stamp_id: stampId } });
+      row.status = 'stamped'; row.stamp_id = stampId;
+      /* أختام إضافية للطلب الواحد (حتى 5) */
+      for (let i = 1; i < perOrder; i++) await applyStamp(mid, { customer_id: customer.id, branch_id: branchId, source: 'pos', idempotency_key: `pos-${provider}-${norm.external_id}-x${i}` }, { headers: {} }).catch(() => {});
+    } catch (e) { await sb(`pos_orders?id=eq.${row.id}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { status: 'skipped', skip_reason: String(e.message).slice(0, 180) } }); row.status = 'skipped'; }
+  }
+  /* تعلّم الذوق من أصناف الطلب */
+  if ((!conn || conn.learn_taste !== false) && norm.items.length) {
+    for (const it of norm.items) await one('rpc/fn_bump_item_count', { method: 'POST', body: { p_merchant: mid, p_customer: customer.id, p_item: it.name, p_qty: it.qty } }).catch(() => {});
+    await learnTaste(mid, customer.id);
+  }
+  if (conn) {
+    const stats = conn.stats || {}; stats.orders = (stats.orders || 0) + 1; if (row.status === 'stamped') stats.stamped = (stats.stamped || 0) + 1;
+    await sb(`pos_connections?id=eq.${conn.id}&merchant_id=eq.${mid}`, { method: 'PATCH', body: { last_event_at: new Date().toISOString(), status: 'connected', last_error: null, stats, updated_at: new Date().toISOString() } }).catch(() => {});
+  }
+  return { duplicate: false, order: row, stamped: row.status === 'stamped', customer_id: customer.id, card_id: card.id };
+}
+/* ----- التقرير الأسبوعي ----- */
+function reportWeekRange(from = new Date()) {
+  const end = new Date(riyadhDateStr(from) + 'T00:00:00.000Z');
+  const start = new Date(end.getTime() - 7 * DAY_MS);
+  return { week_start: start.toISOString().slice(0, 10), week_end: new Date(end.getTime() - DAY_MS).toISOString().slice(0, 10), startIso: start.toISOString(), endIso: end.toISOString() };
+}
+async function buildWeeklyReport(mid) {
+  const m = await merchantOr404(mid);
+  const { week_start, week_end, startIso, endIso } = reportWeekRange();
+  const range = `created_at=gte.${startIso}&created_at=lt.${endIso}`;
+  const [stamps, reds, newCusts, cards, circle, gifts, refs, marketReds, items, branches] = await Promise.all([
+    one(`stamps?merchant_id=eq.${mid}&voided_at=is.null&${range}&select=id,card_id,branch_id,created_at,source`),
+    one(`redemptions?merchant_id=eq.${mid}&${range}&select=id,branch_id`),
+    one(`customers?merchant_id=eq.${mid}&${range}&select=id`),
+    one(`wallet_cards?merchant_id=eq.${mid}&select=id,stamps_count,lifetime_stamps,customer_id`),
+    one(`circle_events?merchant_id=eq.${mid}&${range}&select=event_type`),
+    one(`gift_stamps?merchant_id=eq.${mid}&${range}&select=id,status`),
+    one(`referrals?merchant_id=eq.${mid}&${range}&select=id,status`),
+    one(`reward_redemptions?merchant_id=eq.${mid}&${range}&select=id,status,cost`),
+    one(`customer_item_counts?merchant_id=eq.${mid}&select=item_name,qty&order=qty.desc&limit=5`),
+    one(`branches?merchant_id=eq.${mid}&select=id,name`)
+  ]);
+  const bmap = Object.fromEntries((branches || []).map(b => [b.id, b.name]));
+  const perBranch = {}; for (const s of stamps || []) { const k = s.branch_id || 'none'; perBranch[k] = (perBranch[k] || 0) + 1; }
+  const bestBranch = Object.keys(perBranch).sort((a, b) => perBranch[b] - perBranch[a])[0];
+  const byCard = {}; for (const s of stamps || []) byCard[s.card_id] = (byCard[s.card_id] || 0) + 1;
+  const visitors = Object.keys(byCard).length, repeaters = Object.values(byCard).filter(n => n >= 2).length;
+  const ce = { enter: 0, open: 0, stamp_after_open: 0 }; for (const e of circle || []) if (ce[e.event_type] != null) ce[e.event_type]++;
+  const dormantCutoff = new Date(Date.now() - 30 * DAY_MS).toISOString();
+  const dormant = await one(`customers?merchant_id=eq.${mid}&status=eq.active&last_visit_at=lt.${dormantCutoff}&select=id`);
+  const stampsN = (stamps || []).length, redsN = (reds || []).length;
+  const payload = {
+    merchant_name: m.name, week_start, week_end,
+    stamps: stampsN, redemptions: redsN, new_customers: (newCusts || []).length,
+    active_cards: (cards || []).filter(c => (c.stamps_count || 0) > 0).length,
+    total_cards: (cards || []).length,
+    visitors, repeaters, repeat_rate: visitors ? Math.round(repeaters / visitors * 100) : 0,
+    circle: { entered: ce.enter, opened: ce.open, stamped: ce.stamp_after_open, open_rate: ce.enter ? Math.round(ce.open / ce.enter * 100) : 0 },
+    viral: { gifts: (gifts || []).length, gifts_accepted: (gifts || []).filter(g => g.status === 'accepted').length, referrals: (refs || []).length, referrals_rewarded: (refs || []).filter(r => r.status === 'rewarded').length, market_redemptions: (marketReds || []).length },
+    top_items: (items || []).map(x => ({ name: x.item_name, qty: x.qty })),
+    best_branch: bestBranch ? (bmap[bestBranch] || null) : null,
+    dormant: (dormant || []).length,
+    pos_stamps: (stamps || []).filter(s => s.source === 'pos').length
+  };
+  /* توصية واحدة عملية بناءً على أضعف مؤشر */
+  let recommendation;
+  if (!stampsN) recommendation = 'لا أختام هذا الأسبوع — فعّل رابط التسجيل على الطاولات ونبّه الكاشير لطلب الكرت.';
+  else if (payload.repeat_rate < 30) recommendation = 'معدل العودة منخفض — شغّل حملة «بصمتك ناقصة ختم» أو فعّل تحديًا جماعيًا.';
+  else if (payload.dormant > visitors) recommendation = 'لديك عملاء خاملون أكثر من الزائرين — أرسل حملة إعادة تنشيط للموافقين على التواصل.';
+  else if (payload.viral.gifts === 0 && payload.viral.referrals === 0) recommendation = 'أدوات النمو غير مستخدمة — فعّل الإهداء أو الإحالة لجذب زبائن جدد بلا تكلفة إعلانية.';
+  else recommendation = 'الأداء جيد — حافظ على الوتيرة وجرّب مكافأة جديدة في سوق المكافآت لرفع متوسط الزيارات.';
+  payload.recommendation = recommendation;
+  return payload;
+}
+function renderReportHtml(r) {
+  const row = (k, v) => `<tr><td style="padding:7px 10px;border-bottom:1px solid #E6DCC6;color:#5B6B62">${k}</td><td style="padding:7px 10px;border-bottom:1px solid #E6DCC6;font-weight:700;color:#135643;text-align:left">${v}</td></tr>`;
+  const items = (r.top_items || []).map(x => `${x.name} (${x.qty})`).join(' · ') || '—';
+  return `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:560px;margin:auto">
+    <div style="background:#135643;color:#fff;padding:18px;border-radius:12px 12px 0 0"><h2 style="margin:0;font-size:19px">تقريرك الأسبوعي — ${r.merchant_name}</h2><div style="opacity:.85;font-size:13px;margin-top:4px">${r.week_start} ← ${r.week_end}</div></div>
+    <div style="background:#fff;border:1px solid #E6DCC6;border-top:none;padding:14px;border-radius:0 0 12px 12px">
+      <table style="width:100%;border-collapse:collapse;font-size:14px">
+        ${row('أختام جديدة', r.stamps)}${row('مكافآت مُستبدلة', r.redemptions)}${row('عملاء جدد', r.new_customers)}
+        ${row('زوار هذا الأسبوع', r.visitors)}${row('معدل العودة', r.repeat_rate + '%')}${row('كروت نشطة', r.active_cards + ' / ' + r.total_cards)}
+        ${row('الدائرة الذكية (دخول ← فتح)', r.circle.entered + ' ← ' + r.circle.opened)}
+        ${row('هدايا / إحالات / سوق', r.viral.gifts + ' / ' + r.viral.referrals + ' / ' + r.viral.market_redemptions)}
+        ${row('أختام عبر الكاشير', r.pos_stamps)}${row('أفضل فرع', r.best_branch || '—')}${row('الأصناف الأكثر طلبًا', items)}${row('عملاء خاملون (30 يومًا)', r.dormant)}
+      </table>
+      <div style="margin-top:14px;background:#F7ECD6;border-radius:10px;padding:12px;font-size:13.5px;color:#5B4A1F"><b>توصية الأسبوع:</b> ${r.recommendation}</div>
+      <p style="font-size:11.5px;color:#8A968E;margin-top:14px">بصمة ابداع · ننادي مرة، لا نطارد. يمكنك إيقاف هذا التقرير من بوابة التاجر.</p>
+    </div></div>`;
+}
+function renderReportText(r) {
+  return `تقريرك الأسبوعي — ${r.merchant_name} (${r.week_start} ← ${r.week_end})
+أختام: ${r.stamps} · مكافآت: ${r.redemptions} · عملاء جدد: ${r.new_customers}
+زوار: ${r.visitors} · معدل العودة: ${r.repeat_rate}% · كروت نشطة: ${r.active_cards}
+الدائرة: ${r.circle.entered} دخول ← ${r.circle.opened} فتح
+هدايا: ${r.viral.gifts} · إحالات: ${r.viral.referrals} · سوق: ${r.viral.market_redemptions}
+أفضل فرع: ${r.best_branch || '—'}
+توصية: ${r.recommendation}`;
+}
+/* وجهة التقرير: بريد المالك من portal_accounts أو تجاوز يدوي، وهاتف المتجر لواتساب. */
+async function reportDestinations(m) {
+  let email = m.weekly_report_to || null;
+  if (!email) {
+    const accts = await one(`portal_accounts?merchant_id=eq.${m.id}&role=eq.merchant&active=eq.true&email=not.is.null&select=email&order=created_at.asc&limit=1`).catch(() => []);
+    email = accts && accts[0] ? accts[0].email : null;
+  }
+  return { email, phone: m.phone || null };
+}
+async function sendWeeklyReport(m, payload, { force = false, channel = null } = {}) {
+  const { week_start, week_end } = payload;
+  const channels = campaignChannelStatus();
+  const dest = await reportDestinations(m);
+  let ch = channel || m.weekly_report_channel || 'auto';
+  if (ch === 'off') return { skipped: 'off' };
+  if (ch === 'auto') ch = (dest.email && channels.email) ? 'email' : (dest.phone && channels.whatsapp) ? 'whatsapp' : 'none';
+  if (ch === 'none' || (ch === 'email' && (!dest.email || !channels.email)) || (ch === 'whatsapp' && (!dest.phone || !channels.whatsapp))) {
+    const row = (await one('merchant_reports?on_conflict=merchant_id,week_start,channel', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation', body: { merchant_id: m.id, week_start, week_end, channel: ch === 'none' ? 'email' : ch, status: 'skipped', payload, error: 'no_channel' } }))[0];
+    return { skipped: 'no_channel', report: row };
+  }
+  let status = 'sent', error = null;
+  try {
+    if (ch === 'email') await sendEmail(dest.email, `تقريرك الأسبوعي — ${m.name}`, renderReportHtml(payload), renderReportText(payload));
+    else await sendCampaignWhatsApp(dest.phone, renderReportText(payload));
+  } catch (e) { status = 'failed'; error = String(e.message).slice(0, 200); }
+  const row = (await one('merchant_reports?on_conflict=merchant_id,week_start,channel', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation', body: { merchant_id: m.id, week_start, week_end, channel: ch, status, payload, error, sent_at: status === 'sent' ? new Date().toISOString() : null } }))[0];
+  return { channel: ch, status, error, report: row };
+}
+async function runWeeklyReports({ force = false } = {}) {
+  const merchants = await one('merchants?archived_at=is.null&status=neq.suspended&select=*');
+  const out = [];
+  for (const m of merchants || []) {
+    if (!force && m.weekly_report_enabled === false) continue;
+    if ((m.weekly_report_channel || 'auto') === 'off' && !force) continue;
+    const feats = await featuresFor(m.plan, m.id);
+    if (!feats.weekly_reports) continue;
+    const { week_start } = reportWeekRange();
+    if (!force) {
+      const done = await one(`merchant_reports?merchant_id=eq.${m.id}&week_start=eq.${week_start}&status=eq.sent&select=id&limit=1`);
+      if (done && done.length) continue;
+    }
+    try { const payload = await buildWeeklyReport(m.id); out.push({ merchant_id: m.id, name: m.name, ...(await sendWeeklyReport(m, payload, { force })) }); }
+    catch (e) { out.push({ merchant_id: m.id, error: String(e.message).slice(0, 200) }); }
+  }
+  return { ok: true, week: reportWeekRange().week_start, ran: out.length, results: out };
+}
+
 /* ---------------- API ---------------- */
+
 const loginAttempts = new Map();
 const posRate = new Map();   /* حد طلبات POS لكل مفتاح: 240/دقيقة */
 const posBadIp = new Map();  /* حد المفاتيح الخاطئة لكل IP: 30/دقيقة (ضد تخمين المفاتيح) */
@@ -810,6 +1053,16 @@ async function api(req, res, u) {
     if (!ok) return json(res, 401, { error: 'unauthorized' });
     const force = u.searchParams.get('force') === '1';
     const out = await runDueCampaigns({ force });
+    return json(res, 200, out);
+  }
+  /* الدفعة 3: تقرير أسبوعي لكل متجر (الأحد 06:00 UTC = 09:00 الرياض) */
+  if (p === '/api/cron/reports' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    const ok = secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret);
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
+    const force = u.searchParams.get('force') === '1';
+    const out = await runWeeklyReports({ force });
     return json(res, 200, out);
   }
 
@@ -964,7 +1217,12 @@ async function api(req, res, u) {
       const suggestion = fav
         ? T(req, `أهلًا ${name}! ☕ جهّزنا لك ${fav} — مرّ علينا هذا الأسبوع وخلّ بصمتك تكمل.`, `Hi ${name}! ☕ Your ${fav} is ready — drop by this week and keep your stamp streak going.`)
         : T(req, `أهلًا ${name}! ☕ كرتك ينتظر بصمة جديدة — مرّ علينا وخلّ خدمتك القادمة علينا.`, `Hi ${name}! ☕ Your card is waiting for a new stamp — drop by and let your next one be on us.`);
-      return json(res, 200, { favorite_item: fav, top_branch: topBranch ? bmap[topBranch] : null, peak_period: period, peak_hour: peakHour == null ? null : Number(peakHour), visits, avg_gap_days: avgGap, tier: c.tier, insights, suggestion });
+      /* الدفعة 3: أصناف متعلّمة من طلبات الكاشير + مصدر المفضّل */
+      const itemCounts = await one(`customer_item_counts?merchant_id=eq.${mid}&customer_id=eq.${id}&select=item_name,qty&order=qty.desc&limit=5`).catch(() => []);
+      const topItems = (itemCounts || []).map(x => ({ name: x.item_name, qty: x.qty }));
+      if (topItems.length) insights.push(T(req, `أكثر ما يطلبه: ${topItems[0].name} (${topItems[0].qty} مرة).`, `Most ordered: ${topItems[0].name} (${topItems[0].qty}×).`));
+      const posOrders = await one(`pos_orders?merchant_id=eq.${mid}&customer_id=eq.${id}&select=id,status&limit=200`).catch(() => []);
+      return json(res, 200, { favorite_item: fav, favorite_source: c.favorite_source || 'manual', top_items: topItems, pos_orders: (posOrders || []).length, top_branch: topBranch ? bmap[topBranch] : null, peak_period: period, peak_hour: peakHour == null ? null : Number(peakHour), visits, avg_gap_days: avgGap, tier: c.tier, insights, suggestion });
     }
 
     if (p === '/api/merchant/customers' && method === 'GET') {
@@ -1206,6 +1464,112 @@ async function api(req, res, u) {
       const b = await readBody(req).catch(() => ({}));
       const out = await runCampaign(mid, c, { dryRun: m[2] === 'preview', force: !!b.force });
       return json(res, 200, out);
+    }
+    /* ===== الدفعة 3: الذكاء والتكامل (بوابة المتجر) ===== */
+    /* --- ربط الكاشير/المتجر --- */
+    if (p === '/api/merchant/pos/connections' && method === 'GET') {
+      await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية — فعّلها من المزود');
+      const rows = await scoped(mid, `pos_connections?merchant_id=eq.${mid}&select=*&order=created_at.asc`);
+      const list = (rows || []).map(c => ({ ...c, webhook_secret: undefined, webhook_url: `${baseUrl(req)}/api/pos/webhook/${c.provider}/${mid}`, sig_header: (POS_PROVIDERS[c.provider] || {}).sig_header }));
+      return json(res, 200, { rows: list, providers: POS_PROVIDERS, channels: campaignChannelStatus() });
+    }
+    if (p === '/api/merchant/pos/connections' && method === 'POST') {
+      guardCsrf(req); await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية — فعّلها من المزود');
+      const b = await readBody(req);
+      const provider = String(b.provider || '');
+      if (!POS_PROVIDERS[provider]) return json(res, 400, { error: 'مزوّد غير مدعوم' });
+      const secret = posSecret();
+      const row = (await one('pos_connections', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, provider, label: String(b.label || POS_PROVIDERS[provider].ar).slice(0, 80), webhook_secret: secret, external_ref: String(b.external_ref || '').slice(0, 120) || null, auto_stamp: b.auto_stamp !== false, min_total: Number(b.min_total || 0), stamps_per_order: Math.min(Math.max(Number(b.stamps_per_order || 1), 1), 5), learn_taste: b.learn_taste !== false, status: 'disconnected' } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'pos_connection_create', entity: 'pos_connections', entity_id: row.id, merchant_id: mid, details: { provider } } }).catch(() => {});
+      return json(res, 201, { connection: { ...row, webhook_secret: undefined }, webhook_secret: secret, webhook_url: `${baseUrl(req)}/api/pos/webhook/${provider}/${mid}`, sig_header: POS_PROVIDERS[provider].sig_header });
+    }
+    let pcm = p.match(/^\/api\/merchant\/pos\/connections\/([0-9a-f-]{36})(?:\/(rotate-secret))?$/);
+    if (pcm && (method === 'PUT' || method === 'DELETE')) {
+      guardCsrf(req); await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية');
+      if (method === 'DELETE') {
+        await scoped(mid, `pos_connections?merchant_id=eq.${mid}&id=eq.${pcm[1]}`, { method: 'DELETE' });
+        await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'pos_connection_delete', entity: 'pos_connections', entity_id: pcm[1], merchant_id: mid, details: {} } }).catch(() => {});
+        return json(res, 200, { ok: true });
+      }
+      const b = await readBody(req); const patch = { updated_at: new Date().toISOString() };
+      if (b.label !== undefined) patch.label = String(b.label).slice(0, 80);
+      if (b.external_ref !== undefined) patch.external_ref = String(b.external_ref || '').slice(0, 120) || null;
+      if (b.auto_stamp !== undefined) patch.auto_stamp = !!b.auto_stamp;
+      if (b.learn_taste !== undefined) patch.learn_taste = !!b.learn_taste;
+      if (b.status !== undefined && ['connected', 'disconnected', 'error'].includes(b.status)) patch.status = b.status;
+      if (b.min_total !== undefined) patch.min_total = Math.max(0, Number(b.min_total) || 0);
+      if (b.stamps_per_order !== undefined) patch.stamps_per_order = Math.min(Math.max(Number(b.stamps_per_order) || 1, 1), 5);
+      const rows = await scoped(mid, `pos_connections?merchant_id=eq.${mid}&id=eq.${pcm[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (!rows.length) return json(res, 404, { error: 'الاتصال غير موجود' });
+      return json(res, 200, { connection: { ...rows[0], webhook_secret: undefined } });
+    }
+    if (pcm && pcm[2] === 'rotate-secret' && method === 'POST') {
+      guardCsrf(req); await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية');
+      const secret = posSecret();
+      const rows = await scoped(mid, `pos_connections?merchant_id=eq.${mid}&id=eq.${pcm[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { webhook_secret: secret, updated_at: new Date().toISOString() } });
+      if (!rows.length) return json(res, 404, { error: 'الاتصال غير موجود' });
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'pos_secret_rotate', entity: 'pos_connections', entity_id: pcm[1], merchant_id: mid, details: {} } }).catch(() => {});
+      return json(res, 200, { webhook_secret: secret, webhook_url: `${baseUrl(req)}/api/pos/webhook/${rows[0].provider}/${mid}`, sig_header: POS_PROVIDERS[rows[0].provider].sig_header });
+    }
+    if (p === '/api/merchant/pos/orders' && method === 'GET') {
+      await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية');
+      const rows = await scoped(mid, `pos_orders?merchant_id=eq.${mid}&select=*&order=created_at.desc&limit=50`);
+      const list = rows || [];
+      const names = await one(`customer_directory?merchant_id=eq.${mid}&select=id,first_name`);
+      const nmap = Object.fromEntries((names || []).map(x => [x.id, x.first_name]));
+      for (const o of list) o.customer_name = o.customer_id ? (nmap[o.customer_id] || '—') : '—';
+      const stats = { total: list.length, stamped: list.filter(x => x.status === 'stamped').length, skipped: list.filter(x => x.status === 'skipped').length };
+      return json(res, 200, { rows: list, stats });
+    }
+    /* اختبار الربط: يحاكي طلبًا حقيقيًا عبر نفس مسار الاستقبال (يختم فعليًا) */
+    if (p === '/api/merchant/pos/test' && method === 'POST') {
+      guardCsrf(req); await requireFeature(merchant, 'pos_integrations', 'ربط الكاشير ميزة حصرية');
+      const b = await readBody(req);
+      const conns = await scoped(mid, `pos_connections?merchant_id=eq.${mid}&select=*&order=created_at.asc`);
+      const conn = (conns || []).find(c => c.id === b.connection_id) || (conns || [])[0];
+      if (!conn) return json(res, 400, { error: 'أنشئ اتصالًا أولًا' });
+      const norm = normalizePosOrder(conn.provider, { id: b.external_id || ('test-' + Date.now()), customer: { name: b.name || 'عميل تجريبي', phone: b.phone || null, email: b.email || null }, total: Number(b.total || 25), items: (b.items || [{ name: 'قهوة مختصة', quantity: 1 }]) });
+      const out = await ingestPosOrder(mid, conn, norm, { provider: conn.provider });
+      return json(res, 200, out);
+    }
+    /* --- بصمة الذوق: خريطة أصناف المتجر --- */
+    if (p === '/api/merchant/taste/map' && method === 'GET') {
+      await requireFeature(merchant, 'ai_taste', 'بصمة الذوق ميزة حصرية — فعّلها من المزود');
+      const rows = await scoped(mid, `customer_item_counts?merchant_id=eq.${mid}&select=item_name,qty,customer_id&order=qty.desc&limit=500`);
+      const byItem = {}; for (const r of rows || []) { byItem[r.item_name] = byItem[r.item_name] || { name: r.item_name, qty: 0, customers: 0 }; byItem[r.item_name].qty += r.qty; byItem[r.item_name].customers++; }
+      const top = Object.values(byItem).sort((a, b) => b.qty - a.qty).slice(0, 10);
+      const auto = await one(`customers?merchant_id=eq.${mid}&favorite_source=eq.auto&select=id`);
+      const manual = await one(`customers?merchant_id=eq.${mid}&favorite_source=eq.manual&favorite_item=not.is.null&select=id`);
+      const orders = await one(`pos_orders?merchant_id=eq.${mid}&select=id,status&limit=1000`);
+      return json(res, 200, { top_items: top, learned_profiles: (auto || []).length, manual_profiles: (manual || []).length, orders: (orders || []).length, orders_stamped: (orders || []).filter(o => o.status === 'stamped').length });
+    }
+    /* --- التقارير الأسبوعية --- */
+    if (p === '/api/merchant/reports' && method === 'GET') {
+      await requireFeature(merchant, 'weekly_reports', 'التقارير الأسبوعية ميزة حصرية — فعّلها من المزود');
+      const rows = await scoped(mid, `merchant_reports?merchant_id=eq.${mid}&select=*&order=week_start.desc&limit=20`);
+      const dest = await reportDestinations(merchant);
+      return json(res, 200, { rows: rows || [], settings: { enabled: merchant.weekly_report_enabled !== false, channel: merchant.weekly_report_channel || 'auto', to: merchant.weekly_report_to || null }, destinations: { email: dest.email, phone: dest.phone }, channels: campaignChannelStatus(), week: reportWeekRange() });
+    }
+    if (p === '/api/merchant/reports/settings' && method === 'PUT') {
+      guardCsrf(req); await requireFeature(merchant, 'weekly_reports', 'التقارير الأسبوعية ميزة حصرية');
+      const b = await readBody(req); const patch = {};
+      if (b.enabled !== undefined) patch.weekly_report_enabled = !!b.enabled;
+      if (b.channel !== undefined) { if (!['auto', 'email', 'whatsapp', 'off'].includes(b.channel)) return json(res, 400, { error: 'قناة غير صالحة' }); patch.weekly_report_channel = b.channel; }
+      if (b.to !== undefined) patch.weekly_report_to = b.to ? normEmail(b.to) : null;
+      const rows = await one(`merchants?id=eq.${mid}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      return json(res, 200, { settings: { enabled: rows[0].weekly_report_enabled !== false, channel: rows[0].weekly_report_channel || 'auto', to: rows[0].weekly_report_to || null } });
+    }
+    if (p === '/api/merchant/reports/preview' && method === 'GET') {
+      await requireFeature(merchant, 'weekly_reports', 'التقارير الأسبوعية ميزة حصرية');
+      const payload = await buildWeeklyReport(mid);
+      return json(res, 200, { report: payload, html: renderReportHtml(payload), text: renderReportText(payload) });
+    }
+    if (p === '/api/merchant/reports/send' && method === 'POST') {
+      guardCsrf(req); await requireFeature(merchant, 'weekly_reports', 'التقارير الأسبوعية ميزة حصرية');
+      const b = await readBody(req).catch(() => ({}));
+      const payload = await buildWeeklyReport(mid);
+      const out = await sendWeeklyReport(merchant, payload, { force: true, channel: b.channel || null });
+      return json(res, 200, { ...out, report_payload: payload });
     }
     /* ===== الدفعة 2: النمو الفيروسي (بوابة المتجر) — كلها محكومة بالميزات ===== */
     /* --- إهداء ختم: لوحة --- */
@@ -2096,7 +2460,8 @@ async function api(req, res, u) {
   /* ----- POS / تكامل نقاط البيع — مصادقة بمفتاح API (Authorization: Bearer basma-api-…) -----
      لا كوكي ولا guardCsrf هنا: ترويسة Bearer لا يرسلها المتصفح تلقائيًا ⇒ لا سطح CSRF.
      الصلاحيات تشغيلية فقط (ختم/استبدال/قراءة عملاء) ومقيّدة بمتجر المفتاح، بنفس منطق الكاشير. */
-  if (p.startsWith('/api/pos/')) {
+  /* الويبهوك له مساره العام الخاص (توقيع HMAC بدل مفتاح Bearer) — يُستثنى من كتلة POS. */
+  if (p.startsWith('/api/pos/') && !p.startsWith('/api/pos/webhook/')) {
     const auth = String(req.headers.authorization || '');
     const km = auth.match(/^Bearer\s+(basma-api-[A-Za-z0-9_-]{20,64})\s*$/);
     if (!km) return json(res, 401, { error: 'مفتاح API مطلوب — Authorization: Bearer basma-api-…' });
@@ -2134,6 +2499,21 @@ async function api(req, res, u) {
     }
     if (p === '/api/pos/redemptions' && method === 'POST') {
       const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
+    }
+    /* الدفعة 3: استقبال طلب كامل من الكاشير/المتجر — ختم تلقائي + تعلّم بصمة الذوق */
+    if (p === '/api/pos/orders' && method === 'POST') {
+      const b = await readBody(req);
+      const provider = String(b.provider || 'generic').toLowerCase();
+      if (!POS_PROVIDERS[provider]) return json(res, 400, { error: 'مزوّد غير مدعوم' });
+      const conns = await one(`pos_connections?merchant_id=eq.${mid}&provider=eq.${provider}&select=*`);
+      const conn = conns && conns[0];
+      const norm = normalizePosOrder(provider, b.order || b);
+      const out = await ingestPosOrder(mid, conn || null, norm, { provider });
+      return json(res, out.duplicate ? 200 : 201, out);
+    }
+    if (p === '/api/pos/orders' && method === 'GET') {
+      const rows = await one(`pos_orders?merchant_id=eq.${mid}&select=id,provider,external_id,status,total,created_at&order=created_at.desc&limit=50`);
+      return json(res, 200, { rows: rows || [] });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -2742,6 +3122,34 @@ async function api(req, res, u) {
       const link = await createCardLink(ref.merchant_id, customer.id, card.origin_branch_id, 'referral');
       return json(res, 201, { ok: true, redirect: `/card/${link.token}`, link_url: linkUrl(req, link.token) });
     }
+  }
+  /* ===== الدفعة 3: ويبهوك الكاشير/المتجر (Foodics / سلة / زد / عام) بتوقيع HMAC ===== */
+  let pwh = p.match(/^\/api\/pos\/webhook\/(foodics|salla|zid|generic)\/([0-9a-f-]{36})$/);
+  if (pwh && method === 'POST') {
+    const provider = pwh[1], wmid = pwh[2];
+    const conns = await one(`pos_connections?merchant_id=eq.${wmid}&provider=eq.${provider}&select=*`);
+    const conn = conns && conns[0];
+    if (!conn) return json(res, 404, { error: 'الاتصال غير موجود' });
+    const now = Date.now();
+    const wr = posWebhookRate.get(conn.id) || { n: 0, reset: now + 60000 };
+    if (now > wr.reset) { wr.n = 0; wr.reset = now + 60000; }
+    if (wr.n >= 300) return json(res, 429, { error: 'تجاوزت حد الأحداث لهذا الاتصال' });
+    wr.n++; posWebhookRate.set(conn.id, wr);
+    const raw = await readRawBody(req);
+    const sig = req.headers[POS_PROVIDERS[provider].sig_header] || req.headers['x-basma-signature'];
+    if (!verifyPosSignature(conn.webhook_secret, raw, sig)) {
+      await sb(`pos_connections?id=eq.${conn.id}&merchant_id=eq.${wmid}`, { method: 'PATCH', body: { last_error: 'invalid_signature', updated_at: new Date().toISOString() } }).catch(() => {});
+      return json(res, 401, { error: 'توقيع الويبهوك غير صالح' });
+    }
+    const wm = await merchantOr404(wmid);
+    if (wm.status === 'suspended' || wm.archived_at) return json(res, 403, { error: 'حساب المتجر موقوف' });
+    await requireFeature(wm, 'pos_integrations', 'ربط الكاشير غير متاح في باقة المتجر');
+    let payload; try { payload = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'جسم الطلب غير صالح' }); }
+    /* أحداث غير الطلبات (مثل اختبار الاتصال) تُقبل بلطف دون ختم */
+    const norm = normalizePosOrder(provider, payload);
+    if (!norm.external_id) return json(res, 200, { ok: true, ignored: 'no_order_id' });
+    const out = await ingestPosOrder(wmid, conn, norm, { provider });
+    return json(res, out.duplicate ? 200 : 201, out);
   }
   return json(res, 404, { error: 'not_found' });
 }
