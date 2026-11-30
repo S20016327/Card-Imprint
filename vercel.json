@@ -96,6 +96,14 @@
       "dest": "/signup.html"
     },
     {
+      "src": "/banner-models",
+      "dest": "/banner-models.html"
+    },
+    {
+      "src": "/banner-preview",
+      "dest": "/banner-models.html"
+    },
+    {
       "src": "/pay",
       "dest": "/checkout.html"
     },

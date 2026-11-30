@@ -1791,6 +1791,7 @@ function serveStatic(req, res, u) {
   if (pathname.startsWith('/card/')) pathname = '/card.html';
   if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';
   if (pathname === '/signup' || pathname === '/register') pathname = '/signup.html';
+  if (pathname === '/banner-models' || pathname === '/banner-preview') pathname = '/banner-models.html';
   const safe = path.normalize(path.join(ROOT, pathname));
   if (!safe.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(safe, (err, st) => {
