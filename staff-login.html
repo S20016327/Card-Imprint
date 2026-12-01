@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title data-i18n="slogin.title">دخول الكاشير · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=35">
+<link rel="stylesheet" href="/assets/css/console.css?v=36">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -26,16 +26,16 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=35"></script>
+<script src="/assets/js/console.js?v=36"></script>
 <script>
 applyLang(); bindLang();
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); const al = $('#loginAlert'); al.className = 'alert hidden'; $('#loginBtn').disabled = true;
-  try { const r = await api('/api/auth/login', { method: 'POST', body: { code: $('#code').value.trim() } }); al.className = 'alert ok'; al.textContent = t('login.redirecting'); setTimeout(() => location.href = roleHome(r.role), 350); }
+  try { const r = await api('/api/auth/login', { method: 'POST', body: { code: $('#code').value.trim(), portal: 'staff' } }); al.className = 'alert ok'; al.textContent = t('login.redirecting'); setTimeout(() => location.href = roleHome(r.role), 350); }
   catch (err) { al.className = 'alert bad'; al.textContent = err.message; $('#loginBtn').disabled = false; }
 });
-api('/api/auth/me').then(r => { location.href = roleHome(r.role); }).catch(() => {});
+api('/api/auth/me').then(r => { if (r.role === 'staff') location.href = '/staff.html'; }).catch(() => {});
 </script>
-<script src="/assets/js/monitor.js?v=35"></script>
+<script src="/assets/js/monitor.js?v=36"></script>
 </body>
 </html>

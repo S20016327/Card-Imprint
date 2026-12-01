@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title data-i18n="plogin.title">دخول المزوّد · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=35">
+<link rel="stylesheet" href="/assets/css/console.css?v=36">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -37,7 +37,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=35"></script>
+<script src="/assets/js/console.js?v=36"></script>
 <script>
 applyLang(); bindLang();
 function setTab(which){
@@ -56,10 +56,10 @@ async function doLogin(body,btn){
   try{ var r=await api('/api/auth/login',{method:'POST',body:body}); al.className='alert ok'; al.textContent=t('login.redirecting'); setTimeout(function(){location.href=roleHome(r.role)},350); }
   catch(err){ al.className='alert bad'; al.textContent=err.message; btn.disabled=false; }
 }
-$('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value},$('#emailBtn'));});
-$('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim()},$('#loginBtn'));});
-api('/api/auth/me').then(function(r){location.href=roleHome(r.role);}).catch(function(){});
+$('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value,portal:'provider'},$('#emailBtn'));});
+$('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'provider'},$('#loginBtn'));});
+api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href='/provider.html'; }).catch(function(){});
 </script>
-<script src="/assets/js/monitor.js?v=35"></script>
+<script src="/assets/js/monitor.js?v=36"></script>
 </body>
 </html>
