@@ -1,5 +1,5 @@
 'use strict';
-/* بصمة ابداع — خادم البوابة (تاجر / مزود / تسجيل ذاتي / كرت العميل)
+/* بصمة إبداع — خادم البوابة (تاجر / مزود / تسجيل ذاتي / كرت العميل)
    لا يضع مفتاح Supabase السري في المتصفح؛ كل النداءات الحساسة تمر من هنا. */
 const http = require('http');
 const fs = require('fs');
@@ -981,7 +981,7 @@ function renderReportHtml(r) {
         ${row('أختام عبر الكاشير', r.pos_stamps)}${row('أفضل فرع', r.best_branch || '—')}${row('الأصناف الأكثر طلبًا', items)}${row('عملاء خاملون (30 يومًا)', r.dormant)}
       </table>
       <div style="margin-top:14px;background:#F7ECD6;border-radius:10px;padding:12px;font-size:13.5px;color:#5B4A1F"><b>توصية الأسبوع:</b> ${r.recommendation}</div>
-      <p style="font-size:11.5px;color:#8A968E;margin-top:14px">بصمة ابداع · ننادي مرة، لا نطارد. يمكنك إيقاف هذا التقرير من بوابة التاجر.</p>
+      <p style="font-size:11.5px;color:#8A968E;margin-top:14px">بصمة إبداع · ننادي مرة، لا نطارد. يمكنك إيقاف هذا التقرير من بوابة التاجر.</p>
     </div></div>`;
 }
 function renderReportText(r) {

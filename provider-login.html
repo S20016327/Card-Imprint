@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title data-i18n="plogin.title">دخول المزوّد · بصمة ابداع</title>
+<title data-i18n="plogin.title">دخول المزوّد · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=38">
+<link rel="stylesheet" href="/assets/css/console.css?v=39">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
 <div class="login-wrap provider">
   <div class="login-card" style="position:relative">
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:14px;inset-inline-end:14px">EN</button>
-    <div class="login-logo"><img src="/logo-mark-white.png" alt="بصمة ابداع"></div>
+    <div class="login-logo"><img src="/logo-mark-white.png" alt="بصمة إبداع"></div>
     <span class="provider-badge" data-i18n="plogin.badge">مزوّد الخدمة</span>
     <h1 data-i18n="plogin.h1">لوحة مزوّد الخدمة</h1>
     <div class="sub" data-i18n="plogin.sub">سلطة إدارة المنصّة والتجار</div>
@@ -37,7 +37,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=38"></script>
+<script src="/assets/js/console.js?v=39"></script>
 <script>
 applyLang(); bindLang();
 function setTab(which){
@@ -60,6 +60,6 @@ $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'provider'},$('#loginBtn'));});
 api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href='/provider.html'; }).catch(function(){});
 </script>
-<script src="/assets/js/monitor.js?v=38"></script>
+<script src="/assets/js/monitor.js?v=39"></script>
 </body>
 </html>

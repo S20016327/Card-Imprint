@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n="j.title">سجّل واحصل على كرتك · بصمة ابداع</title>
+<title data-i18n="j.title">سجّل واحصل على كرتك · بصمة إبداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=38">
-<link rel="stylesheet" href="/assets/css/skin.css?v=38">
-<link rel="stylesheet" href="/assets/css/geo.css?v=38">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=38">
+<link rel="stylesheet" href="/assets/css/portal.css?v=39">
+<link rel="stylesheet" href="/assets/css/skin.css?v=39">
+<link rel="stylesheet" href="/assets/css/geo.css?v=39">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=39">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,14 +18,14 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=38"></script>
+<script src="/assets/js/skin.js?v=39"></script>
 </head>
 <body>
 <div class="public-wrap">
   <div class="public-card" style="position:relative">
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">EN</button>
     <button class="btn ghost sm skin-btn" data-skin-btn title="تبديل التصميم" style="position:absolute;top:12px;inset-inline-start:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">🎨</button>
-    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة ابداع"><h1 id="jMerchant">…</h1><p id="jBranch"></p></div>
+    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة إبداع"><h1 id="jMerchant">…</h1><p id="jBranch"></p></div>
     <div class="bd">
       <div id="jAlert"></div>
       <div id="jLoading" class="skeleton" style="height:120px"></div>
@@ -45,12 +45,12 @@
         <button class="btn block" type="submit" id="jSubmit" data-i18n="j.submit">إنشاء كرت البصمة 🎫</button>
       </form>
     </div>
-    <div class="ft" data-i18n="j.foot">بصمة ابداع · كل زيارة تترك بصمة</div>
+    <div class="ft" data-i18n="j.foot">بصمة إبداع · كل زيارة تترك بصمة</div>
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=38"></script>
-<script src="/assets/js/geo.js?v=38"></script>
+<script src="/assets/js/shared.js?v=39"></script>
+<script src="/assets/js/geo.js?v=39"></script>
 <script>
 applyLang(); bindLang();
 const slug = location.pathname.split('/').filter(Boolean).pop();
@@ -80,6 +80,6 @@ $('#jForm').addEventListener('submit', async e => {
 load();
 </script>
 <div style="text-align:center;padding:14px 16px;font-size:12px;color:#6B7C86"><a href="/privacy.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الخصوصية</a>·<a href="/terms.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الشروط</a>·<a href="/delete-data.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">حذف البيانات</a></div>
-<script src="/assets/js/monitor.js?v=38"></script>
+<script src="/assets/js/monitor.js?v=39"></script>
 </body>
 </html>

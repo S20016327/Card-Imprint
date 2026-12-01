@@ -146,10 +146,10 @@ function buildCardData({ merchant, card, branch, branches, origin }) {
 }
 
 /* ---- الرابط النهائي «أضف إلى Samsung Wallet» ---- */
-function saveUrl({ merchant, card, branch, origin }) {
+function saveUrl({ merchant, card, branch, branches, origin }) {
   const c = config();
   if (!c.enabled) { const e = new Error('samsung_wallet_not_configured'); e.code = 'not_configured'; throw e; }
-  const data = buildCardData({ merchant, card, branch, origin });
+  const data = buildCardData({ merchant, card, branch, branches, origin });
   const jwe = jweEncrypt(JSON.stringify(data), c.samsungPublicKey);
   const jws = jwsSign(jwe, c.partnerKeyPem, { certificateId: c.certificateId, partnerId: c.partnerId });
   const save_url = `https://a.swallet.link/atw/v3/${c.cardId}#Clip?cdata=${jws}`;

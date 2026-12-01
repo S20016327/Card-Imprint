@@ -5,12 +5,12 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let LANG = 'ar'; try { LANG = localStorage.getItem('basma_lang') || 'ar'; } catch {}
 const AR = s => String(s ?? ''); // kept for compatibility — digits stay Latin in both languages
-const num = n => Number(n || 0).toLocaleString('en-US');
+const num = n => { const x = Number(n); return Number.isFinite(x) ? x.toLocaleString('en-US') : String(n ?? 0); };
 function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
 const DICT = {
  ar: {
-  'brand':'بصمة ابداع','a.walletSub':'محفظة كروتك','a.signout':'خروج',
+  'brand':'بصمة إبداع','a.walletSub':'محفظة كروتك','a.signout':'خروج',
   'a.welcome':'أهلًا بك','a.loginSub':'ادخل بجوالك لتصل إلى كروت الولاء الخاصة بك','a.phone':'رقم الجوال','a.sendCode':'إرسال الرمز','a.loginSub2':'ادخل ببريدك أو جوالك لتصل إلى كروت الولاء الخاصة بك','a.emailTab':'البريد','a.phoneTab':'الجوال','a.email':'البريد الإلكتروني','a.emailCode':'إرسال كود للدخول','a.magicLink':'أو رابط سحري بضغطة واحدة ✨','a.changeId':'تغيير','a.otpNote2':'🔒 رمز لمرة واحدة أو رابط سحري صالح لدقائق. لا نطلب كلمة مرور.','a.magicSent':'أُرسل الرابط السحري لبريدك','a.devLink':'رابط التجربة:','a.openLink':'افتح الرابط للدخول ←','a.enterEmail':'أدخل بريدك الإلكتروني',
   'a.enterCode':'أدخل الرمز المرسل إلى','a.confirm':'تأكيد والدخول','a.resend':'إعادة إرسال الرمز','a.changePhone':'تغيير الرقم',
   'a.otpNote':'🔒 رمز لمرة واحدة صالح لمدة 10 دقائق. لا نطلب كلمة مرور.','a.devCode':'رمز التجربة:','a.sixDigits':'أدخل الأرقام الستة','a.newCodeSent':'أُرسل رمز جديد',
@@ -21,13 +21,13 @@ const DICT = {
   'a.savePrefs':'حفظ التفضيلات','a.activity':'سجل النشاط','a.visitStamp':'ختم زيارة','a.redeem':'استبدال:','a.noActivity':'لا يوجد نشاط بعد.',
   'a.activated':'تم التفعيل ✅','a.prefsSaved':'حُفظت التفضيلات','a.welcomeToast':'أهلًا بك 👋',
   'a.streak':'سلسلة الزيارات','a.streakWeeks':'{n} أسابيع متتالية','a.longest':'أطول سلسلة','a.surprise':'مكافأة مفاجأة','a.circleNear':'أنت قريب من الفرع ☕','a.week':'أسبوع','a.keepStreak':'حافظ على سلسلتك — زرنا هذا الأسبوع أيضًا!',
-  'a.foot':'بصمة ابداع · كل زيارة تترك بصمة ☕',
+  'a.foot':'بصمة إبداع · كل زيارة تترك بصمة ☕',
   'j.title':'سجّل واحصل على كرتك','j.intro':'سجّل بصمتك واحصل على كرت الولاء فورًا —','j.stamps':'{n} أختام ←','j.rewardFallback':'مكافأتك',
   'j.name':'اسمك *','j.namePh':'مثال: سارة','j.phone':'الجوال','j.email':'البريد',
   'j.loc':'📍 فعّل تنبيه «بصمتك ناقصة ختم» عندما أكون قريبًا من الفرع (اختياري — يعمل من شاشة القفل، وبموافقتك فقط)',
   'j.contact':'🎉 أوافق على استقبال عروض المناسبات (بحد أقصى رسالة أسبوعيًا، ولا شيء ليلًا)',
   'j.pdpl':'بياناتك محفوظة وفق نظام حماية البيانات الشخصية PDPL — يمكنك سحب الموافقة أو حذف بياناتك في أي وقت.',
-  'j.submit':'إنشاء كرت البصمة 🎫','j.creating':'جارٍ إنشاء الكرت…','j.foot':'بصمة ابداع · كل زيارة تترك بصمة',
+  'j.submit':'إنشاء كرت البصمة 🎫','j.creating':'جارٍ إنشاء الكرت…','j.foot':'بصمة إبداع · كل زيارة تترك بصمة',
   'c.title':'كرت البصمة','c.ready':'كرتك جاهز! فعّله ليبدأ عدّ البصمات ☕','c.activate':'تفعيل الكرت ✅',
   'c.saved':'بصمتك عندنا محفوظة','c.savedSub':'أظهر هذا الكرت عند الطلب — كل زيارة تضيف ختمًا، وعند الاكتمال مكافأتك جاهزة.',
   'c.loc':'📍 تنبيه «بصمتك ناقصة ختم» قرب الفرع (اختياري)','c.contact':'🎉 عروض المناسبات (رسالة أسبوعية كحد أقصى)',
@@ -131,7 +131,7 @@ function roleHome(r) { return r === 'provider' ? '/provider.html' : r === 'staff
 function requireAuth(role) { const loginUrl = role === 'provider' ? '/provider-login.html' : role === 'staff' ? '/staff-login.html' : '/login.html'; return api('/api/auth/me').then(me => { if (role && me.role !== role) { location.href = roleHome(me.role); throw new Error('role_mismatch'); } return me; }).catch(e => { if (e.status === 401) { location.href = loginUrl + '?next=' + encodeURIComponent(location.pathname); throw e; } throw e; }); }
 function bindLogout() { $('#logoutBtn')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); location.href = location.pathname.includes('provider') ? '/provider-login.html' : location.pathname.includes('staff') ? '/staff-login.html' : '/login.html'; }); }
 function bindMenu() { $('#menuBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('show')); $('#overlay')?.addEventListener('click', () => { $('#sidebar')?.classList.remove('show'); $$('.drawer').forEach(d => d.classList.remove('show')); $('#overlay').classList.remove('show'); }); }
-function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كرت الولاء الخاص بك في ${merchant} من بصمة ابداع.\nافتح الرابط واحفظ كرتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
+function shareMessage(merchant, name, url) { return LANG === 'ar' ? `أهلًا ${name} 👋\nهذا كرت الولاء الخاص بك في ${merchant} من بصمة إبداع.\nافتح الرابط واحفظ كرتك: ${url}\nكل زيارة تترك بصمة ☕` : `Hi ${name} 👋\nHere is your loyalty card at ${merchant}, powered by Imprint Creative.\nOpen and save your card: ${url}\nEvery visit leaves a mark ☕`; }
 
 /* ---- Health monitor (wave 2): poll /api/health every 60s; show an Arabic maintenance overlay if the DB/API is down. ---- */
 (function healthMonitor() {

@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n="login.merchantH1">بوابة التاجر · بصمة ابداع</title>
+<title data-i18n="login.merchantH1">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=38">
+<link rel="stylesheet" href="/assets/css/console.css?v=39">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
 <div class="login-wrap">
   <div class="login-card" style="position:relative">
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:14px;inset-inline-end:14px">EN</button>
-    <div class="login-logo"><img src="/logo-mark.png" alt="بصمة ابداع"></div>
+    <div class="login-logo"><img src="/logo-mark.png" alt="بصمة إبداع"></div>
     <h1 data-i18n="login.merchantH1">بوابة التاجر</h1>
     <div class="sub" data-i18n="login.merchantSub">إدارة متجرك وعملائك وبرنامج الولاء</div>
     <div id="loginAlert" class="alert hidden"></div>
@@ -35,7 +35,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=38"></script>
+<script src="/assets/js/console.js?v=39"></script>
 <script>
 applyLang(); bindLang();
 function setTab(which){
@@ -58,6 +58,6 @@ $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'merchant'},$('#loginBtn'));});
 api('/api/auth/me').then(r => { if (r.role === 'merchant') location.href = '/merchant.html'; }).catch(() => {});
 </script>
-<script src="/assets/js/monitor.js?v=38"></script>
+<script src="/assets/js/monitor.js?v=39"></script>
 </body>
 </html>
