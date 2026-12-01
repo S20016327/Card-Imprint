@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v36';
+const APP_VERSION = 'v37';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -1102,10 +1102,8 @@ async function api(req, res, u) {
     if (portal) {
       const allowed = portal === 'provider' ? ['provider'] : portal === 'staff' ? ['staff'] : portal === 'merchant' ? ['merchant'] : null;
       if (allowed && !allowed.includes(acc.role)) {
-        const hint = acc.role === 'provider' ? T(req, 'هذا حساب مزود — ادخل من بوابة المزود /provider-login.', 'This is a provider account — sign in at the provider portal /provider-login.')
-          : acc.role === 'staff' ? T(req, 'هذا حساب موظف — ادخل من شاشة الكاشير /staff-login.', 'This is a staff account — sign in at the cashier screen /staff-login.')
-          : T(req, 'هذا حساب تاجر — ادخل من بوابة التاجر /login.', 'This is a merchant account — sign in at the merchant portal /login.');
-        return json(res, 403, { error: T(req, 'بوابة الدخول غير مطابقة لنوع الحساب. ', 'This sign-in portal does not match the account type. ') + hint });
+        /* رسالة عامة عمدًا: لا تكشف نوع الحساب ولا البوابة الصحيحة (تقليل إفشاء المعلومات). */
+        return json(res, 403, { error: T(req, 'تعذّر تسجيل الدخول. تحقق من بياناتك أو تواصل مع الدعم الفني.', 'Unable to sign in. Please check your details or contact technical support.') });
       }
     }
     let merchant = null;
