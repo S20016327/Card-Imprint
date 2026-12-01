@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v37';
+const APP_VERSION = 'v38';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -1043,6 +1043,7 @@ async function runWeeklyReports({ force = false } = {}) {
 /* ---------------- API ---------------- */
 
 const loginAttempts = new Map();
+const analyticsIp = new Map(); /* حد أحداث التحليلات لكل IP: 120/دقيقة (ضد الإغراق) */
 const posRate = new Map();   /* حد طلبات POS لكل مفتاح: 240/دقيقة */
 const posBadIp = new Map();  /* حد المفاتيح الخاطئة لكل IP: 30/دقيقة (ضد تخمين المفاتيح) */
 const posUsedAt = new Map(); /* آخر استخدام لكل مفتاح — كتابة مخنوقة مرة/60 ثانية */
@@ -1062,6 +1063,9 @@ async function api(req, res, u) {
     if (!ok) return json(res, 401, { error: 'unauthorized' });
     const force = u.searchParams.get('force') === '1';
     const out = await runDueCampaigns({ force });
+    /* احتفاظ التحليلات 180 يومًا ثم حذف نهائي (خصوصية + حجم). */
+    const cutoff = new Date(Date.now() - 180 * DAY_MS).toISOString().slice(0, 10);
+    await sb(`analytics_events?day=lt.${cutoff}`, { method: 'DELETE' }).catch(() => {});
     return json(res, 200, out);
   }
   /* الدفعة 3: تقرير أسبوعي لكل متجر (الأحد 06:00 UTC = 09:00 الرياض) */
@@ -1073,6 +1077,29 @@ async function api(req, res, u) {
     const force = u.searchParams.get('force') === '1';
     const out = await runWeeklyReports({ force });
     return json(res, 200, out);
+  }
+
+  /* ----- تحليلات الخصوصية: حدث عام (بلا كوكيز/بلا IP خام) — beacon من صفحات التسويق ----- */
+  if (p === '/api/analytics/event' && method === 'POST') {
+    const ip = clientIp(req); const now = Date.now();
+    const ar = analyticsIp.get(ip) || { n: 0, reset: now + 60000 };
+    if (now > ar.reset) { ar.n = 0; ar.reset = now + 60000; }
+    if (ar.n >= 120) return json(res, 429, { ok: false });
+    ar.n++; analyticsIp.set(ip, ar);
+    const b = await readBody(req).catch(() => ({}));
+    const path = String(b.path || '').slice(0, 200);
+    if (!path || path[0] !== '/') return json(res, 400, { error: 'bad_path' });
+    const EVENTS = ['pageview', 'plan_view', 'signup_start', 'signup_complete', 'checkout_start', 'cta_click'];
+    const event = EVENTS.includes(b.event) ? b.event : 'pageview';
+    const plan = ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan) ? b.plan : null;
+    let ref_host = null; try { if (b.ref) ref_host = new URL(String(b.ref)).hostname.slice(0, 120) || null; } catch {}
+    const lang = b.lang === 'en' ? 'en' : 'ar';
+    const day = new Date().toISOString().slice(0, 10);
+    /* بصمة زائر تدور يوميًا (ملح = التاريخ + HASH_PEPPER) — لا تُربط عبر الأيام، لا تُخزَّن IP/UA. */
+    const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+    const visitor_hash = sha256(`${day}:${process.env.HASH_PEPPER || 'basma'}:${ip}:${ua}`).slice(0, 32);
+    await one('analytics_events', { method: 'POST', body: { day, path, event, plan, ref_host, lang, visitor_hash } }).catch(() => {});
+    return json(res, 200, { ok: true });
   }
 
   if (p === '/api/auth/login' && method === 'POST') {
@@ -2231,6 +2258,31 @@ async function api(req, res, u) {
       return json(res, 200, { rows });
     }
     /* ----- سلطة المزوّد العليا: إدارة مصفوفة الباقات/المزايا + سجلّ تدقيق المنصّة ----- */
+    /* ----- تحليلات الخصوصية للمزود: تجميعات فقط (لا بيانات شخصية) ----- */
+    if (p === '/api/provider/analytics' && method === 'GET') {
+      const days = Math.min(Math.max(Number(u.searchParams.get('days') || 30), 1), 90);
+      const since = new Date(Date.now() - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+      const rows = (await one(`analytics_events?day=gte.${since}&select=day,path,event,plan,ref_host,visitor_hash&limit=100000`)) || [];
+      const byDay = new Map(), pathCount = new Map(), refCount = new Map(), planCount = new Map();
+      const funnel = { pageview: 0, plan_view: 0, signup_start: 0, checkout_start: 0, signup_complete: 0 };
+      const dayVisitors = new Map();
+      for (const r of rows) {
+        if (funnel[r.event] != null) funnel[r.event]++;
+        const d = byDay.get(r.day) || { day: r.day, pageviews: 0, visitors: 0 };
+        if (r.event === 'pageview') d.pageviews++;
+        byDay.set(r.day, d);
+        const vs = dayVisitors.get(r.day) || new Set(); if (r.visitor_hash) vs.add(r.visitor_hash); dayVisitors.set(r.day, vs);
+        if (r.event === 'pageview') pathCount.set(r.path, (pathCount.get(r.path) || 0) + 1);
+        if (r.ref_host) refCount.set(r.ref_host, (refCount.get(r.ref_host) || 0) + 1);
+        if (r.plan && (r.event === 'plan_view' || r.event === 'signup_start')) planCount.set(r.plan, (planCount.get(r.plan) || 0) + 1);
+      }
+      let visitors = 0; for (const [, set] of dayVisitors) visitors += set.size;
+      const series = []; for (let i = 0; i < days; i++) { const day = new Date(Date.now() - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10); const d = byDay.get(day) || { day, pageviews: 0 }; series.push({ day, pageviews: d.pageviews, visitors: (dayVisitors.get(day) || new Set()).size }); }
+      const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => ({ key: k, count: v }));
+      const pageviews = funnel.pageview;
+      const totals = { pageviews, visitors, events: rows.length, signup_start: funnel.signup_start, signup_complete: funnel.signup_complete, conversion: pageviews ? Math.round(funnel.signup_start / pageviews * 100) : 0 };
+      return json(res, 200, { days, since, totals, series, funnel, top_paths: top(pathCount, 10), top_refs: top(refCount, 10), by_plan: top(planCount, 4) });
+    }
     if (p === '/api/provider/plans' && method === 'GET') {
       const rows = await one('plan_features?select=plan,feature_key,enabled&order=plan.asc,feature_key.asc');
       const matrix = {}; for (const pl of PROVIDER_PLANS) matrix[pl] = {};
@@ -3176,7 +3228,7 @@ async function api(req, res, u) {
 /* ---------------- Static ---------------- */
 /* ملفات الخادم والإعداد ليست أصولًا عامة — تُحجب على مسارَي Vercel وRender. */
 const STATIC_DENY = [/^\/server\.js$/, /^\/wallet\.js$/, /^\/cardart\.js$/, /^\/samsung\.js$/, /^\/apple\.js$/, /^\/api\//, /^\/migrations\//, /^\/qa\//,
-  /^\/package(-lock)?\.json$/, /^\/Dockerfile$/, /^\/render\.yaml$/, /^\/vercel\.json$/, /^\/\.env/, /^\/\.git\//, /^\/supabase-schema\.sql$/, /^\/معاينة-/];
+  /^\/package(-lock)?\.json$/, /^\/Dockerfile$/, /^\/render\.yaml$/, /^\/vercel\.json$/, /^\/\.env/, /^\/\.git\//, /^\/supabase-schema\.sql$/, /^\/معاينة-/, /^\/tools\//];
 function serveStatic(req, res, u) {
   let pathname = decodeURIComponent(u.pathname);
   if (STATIC_DENY.some(rx => rx.test(pathname))) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
@@ -3193,6 +3245,9 @@ function serveStatic(req, res, u) {
   if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';
   if (pathname === '/signup' || pathname === '/register') pathname = '/signup.html';
   if (pathname === '/banner-models' || pathname === '/banner-preview') pathname = '/banner-models.html';
+  if (pathname === '/pricing') pathname = '/pricing.html';
+  if (pathname === '/blog' || pathname === '/blog/') pathname = '/blog/index.html';
+  if (/^\/plans\/(seed|athar|ibdaa|chains)$/.test(pathname)) pathname += '.html';
   const safe = path.normalize(path.join(ROOT, pathname));
   if (!safe.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(safe, (err, st) => {

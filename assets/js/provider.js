@@ -34,6 +34,8 @@ function bindNav() {
   $('#discAddBtn').addEventListener('click', () => showDiscForm());
   $('#bannerAddBtn').addEventListener('click', () => showBannerForm(null));
   $('#signupFilter').addEventListener('change', e => { signupStatus = e.target.value; loadSignups(); });
+  $('#anRefresh').addEventListener('click', loadAnalytics);
+  $('#anDays').addEventListener('change', loadAnalytics);
   bindTask46();
 }
 async function showPage(page) {
@@ -56,9 +58,10 @@ async function showPage(page) {
   if (page === 'banners') await loadBanners();
   if (page === 'accounts') await loadAccounts();
   if (page === 'tickets') await loadProviderTickets();
+  if (page === 'analytics') await loadAnalytics();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'analytics'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -687,6 +690,32 @@ async function rejectSignup(id) {
   try { await api('/api/provider/signups/' + id + '/reject', { method: 'POST', body: { note } }); toast(t('signups.rejectedMsg'), 'ok'); loadSignups(); } catch (e) { toast(e.message, 'bad'); }
 }
 function stat(label, value, sub, icon) { return `<div class="stat"><div class="kpi-ic">${icon}</div><div class="l">${label}</div><div class="v mono">${num(value)}</div><div class="d">${sub || ''}</div></div>`; }
+/* ----- تحليلات التسويق (خصوصية أولًا): تستهلك /api/provider/analytics ----- */
+async function loadAnalytics() {
+  const days = Number($('#anDays').value || 30);
+  $('#anStats').innerHTML = '<div class="skeleton" style="height:90px;grid-column:1/-1"></div>';
+  let r;
+  try { r = await api('/api/provider/analytics?days=' + days); }
+  catch (e) { $('#anStats').innerHTML = `<div class="alert bad" style="grid-column:1/-1">${esc(e.message)}</div>`; return; }
+  const x = r.totals;
+  const convCard = `<div class="stat"><div class="kpi-ic">🎯</div><div class="l">${t('an.conv')}</div><div class="v mono">${num(x.conversion)}%</div><div class="d">${t('an.convSub')}</div></div>`;
+  $('#anStats').innerHTML =
+    stat(t('an.pageviews'), x.pageviews, t('an.days') + ': ' + num(r.days), '👁️') +
+    stat(t('an.visitors'), x.visitors, '', '🧭') + convCard +
+    stat(t('an.events'), x.events, num(x.signup_start) + ' ← ' + num(x.signup_complete), '⚡');
+  const f = r.funnel, fkeys = ['pageview', 'plan_view', 'signup_start', 'checkout_start', 'signup_complete'];
+  const fmax = Math.max(1, ...fkeys.map(k => f[k] || 0));
+  $('#anFunnel').innerHTML = (x.events === 0 ? `<div class="empty" style="margin-bottom:10px">${t('an.none')}</div>` : '') +
+    '<div class="hbar">' + fkeys.map(k => `<div class="row"><span>${t('an.ev.' + k)}</span><div class="track"><div class="fill" style="width:${Math.round((f[k] || 0) / fmax * 100)}%"></div></div><span class="n">${num(f[k] || 0)}</span></div>`).join('') + '</div>';
+  const planMap = {}; (r.by_plan || []).forEach(p => { planMap[p.key] = p.count; });
+  $('#anPlan').innerHTML = hbars(planMap, { seed: planName('seed'), athar: planName('athar'), ibdaa: planName('ibdaa'), chains: planName('chains') });
+  const srows = (r.series || []).map(d => `<tr><td class="mini">${d.day}</td><td class="mono">${num(d.pageviews)}</td><td class="mono">${num(d.visitors)}</td></tr>`).join('');
+  $('#anSeries').innerHTML = `<div class="tablewrap" style="max-height:300px;overflow:auto"><table class="data" style="min-width:0"><thead><tr><th>${t('an.day')}</th><th>${t('an.pageviews')}</th><th>${t('an.visitors')}</th></tr></thead><tbody>${srows}</tbody></table></div>`;
+  const prows = (r.top_paths || []).map(p => `<tr><td class="mini" style="direction:ltr;text-align:left">${esc(p.key)}</td><td class="mono">${num(p.count)}</td></tr>`).join('');
+  $('#anPaths').innerHTML = prows ? `<div class="tablewrap" style="overflow-x:auto"><table class="data" style="min-width:0"><thead><tr><th>${t('an.path')}</th><th>${t('an.views')}</th></tr></thead><tbody>${prows}</tbody></table></div>` : `<div class="empty">${t('an.none')}</div>`;
+  const rrows = (r.top_refs || []).map(p => `<tr><td class="mini" style="direction:ltr;text-align:left">${esc(p.key)}</td><td class="mono">${num(p.count)}</td></tr>`).join('');
+  $('#anRefs').innerHTML = rrows ? `<div class="tablewrap" style="overflow-x:auto"><table class="data" style="min-width:0"><thead><tr><th>${t('an.ref')}</th><th>${t('an.views')}</th></tr></thead><tbody>${rrows}</tbody></table></div>` : `<div class="empty">${t('an.direct')}</div>`;
+}
 async function loadOverview() {
   const r = await api('/api/provider/overview'); const x = r.totals;
   $('#pvStats').innerHTML = stat(t('pv.merchants'), x.merchants, t('pv.activeTrial', { a: num(x.active), t: num(x.trial) }), '🏬') + stat(t('pv.customers'), x.customers, t('pv.acrossPlatform'), '👥') + stat(t('pv.activeCards'), x.cards, t('pv.walletCards'), '💳') + stat(t('pv.stampsToday'), x.stamps_today, t('pv.allMerchants'), '☕') + stat(t('pv.linksActivated'), x.links_activated, t('pv.cardsLive'), '🔗');

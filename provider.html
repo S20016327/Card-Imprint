@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة ابداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=37">
-<link rel="stylesheet" href="/assets/css/skin.css?v=37">
-<link rel="stylesheet" href="/assets/css/geo.css?v=37">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=37">
+<link rel="stylesheet" href="/assets/css/console.css?v=38">
+<link rel="stylesheet" href="/assets/css/skin.css?v=38">
+<link rel="stylesheet" href="/assets/css/geo.css?v=38">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=38">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=37"></script>
+<script src="/assets/js/skin.js?v=38"></script>
 <style id="task44bnform">
 .bngrid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}
 .bnmain{min-width:0}
@@ -86,6 +86,7 @@
       <a href="#users" data-page="users"><span class="ic">👥</span> <span data-i18n="nav.users">المستخدمون</span></a>
       <a href="#tickets" data-page="tickets"><span class="ic">🛟</span> <span data-i18n="nav.tickets">التذاكر</span></a>
       <a href="#audit" data-page="audit"><span class="ic">🧾</span> <span data-i18n="nav.audit">سجل المنصة</span></a>
+      <a href="#analytics" data-page="analytics"><span class="ic">📈</span> <span data-i18n="nav.analytics">التحليلات</span></a>
     </nav>
     <div class="side-foot"><div class="merchant" data-i18n="side.provider">مزود الخدمة</div><div data-i18n="side.platform">إدارة المنصة</div></div>
   </aside>
@@ -267,6 +268,20 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
         <div class="card"><div class="hd"><h3 data-i18n="audit.title">سجلّ تدقيق المنصّة</h3><span class="sub" data-i18n="audit.sub">كل إجراءات الإعداد والهوية عبر المنصّة</span><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="auditRefresh" data-i18n="action.refresh">تحديث</button></div>
         <div class="bd"><div class="tablewrap" id="auditBody"></div></div></div>
       </section>
+      <section class="page" id="page-analytics">
+        <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="an.title">تحليلات التسويق</h3><span class="sub" data-i18n="an.sub">زيارات صفحات الهبوط وقمع التسجيل — خصوصية أولًا، بلا كوكيز</span><div class="spacer" style="flex:1"></div><select id="anDays" style="width:auto;min-width:120px"><option value="7" data-i18n="an.d7">7 أيام</option><option value="30" selected data-i18n="an.d30">30 يومًا</option><option value="90" data-i18n="an.d90">90 يومًا</option></select><button class="btn ghost sm" id="anRefresh" data-i18n="action.refresh">تحديث</button></div>
+        <div class="bd"><div class="alert" style="background:var(--soft);border:1px solid var(--line);color:var(--muted);font-size:13px" data-i18n="an.privacy">🔒 بلا كوكيز وبلا تتبّع شخصي.</div></div></div>
+        <div class="stats" id="anStats"></div>
+        <div class="grid2" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px">
+          <div class="card"><div class="hd"><h3 data-i18n="an.funnel">قمع التسجيل</h3><span class="sub" data-i18n="an.funnelSub">من المشاهدة إلى إتمام التسجيل</span></div><div class="bd" id="anFunnel"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="an.byPlan">حسب الباقة</h3></div><div class="bd" id="anPlan"></div></div>
+        </div>
+        <div class="card" style="margin-top:16px"><div class="hd"><h3 data-i18n="an.series">الزيارات اليومية</h3><span class="sub" data-i18n="an.seriesSub">مشاهدات وزوار لكل يوم</span></div><div class="bd" id="anSeries"></div></div>
+        <div class="grid2" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px">
+          <div class="card"><div class="hd"><h3 data-i18n="an.topPaths">أكثر الصفحات زيارة</h3></div><div class="bd" id="anPaths"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="an.topRefs">مصادر الزيارات</h3></div><div class="bd" id="anRefs"></div></div>
+        </div>
+      </section>
     </div>
   </div>
 </div>
@@ -314,9 +329,9 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
   <div class="ft"><select id="ticketDStatusSel" style="width:auto;min-width:150px"><option value="open" data-i18n="tickets.open">مفتوحة</option><option value="in_progress" data-i18n="tickets.inProgress">قيد المعالجة</option><option value="resolved" data-i18n="tickets.resolved">محلولة</option><option value="closed" data-i18n="tickets.closed">مغلقة</option></select><button class="btn" id="ticketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="ticketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=37"></script>
-<script src="/assets/js/geo.js?v=37"></script>
-<script src="/assets/js/provider.js?v=37"></script>
-<script src="/assets/js/monitor.js?v=37"></script>
+<script src="/assets/js/console.js?v=38"></script>
+<script src="/assets/js/geo.js?v=38"></script>
+<script src="/assets/js/provider.js?v=38"></script>
+<script src="/assets/js/monitor.js?v=38"></script>
 </body>
 </html>
