@@ -120,6 +120,18 @@
       "dest": "/checkout.html"
     },
     {
+      "src": "^/pricing$",
+      "dest": "/pricing.html"
+    },
+    {
+      "src": "^/plans/(seed|athar|ibdaa|chains)$",
+      "dest": "/plans/$1.html"
+    },
+    {
+      "src": "^/blog$",
+      "dest": "/blog/index.html"
+    },
+    {
       "handle": "filesystem"
     },
     {
