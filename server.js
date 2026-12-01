@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -2350,6 +2350,7 @@ async function api(req, res, u) {
     }
     let pdel = p.match(/^\/api\/provider\/deletion-requests\/([0-9a-f-]{36})\/(process|reject)$/);
     if (pdel && method === 'POST') {
+      guardCsrf(req); /* N1: حماية CSRF لمسار تنفيذ/رفض طلب الحذف */
       const rows = await one(`deletion_requests?id=eq.${pdel[1]}&select=*`); const dr = rows && rows[0];
       if (!dr) return json(res, 404, { error: 'الطلب غير موجود' });
       if (dr.status !== 'pending') return json(res, 400, { error: 'الطلب مُعالج مسبقًا' });
