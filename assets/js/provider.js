@@ -48,6 +48,7 @@ async function showPage(page) {
   if (page === 'merchants') await loadMerchants();
   if (page === 'plans') await loadPlans();
   if (page === 'audit') await loadAudit();
+  if (page === 'deletions') await loadDeletions();
   if (page === 'onboard' && obPicker) obPicker.refresh();
   if (page === 'wallets') await loadWallets();
   if (page === 'cardart') await loadCardArtGallery();
@@ -61,7 +62,7 @@ async function showPage(page) {
   if (page === 'analytics') await loadAnalytics();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'analytics'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -241,6 +242,33 @@ async function loadAudit() {
   const head = `<thead><tr><th>${t('audit.when')}</th><th>${t('audit.actor')}</th><th>${t('audit.action')}</th><th>${t('audit.entity')}</th></tr></thead>`;
   const body = (r.rows || []).map(a => `<tr><td class="mini">${fmtDateTime(a.at)}</td><td>${esc(a.actor || '—')}</td><td class="name">${esc(a.action)}</td><td class="mini">${esc(a.entity)}${a.entity_id ? ' · ' + esc(String(a.entity_id).slice(0, 18)) : ''}</td></tr>`).join('');
   $('#auditBody').innerHTML = `<table class="data" style="min-width:560px">${head}<tbody>${body || `<tr><td colspan="4"><div class="empty">${t('audit.none')}</div></td></tr>`}</tbody></table>`;
+}
+/* ----- A3: طلبات حذف البيانات (PDPL) — عرض وتنفيذ التجهيل ----- */
+let delBound = false;
+async function loadDeletions() {
+  if (!delBound) { delBound = true; $('#delRefresh').addEventListener('click', loadDeletions); $('#delStatus').addEventListener('change', loadDeletions); }
+  $('#delBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  const st = $('#delStatus').value;
+  let r; try { r = await api('/api/provider/deletion-requests' + (st ? '?status=' + st : '')); } catch (e) { $('#delBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const stMap = { pending: ['warn', t('del.pending')], processed: ['ok', t('del.processed')], rejected: ['neutral', t('del.rejected')] };
+  const rows = (r.rows || []).map(x => {
+    const sb = stMap[x.status] || ['neutral', x.status];
+    const actions = x.status === 'pending' ? `<button class="btn sm delProcess" data-id="${x.id}">${t('del.process')}</button> <button class="btn ghost sm delReject" data-id="${x.id}">${t('del.reject')}</button>` : `<span class="mini">${num(x.matched_customers)} ${t('del.matched')}</span>`;
+    return `<tr><td class="mono mini">${esc(x.ref)}</td><td class="name" dir="ltr">${esc(x.contact)}</td><td class="mini">${esc(x.name || '—')}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td>${badge(sb[1], sb[0])}</td><td>${actions}</td></tr>`;
+  }).join('');
+  $('#delBody').innerHTML = `<table class="data" style="min-width:640px"><thead><tr><th>${t('del.ref')}</th><th>${t('del.contact')}</th><th>${t('del.name')}</th><th>${t('del.when')}</th><th>${t('del.status')}</th><th>${t('del.actions')}</th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty">${t('del.none')}</div></td></tr>`}</tbody></table>`;
+  $$('#delBody .delProcess').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm(t('del.processConfirm'))) return;
+    b.disabled = true;
+    try { const rr = await api(`/api/provider/deletion-requests/${b.dataset.id}/process`, { method: 'POST', body: {} }); toast(t('del.processedToast') + ' (' + rr.matched + ')', 'ok'); await loadDeletions(); }
+    catch (e) { toast(e.message, 'bad'); b.disabled = false; }
+  }));
+  $$('#delBody .delReject').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm(t('del.rejectConfirm'))) return;
+    b.disabled = true;
+    try { await api(`/api/provider/deletion-requests/${b.dataset.id}/reject`, { method: 'POST', body: {} }); toast(t('del.rejectedToast'), 'ok'); await loadDeletions(); }
+    catch (e) { toast(e.message, 'bad'); b.disabled = false; }
+  }));
 }
 /* ----- Task-40: الدفع والاشتراكات (تحويل بنكي) — وجه المزوّد ----- */
 async function loadBilling() {

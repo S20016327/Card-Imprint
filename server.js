@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v40';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -183,6 +183,8 @@ async function sb(pathname, { method = 'GET', body, prefer, headers = {} } = {})
   return { data, headers: r.headers };
 }
 const one = async (pathname, opts) => (await sb(pathname, opts)).data;
+/* B7: غلاف الفشل الناعم — يسجّل الأثر بدل الابتلاع الصامت (catch {}). */
+const soft = async (label, fn) => { try { return await fn(); } catch (e) { console.error('[soft]', label, e && e.message); try { await one('audit_log', { method: 'POST', body: { actor: 'system', action: 'soft_fail', entity: 'op', entity_id: label, details: { message: String(e && e.message).slice(0, 300) } } }); } catch {} } };
 /* Lightweight DB reachability probe (short timeout) for /api/health and polite maintenance errors. */
 async function dbPing() {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 4000);
@@ -302,7 +304,7 @@ function requireCustomer(req) { const s = customerSession(req); if (!s || s.role
 /* Task-41: مرشّح هوية العميل — هاتف أو إيميل حسب قناة الجلسة (دون كسر مسار الهاتف). */
 function custFilter(s) { const col = s.channel === 'email' ? 'email' : 'phone'; return `${col}=eq.${encodeURIComponent(s.sub)}`; }
 const otpCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+const clientIp = req => { const parts = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean); return String(req.headers['x-real-ip'] || parts[parts.length - 1] || req.socket.remoteAddress || 'unknown').trim(); };
 async function sendSms(phone, code) {
   const r = await fetch(process.env.SMS_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, code }) });
   if (!r.ok) throw new Error('sms_send_failed');
@@ -487,7 +489,9 @@ async function applyStamp(mid, b, req) {
   const dup = await existingIdempotent(mid, 'stamps', req, b);
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
   if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكرت غير نشط' } };
-  const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: b.source || 'manual', idempotency_key: b.idempotency_key }, req);
+  const src = b.source || 'manual';
+  if (!['qr', 'nfc', 'pos', 'manual', 'gift', 'referral', 'api'].includes(src)) return { status: 400, body: { error: 'مصدر ختم غير صالح' } };
+  const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: src, idempotency_key: b.idempotency_key }, req);
   if (!r.duplicate && r.row) {
     try {
       const since = new Date(Date.now() - 24 * 3600000).toISOString();
@@ -495,7 +499,7 @@ async function applyStamp(mid, b, req) {
       if (ev && ev.length) await logCircleEvent(mid, row.card_id, b.branch_id || row.origin_branch_id, 'stamp_after_open', r.row.id);
     } catch {}
     /* الدفعة 2: مكافأة الإحالة عند أول ختم للمُحال (إن كانت الميزة مفعّلة) */
-    try { const m = await merchantOr404(mid); const f = await featuresFor(m.plan, m.id); if (f.referrals) await maybeRewardReferral(mid, row.id, row.card_id); } catch {}
+    await soft('referral.reward', async () => { const m = await merchantOr404(mid); const f = await featuresFor(m.plan, m.id); if (f.referrals) await maybeRewardReferral(mid, row.id, row.card_id); });
   }
   const after = await customerRow(mid, row.id);
   syncWalletPass(mid, after);
@@ -602,10 +606,6 @@ async function createCardLink(mid, cid, branchId, channel = 'link') {
   const rows = await scoped(mid, 'card_links', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, customer_id: cid, branch_id: branchId || null, channel } });
   return rows[0];
 }
-async function logActivity(mid, kind, text) {
-  // نشاط خفيف يُشتق من الجداول؛ لا نخزّن سجلًا منفصلًا في هذه النسخة.
-  return null;
-}
 /* P0-4: look up an already-applied operation by its idempotency key (before preconditions,
    so a retry still returns the original success even after the card state has changed). */
 async function existingIdempotent(mid, table, req, body) {
@@ -657,7 +657,7 @@ function occasionDates(kind, year) {
 /* هل الحملة مستحقة اليوم؟ (birthday يوم ميلاد العميل، payday يوم 27، المناسبات بتواريخها) */
 function campaignDueToday(c, todayStr) {
   const sch = c.schedule || {};
-  if (c.kind === 'payday') { const day = Number(sch.day || 27); return Number(todayStr.slice(8, 10)) === day; }
+  if (c.kind === 'payday') { const day = Number(sch.day || 27); const y = Number(todayStr.slice(0, 4)), m = Number(todayStr.slice(5, 7)); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return Number(todayStr.slice(8, 10)) === Math.min(day, last); }
   if (c.kind === 'national_day' || c.kind === 'founding_day' || c.kind === 'ramadan_eid') {
     const year = Number(todayStr.slice(0, 4));
     return occasionDates(c.kind, year).includes(todayStr);
@@ -671,7 +671,8 @@ function nextRunAt(c, from = new Date()) {
     const day = Number((c.schedule || {}).day || 27);
     let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
     for (let i = 0; i < 14; i++) {
-      const cand = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); const d = Math.min(day, last);
+      const cand = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (cand > today) return cand + 'T06:00:00.000Z'; /* 09:00 الرياض */
       m++; if (m > 12) { m = 1; y++; }
     }
@@ -681,7 +682,7 @@ function nextRunAt(c, from = new Date()) {
       for (const d of occasionDates(c.kind, y)) if (d >= today) return d + 'T06:00:00.000Z';
     }
   }
-  if (c.kind === 'custom' && (c.schedule || {}).date) return c.schedule.date + 'T06:00:00.000Z';
+  if (c.kind === 'custom' && (c.schedule || {}).date) return c.schedule.date >= today ? c.schedule.date + 'T06:00:00.000Z' : null;
   if (c.kind === 'birthday') return null; /* يومي */
   return null;
 }
@@ -777,18 +778,17 @@ async function challengeProgress(mid, ch) {
 }
 /* مكافأة الإحالة عند أول ختم للمُحال: +للمُحيل و+للمُحال (أختام هدية) */
 async function maybeRewardReferral(mid, customerId, cardId) {
-  try {
-    const refs = await one(`referrals?merchant_id=eq.${mid}&referee_customer_id=eq.${customerId}&status=eq.joined&select=*`);
-    const ref = refs && refs[0]; if (!ref) return;
-    const referrerCards = await one(`wallet_cards?customer_id=eq.${ref.referrer_customer_id}&merchant_id=eq.${mid}&select=id&limit=1`);
-    const rc = referrerCards && referrerCards[0];
-    /* المُحيل: ختمان إضافيان · المُحال: ختم الزيارة نفسه (لا مكافأة إضافية) — كما تعد واجهة gw.refSettings. */
-    if (rc) {
-      await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: rc.id, source: 'referral' } }).catch(() => {});
-      await one('stamps', { method: 'POST', body: { merchant_id: mid, card_id: rc.id, source: 'referral' } }).catch(() => {});
-    }
-    await sb(`referrals?id=eq.${ref.id}`, { method: 'PATCH', body: { status: 'rewarded', rewarded_at: new Date().toISOString(), visited_at: new Date().toISOString() } });
-  } catch {}
+  const refs = await one(`referrals?merchant_id=eq.${mid}&referee_customer_id=eq.${customerId}&status=eq.joined&select=*`);
+  const ref = refs && refs[0]; if (!ref) return;
+  const referrerCards = await one(`wallet_cards?customer_id=eq.${ref.referrer_customer_id}&merchant_id=eq.${mid}&select=id&limit=1`);
+  const rc = referrerCards && referrerCards[0];
+  /* المُحيل: ختمان إضافيان بمفتاح تكرار (يمنع المضاعفة عند التزامن) · المُحال: ختم الزيارة نفسه — كما تعد واجهة gw.refSettings. */
+  if (rc) {
+    await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: rc.id, source: 'referral', idempotency_key: `ref-${ref.id}-1` }, { headers: {} });
+    await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: rc.id, source: 'referral', idempotency_key: `ref-${ref.id}-2` }, { headers: {} });
+  }
+  /* مطالبة ذرّية joined → rewarded: فائز واحد فقط عند التزامن، ولا يُعلَّم rewarded قبل نجاح الإدراج. */
+  await sb(`referrals?id=eq.${ref.id}&status=eq.joined`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'rewarded', rewarded_at: new Date().toISOString(), visited_at: new Date().toISOString() } });
 }
 
 /* إنشاء/إيجاد عميل + كرت لروابط الإهداء/الإحالة العامة (مثل التسجيل الذاتي) */
@@ -2066,8 +2066,14 @@ async function api(req, res, u) {
         await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_rejected', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref } } }).catch(() => {});
         return json(res, 200, { request: upd });
       }
-      const invoice_no = 'INV-' + new Date().getFullYear() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
-      const upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
+      let invoice_no, upd;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        invoice_no = 'INV-' + new Date().getFullYear() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+        try {
+          upd = (await one(`payment_requests?id=eq.${pr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
+          break;
+        } catch (e) { if (e.details && e.details.code === '23505' && attempt < 5) continue; throw e; /* إعادة محاولة عند تصادم رقم الفاتورة */ }
+      }
       let activated = null;
       if (pr.merchant_id) {
         const beforeRows = await one(`merchants?id=eq.${pr.merchant_id}&select=id,status,subscription_ends_at`); const before = beforeRows && beforeRows[0];
@@ -2076,7 +2082,7 @@ async function api(req, res, u) {
         const evType = before && before.status === 'active' && before.subscription_ends_at && new Date(before.subscription_ends_at) > new Date(nowISO) ? 'renewed' : 'activated';
         await logAccountEvent(pr.merchant_id, evType, `provider:${ps.sub}`, pr.id, { ref: pr.ref, invoice_no, plan: pr.plan, cycle: pr.billing_cycle, amount: pr.amount, subscription_ends_at: activated && activated.subscription_ends_at });
       }
-      if (pr.discount_code) { const dcr = await one(`discount_codes?code=ilike.${encodeURIComponent(pr.discount_code)}&select=id,used_count`); if (dcr && dcr[0]) await sb(`discount_codes?id=eq.${dcr[0].id}`, { method: 'PATCH', body: { used_count: (dcr[0].used_count || 0) + 1 } }); }
+      if (pr.discount_code) { await one('rpc/fn_use_discount', { method: 'POST', body: { p_code: pr.discount_code } }).catch(() => {}); /* ذرّي: لا يتجاوز max_uses */ }
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
     }
@@ -2333,6 +2339,41 @@ async function api(req, res, u) {
       const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'at.desc'); params.set('limit', String(limit));
       if (action) params.set('action', `eq.${action}`); if (mid) params.set('merchant_id', `eq.${mid}`);
       const rows = await one(`audit_log?${params}`); return json(res, 200, { rows });
+    }
+    /* ----- A3: طلبات حذف البيانات (PDPL) — عرض وتنفيذ التجهيل ----- */
+    if (p === '/api/provider/deletion-requests' && method === 'GET') {
+      const st = u.searchParams.get('status');
+      const params = new URLSearchParams(); params.set('select', '*'); params.set('order', 'created_at.desc'); params.set('limit', '200');
+      if (st && ['pending', 'processed', 'rejected'].includes(st)) params.set('status', `eq.${st}`);
+      const rows = await one(`deletion_requests?${params}`);
+      return json(res, 200, { rows: rows || [], pending: (rows || []).filter(x => x.status === 'pending').length });
+    }
+    let pdel = p.match(/^\/api\/provider\/deletion-requests\/([0-9a-f-]{36})\/(process|reject)$/);
+    if (pdel && method === 'POST') {
+      const rows = await one(`deletion_requests?id=eq.${pdel[1]}&select=*`); const dr = rows && rows[0];
+      if (!dr) return json(res, 404, { error: 'الطلب غير موجود' });
+      if (dr.status !== 'pending') return json(res, 400, { error: 'الطلب مُعالج مسبقًا' });
+      if (pdel[2] === 'reject') {
+        const upd = (await one(`deletion_requests?id=eq.${dr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'rejected', processed_at: new Date().toISOString(), processed_by: `provider:${ps.sub}` } }))[0];
+        await soft('deletion.reject.audit', () => one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'data_deletion_rejected', entity: 'deletion_request', entity_id: dr.ref, details: { contact: dr.contact } } }));
+        return json(res, 200, { request: upd });
+      }
+      /* تنفيذ التجهيل: إيجاد العملاء المطابقين (جوال/بريد) عبر كل التجار وتجهيل هويتهم مع إبقاء الإحصاء */
+      const contact = String(dr.contact || '').trim();
+      let phone = null, email = null;
+      try { phone = normPhone(contact); } catch {}
+      if (contact.includes('@')) { try { email = normEmail(contact); } catch {} }
+      const ors = [];
+      if (phone) ors.push(`phone.eq.${encodeURIComponent(phone)}`);
+      if (email) ors.push(`email.ilike.${encodeURIComponent(email)}`);
+      let matched = [];
+      if (ors.length) matched = await one(`customers?or=(${ors.join(',')})&select=id,merchant_id`) || [];
+      for (const c of matched) {
+        await sb(`customers?id=eq.${c.id}`, { method: 'PATCH', body: { first_name: 'عميل محذوف', phone: null, email: null, phone_hash: null, status: 'deleted', birthday: null, favorite_item: null, contact_consent: false, location_consent: false, push_consent: false } });
+      }
+      const upd = (await one(`deletion_requests?id=eq.${dr.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'processed', matched_customers: matched.length, processed_at: new Date().toISOString(), processed_by: `provider:${ps.sub}` } }))[0];
+      await soft('deletion.process.audit', () => one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'data_deletion_processed', entity: 'deletion_request', entity_id: dr.ref, details: { contact: dr.contact, matched: matched.length } } }));
+      return json(res, 200, { request: upd, matched: matched.length });
     }
     /* ----- Task-46: مركز الحسابات والتفعيل + التذاكر + روابط الدفع ----- */
     if (p === '/api/provider/accounts' && method === 'GET') {
@@ -2837,8 +2878,8 @@ async function api(req, res, u) {
       const items = await one(`reward_items?id=eq.${crd[2]}&merchant_id=eq.${card.merchant_id}&active=eq.true&select=*`); const item = items && items[0];
       if (!item) return json(res, 404, { error: 'المكافأة غير متاحة' });
       if (item.daily_limit) {
-        const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
-        const today = await one(`reward_redemptions?reward_item_id=eq.${item.id}&created_at=gte.${dayStart.toISOString()}&select=id`);
+        const dayStart = new Date(riyadhDateStr() + 'T00:00:00+03:00'); /* بداية اليوم بتوقيت الرياض */
+        const today = await one(`reward_redemptions?reward_item_id=eq.${item.id}&created_at=gte.${dayStart.toISOString()}&status=neq.cancelled&select=id`);
         if ((today || []).length >= item.daily_limit) return json(res, 429, { error: 'بلغت هذه المكافأة حدّها اليومي' });
       }
       const ok = await one('rpc/fn_spend_stamps', { method: 'POST', body: { p_card_id: card.card_id, p_amount: item.cost } });
@@ -3036,7 +3077,8 @@ async function api(req, res, u) {
     const contact = String(b.contact || '').trim().slice(0, 120), name = String(b.name || '').trim().slice(0, 80), note = String(b.note || '').trim().slice(0, 500);
     if (!contact) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا للتواصل' });
     const ref = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'data_deletion_request', entity: 'customer', entity_id: ref, details: { contact, name, note } } }).catch(() => {});
+    await one('deletion_requests', { method: 'POST', body: { ref, contact, name: name || null, note: note || null, status: 'pending' } });
+    await soft('deletion.audit', () => one('audit_log', { method: 'POST', body: { actor: 'public', action: 'data_deletion_request', entity: 'customer', entity_id: ref, details: { contact, name, note } } }));
     return json(res, 200, { ok: true, ref });
   }
 
