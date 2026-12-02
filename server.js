@@ -24,7 +24,7 @@ if (!SB_URL || !SB_KEY || !SECRET) {
 const DEV_OTP = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_OTP === '1';
 /* Task-41: وضع تجربة دخول العملاء بالإيميل — يُظهر الكود/الرابط للاختبار. معطّل دائمًا في الإنتاج (مثل DEV_OTP) حتى ربط خدمة بريد حقيقية؛ الإنتاج بلا مُرسل ⇒ 503 لا تسريب. */
 const DEV_EMAIL = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_EMAIL_OTP === '1';
-const emailSenderConfigured = () => !!(process.env.RESEND_API_KEY || process.env.SMTP_HOST);
+const emailSenderConfigured = () => !!(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY || process.env.SMTP_HOST);
 /* P1-3: HMAC-SHA256 with a secret pepper for OTP / access-code hashes (lookup-friendly, unlike bcrypt). */
 const PEPPER = process.env.HASH_PEPPER || '';
 if (!PEPPER) console.warn('[security] HASH_PEPPER is empty — set a strong secret in production.');
@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -369,8 +369,22 @@ async function deliverOtp(phone, code) {
   if (process.env.SMS_WEBHOOK_URL) { await sendSms(phone, code); return 'sms'; }
   throw new Error('no_sender_configured');
 }
-/* ----- الدفعة 1: مُرسل بريد حقيقي (Resend) — يُستخدم لرمز الدخول والرابط السحري وحملات المناسبات ----- */
+/* ----- الدفعة 1: مُرسل بريد حقيقي — Brevo أولًا (المجاني 300/يوم، بلا نطاق: يكفي مُرسل موثّق) ثم Resend؛ لرمز الدخول والرابط السحري وحملات المناسبات ----- */
 async function sendEmail(to, subject, html, text) {
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) {
+    /* EMAIL_FROM يقبل «اسم <بريد>» أو بريدًا مجردًا؛ يجب أن يكون مُرسلًا موثّقًا في Brevo (Senders). */
+    const raw = String(process.env.EMAIL_FROM || '').trim();
+    const m = raw.match(/^(.*?)\s*<([^>]+)>$/);
+    const sender = m ? { name: m[1].trim() || 'بصمة إبداع', email: m[2].trim() } : (raw.includes('@') ? { name: 'بصمة إبداع', email: raw } : null);
+    if (!sender) throw new Error('email_sender_missing');
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST', headers: { 'api-key': brevoKey, 'Content-Type': 'application/json', 'accept': 'application/json' },
+      body: JSON.stringify({ sender, to: [{ email: to }], subject, htmlContent: html || `<p>${text || ''}</p>`, textContent: text || undefined })
+    });
+    if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('email_send_failed: ' + t.slice(0, 200)); }
+    return r.json().catch(() => ({}));
+  }
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error('email_not_configured');
   const from = process.env.EMAIL_FROM || 'بصمة إبداع <onboarding@resend.dev>';
