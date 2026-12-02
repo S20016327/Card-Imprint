@@ -8,7 +8,7 @@ const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 
 async function init() {
   ME = await requireAuth('merchant');
   MERCHANT = ME.merchant; FEATURES = ME.features || {};
-  applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindAdd(); bindDrawer(); bindFilters();
+  applyLang(); bindLang(); bindMenu(); bindLogout(); bindNav(); bindAdd(); bindDrawer(); bindFilters(); bindBirthdayGifts();
   $('#sideMerchant').textContent = MERCHANT.name;
   await loadSettings();
   await showPage(initialMerchantPage());
@@ -313,6 +313,7 @@ function renderDrawer() {
     </div>
     <div class="pf-sec"><h4>⚙️ ${t('pf.prefs')}</h4>
       <div class="field"><label>${t('f.favorite')}</label><input id="eFav" value="${esc(x.favorite_item || '')}"></div>
+      <div class="field"><label>${t('f.birthday')}</label><input type="date" id="eBirthday" dir="ltr" value="${esc(String(x.birthday || '').slice(0, 10))}"></div>
       <div class="field"><label>${t('f.status')}</label><select id="eStatus">${['invited', 'active', 'inactive', 'blocked'].map(st => `<option value="${st}" ${x.status === st ? 'selected' : ''}>${t('status.' + st)}</option>`).join('')}</select></div>
     </div>
     <div class="pf-sec"><h4>🔐 ${t('pf.consents')}</h4>
@@ -386,7 +387,7 @@ async function confirmVoidStamp(stampId) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 async function refreshCurrent() { try { const r = await api('/api/merchant/customers/' + current.id); current = r.customer; renderDrawer(); } catch {} }
-async function saveProfile() { try { await api('/api/merchant/customers/' + current.id, { method: 'PATCH', body: { first_name: $('#eName').value, phone: $('#ePhone').value || null, email: $('#eEmail').value || null, favorite_item: $('#eFav').value || null, status: $('#eStatus').value, location_consent: $('#eLoc').checked, contact_consent: $('#eContact').checked } }); toast(t('toast.saved'), 'ok'); await refreshCurrent(); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }
+async function saveProfile() { try { await api('/api/merchant/customers/' + current.id, { method: 'PATCH', body: { first_name: $('#eName').value, phone: $('#ePhone').value || null, email: $('#eEmail').value || null, favorite_item: $('#eFav').value || null, birthday: $('#eBirthday').value || null, status: $('#eStatus').value, location_consent: $('#eLoc').checked, contact_consent: $('#eContact').checked } }); toast(t('toast.saved'), 'ok'); await refreshCurrent(); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }
 let stampBusy = false, redeemBusy = false;
 /* P0-4 (wave 2): a fresh crypto.randomUUID() per button press, reused ONLY when retrying the same
    unconfirmed operation (weak network). Scoped per customer so a pending key never leaks across
@@ -409,10 +410,10 @@ async function newLink() { try { await api('/api/merchant/customers/' + current.
 async function linkAction(action) { if (!current.link_id) return; try { await api('/api/merchant/card-links/' + current.link_id + '/' + action, { method: 'POST', body: {} }); toast(action === 'sent' ? t('toast.markSent') : t('toast.revoked'), 'ok'); await refreshCurrent(); } catch (e) { toast(e.message, 'bad'); } }
 async function archiveCustomer() { if (!confirm(t('drawer.archiveConfirm'))) return; try { await api('/api/merchant/customers/' + current.id, { method: 'DELETE' }); drawer('custDrawer', false); toast(t('toast.archived'), 'ok'); loadCustomers(); } catch (e) { toast(e.message, 'bad'); } }
 function bindAdd() { $('#addCustomerBtn').addEventListener('click', openAdd); $$('[data-close="addModal"]').forEach(b => b.addEventListener('click', () => modal('addModal', false))); $('#addSubmit').addEventListener('click', submitAdd); }
-function openAdd() { $('#addForm').reset(); $('#addResult').innerHTML = ''; modal('addModal', true); }
+function openAdd() { $('#addForm').reset(); $('#addResult').innerHTML = ''; if ($('#aBirthday')) $('#aBirthday').max = new Date().toISOString().slice(0, 10); modal('addModal', true); }
 async function submitAdd() {
   $('#addResult').innerHTML = '';
-  try { const r = await api('/api/merchant/customers', { method: 'POST', body: { first_name: $('#aName').value, phone: $('#aPhone').value || null, email: $('#aEmail').value || null, origin_branch_id: $('#aBranch').value || null, source: $('#aSource').value, favorite_item: $('#aFav').value || null, location_consent: $('#aLoc').checked, contact_consent: $('#aContact').checked, allow_no_contact: $('#aNoContact').checked } });
+  try { const r = await api('/api/merchant/customers', { method: 'POST', body: { first_name: $('#aName').value, phone: $('#aPhone').value || null, email: $('#aEmail').value || null, origin_branch_id: $('#aBranch').value || null, source: $('#aSource').value, favorite_item: $('#aFav').value || null, birthday: $('#aBirthday').value || null, location_consent: $('#aLoc').checked, contact_consent: $('#aContact').checked, allow_no_contact: $('#aNoContact').checked } });
     $('#addResult').innerHTML = `<div class="alert ok">${t('add.created')}</div><div class="copybox"><code>${r.link_url}</code><button class="btn xs ghost" onclick="copyText('${r.link_url}')">${t('action.copy')}</button></div>`;
     toast(t('toast.created'), 'ok'); loadCustomers();
   } catch (e) { $('#addResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
@@ -564,6 +565,25 @@ function renderCampaigns() {
   $('#campaignList').innerHTML = CAMPAIGNS.map(c => {
     const st = c.stats || {};
     const next = c.kind === 'birthday' ? t('camp.daily') : (c.next_run_at ? fmtDateTime(c.next_run_at) : '—');
+    const gt = c.gift_type || 'stamps';
+    const giftHtml = c.kind === 'birthday' ? `
+      <div style="margin-top:12px;padding:12px;background:var(--cream,#F7ECD6);border-radius:10px">
+        <h4 style="margin:0 0 10px">🎁 ${t('camp.gift')}</h4>
+        <div class="formgrid">
+          <div class="field"><label>${t('camp.giftType')}</label><select class="cGiftType" ${gated ? 'disabled' : ''}>
+            <option value="none" ${gt === 'none' ? 'selected' : ''}>${t('camp.giftNone')}</option>
+            <option value="stamps" ${gt === 'stamps' ? 'selected' : ''}>${t('camp.giftStamps')}</option>
+            <option value="dessert" ${gt === 'dessert' ? 'selected' : ''}>${t('camp.giftDessert')}</option>
+            <option value="service" ${gt === 'service' ? 'selected' : ''}>${t('camp.giftService')}</option>
+            <option value="discount" ${gt === 'discount' ? 'selected' : ''}>${t('camp.giftDiscount')}</option>
+            <option value="custom" ${gt === 'custom' ? 'selected' : ''}>${t('camp.giftCustom')}</option>
+          </select></div>
+          <div class="field cGiftLabelWrap"><label>${t('camp.giftLabel')}</label><input class="cGiftLabel" maxlength="120" value="${esc(c.gift_label || '')}" placeholder="${t('camp.giftLabelPh')}" ${gated ? 'disabled' : ''}></div>
+          <div class="field cGiftStampsWrap"><label>${t('camp.giftStampsCount')}</label><input type="number" class="cGiftStamps" min="1" max="10" value="${c.gift_stamps || 2}" ${gated ? 'disabled' : ''}></div>
+          <div class="field cGiftDaysWrap"><label>${t('camp.giftValidDays')}</label><input type="number" class="cGiftDays" min="1" max="60" value="${c.gift_valid_days || 7}" ${gated ? 'disabled' : ''}></div>
+        </div>
+        <span class="hint">${t('camp.giftHint')}</span>
+      </div>` : '';
     return `<div class="settingcard" data-c="${c.id}">
       <div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><h4>${t('camp.' + c.kind)}</h4><div class="sub">${t('camp.' + c.kind + 'D')}</div></div><label class="switch"><input type="checkbox" class="cActive" ${c.active ? 'checked' : ''} ${gated ? 'disabled' : ''}><span class="track"></span></label></div>
       <div class="formgrid" style="margin-top:12px">
@@ -571,6 +591,7 @@ function renderCampaigns() {
         <div class="field"><label>${t('camp.nextRun')}</label><div class="mono" style="padding:10px 0;font-weight:700;color:var(--green)">${next}</div></div>
       </div>
       <div class="field" style="margin-top:4px"><label>${t('camp.tpl')}</label><textarea class="cTpl" ${gated ? 'disabled' : ''}>${esc(c.message_template)}</textarea><span class="hint">${t('camp.tplHint')}</span></div>
+      ${giftHtml}
       ${st.last_run ? `<div class="mini" style="margin:8px 0">${t('camp.lastRun')}: ${fmtDateTime(c.last_run_at)} · ${t('camp.sent')} <b class="mono">${num(st.sent || 0)}</b> · ${t('camp.failed')} <b class="mono">${num(st.failed || 0)}</b> · ${t('camp.skipped')} <b class="mono">${num(st.skipped || 0)}</b> · ${t('camp.eligible')} <b class="mono">${num(st.eligible || 0)}</b></div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn cSave" ${gated ? 'disabled' : ''}>${t('action.save')}</button><button class="btn ghost cPreview" ${gated ? 'disabled' : ''}>${t('camp.preview')}</button><button class="btn gold cRun" ${gated ? 'disabled' : ''}>${t('camp.runNow')}</button></div>
       <div class="cPreviewBox" style="margin-top:10px"></div>
@@ -578,9 +599,43 @@ function renderCampaigns() {
   }).join('');
   $$('#campaignList .settingcard').forEach(card => {
     const c = CAMPAIGNS.find(x => x.id === card.dataset.c);
-    card.querySelector('.cSave').addEventListener('click', async () => { try { await api('/api/merchant/campaigns/' + c.id, { method: 'PUT', body: { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value, channel: card.querySelector('.cChannel').value } }); toast(t('toast.campSaved'), 'ok'); await loadSettings(); renderCampaigns(); } catch (e) { toast(e.message, 'bad'); } });
+    const gtSel = card.querySelector('.cGiftType');
+    if (gtSel) {
+      const updGift = () => { const v = gtSel.value;
+        card.querySelector('.cGiftStampsWrap').style.display = v === 'stamps' ? '' : 'none';
+        card.querySelector('.cGiftDaysWrap').style.display = ['dessert', 'service', 'discount', 'custom'].includes(v) ? '' : 'none';
+        card.querySelector('.cGiftLabelWrap').style.display = v === 'none' ? 'none' : ''; };
+      gtSel.addEventListener('change', updGift); updGift();
+    }
+    card.querySelector('.cSave').addEventListener('click', async () => { try {
+      const body = { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value, channel: card.querySelector('.cChannel').value };
+      if (gtSel) { body.gift_type = gtSel.value; body.gift_label = card.querySelector('.cGiftLabel').value; body.gift_stamps = Number(card.querySelector('.cGiftStamps').value) || 2; body.gift_valid_days = Number(card.querySelector('.cGiftDays').value) || 7; }
+      await api('/api/merchant/campaigns/' + c.id, { method: 'PUT', body }); toast(t('toast.campSaved'), 'ok'); await loadSettings(); renderCampaigns(); } catch (e) { toast(e.message, 'bad'); } });
     card.querySelector('.cPreview').addEventListener('click', async () => { const box = card.querySelector('.cPreviewBox'); box.innerHTML = '<div class="skeleton" style="height:60px"></div>'; try { const r = await api('/api/merchant/campaigns/' + c.id + '/preview', { method: 'POST', body: {} }); box.innerHTML = `<div class="alert ok"><b>${t('camp.previewTitle')} · ${t('camp.eligible')}: ${num(r.eligible)}</b>${(r.preview || []).map(p => `<div style="margin-top:6px;padding:8px;background:var(--cream,#F7ECD6);border-radius:8px"><b>${esc(p.name)}</b><br>${esc(p.message)}</div>`).join('') || '<div class="mini">' + t('conv.empty') + '</div>'}</div>`; } catch (e) { box.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; } });
     card.querySelector('.cRun').addEventListener('click', async () => { if (!confirm(t('camp.runConfirm'))) return; const btn = card.querySelector('.cRun'); btn.disabled = true; try { const r = await api('/api/merchant/campaigns/' + c.id + '/run', { method: 'POST', body: {} }); if (r.skipped === 'not_due') toast(t('camp.notDue'), 'warn'); else if (r.skipped === 'quiet_hours') toast(t('camp.quiet'), 'warn'); else toast(t('camp.ran') + ' · ' + t('camp.sent') + ' ' + num(r.sent || 0), 'ok'); await loadSettings(); renderCampaigns(); } catch (e) { toast(e.message, 'bad'); } finally { btn.disabled = false; } });
+  });
+  loadBirthdayGifts();
+}
+/* لوحة هدايا الميلاد: قائمة القسائم + استبدال برمز (يتحكم التاجر بالنوع من بطاقة الحملة) */
+async function loadBirthdayGifts() {
+  const box = $('#bgList'); if (!box) return;
+  try {
+    const r = await api('/api/merchant/birthday-gifts');
+    const rows = r.rows || [];
+    if (!rows.length) { box.innerHTML = `<div class="mini">${t('bg.none')}</div>`; return; }
+    const statusLabel = s => s === 'issued' ? t('bg.issued') : s === 'applied' ? t('bg.applied') : t('bg.redeemedStatus');
+    box.innerHTML = `<div class="tablewrap"><table class="data"><thead><tr><th>${t('bg.customer')}</th><th>${t('bg.gift')}</th><th>${t('bg.code')}</th><th>${t('bg.status')}</th><th>${t('bg.expires')}</th></tr></thead><tbody>${rows.map(g => `<tr><td class="name">${esc(g.customer_name || '—')}</td><td>${esc(g.gift_label || g.gift_type)}</td><td class="mono">${g.code ? esc(g.code) : '—'}</td><td><span class="badge ${g.status === 'redeemed' ? 'neutral' : 'ok'}">${statusLabel(g.status)}</span></td><td class="mini">${g.expires_at ? fmtDate(g.expires_at) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+function bindBirthdayGifts() {
+  const btn = $('#bgRedeem'); if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const code = ($('#bgCode').value || '').trim();
+    if (!code) { toast(t('bg.enterCode'), 'warn'); return; }
+    btn.disabled = true;
+    try { await api('/api/merchant/birthday-gifts/redeem', { method: 'POST', body: { code } }); toast(t('bg.redeemed'), 'ok'); $('#bgCode').value = ''; loadBirthdayGifts(); }
+    catch (e) { toast(e.message, 'bad'); }
+    finally { btn.disabled = false; }
   });
 }
 async function loadCampChannels() {

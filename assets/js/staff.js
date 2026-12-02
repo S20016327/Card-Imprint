@@ -8,6 +8,12 @@ async function init() {
   $('#stMerchant').textContent = STAFF.merchant ? STAFF.merchant.name : '—';
   $('#stLabel').textContent = STAFF.label || t('staff.badge');
   $('#stSearch').addEventListener('input', debounce(doSearch, 300));
+  $('#stBgRedeem')?.addEventListener('click', async () => {
+    const code = ($('#stBgCode').value || '').trim();
+    if (!code) { toast(t('bg.enterCode'), 'warn'); return; }
+    try { await api('/api/staff/birthday-gifts/redeem', { method: 'POST', body: { code } }); toast(t('bg.redeemed'), 'ok'); $('#stBgCode').value = ''; }
+    catch (e) { toast(e.message, 'bad'); }
+  });
   await loadToday();
 }
 function bindTheme() {

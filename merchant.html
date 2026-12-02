@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=42">
-<link rel="stylesheet" href="/assets/css/skin.css?v=42">
-<link rel="stylesheet" href="/assets/css/geo.css?v=42">
+<link rel="stylesheet" href="/assets/css/console.css?v=43">
+<link rel="stylesheet" href="/assets/css/skin.css?v=43">
+<link rel="stylesheet" href="/assets/css/geo.css?v=43">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=42"></script>
+<script src="/assets/js/skin.js?v=43"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -226,6 +226,15 @@
         <div id="campaignGate"></div>
         <div id="campChannels" style="margin-bottom:16px"></div>
         <div id="campaignList"></div>
+        <div class="settingcard" style="margin-top:18px">
+          <h4 data-i18n="bg.title">هدايا الميلاد</h4>
+          <div class="sub" data-i18n="bg.sub">قسائم هدايا الميلاد الصادرة لعملائك — استبدلها عند الكاشير</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+            <input id="bgCode" dir="ltr" data-i18n-ph="bg.codePh" placeholder="أدخل رمز الهدية BD-XXXXXX" style="flex:1;min-width:200px">
+            <button class="btn gold" id="bgRedeem" data-i18n="bg.redeemBtn">استبدال</button>
+          </div>
+          <div id="bgList"></div>
+        </div>
       </section>
 
       <!-- TEAM -->
@@ -366,6 +375,7 @@
         <div class="field"><label data-i18n="add.branch">الفرع</label><select id="aBranch"></select></div>
         <div class="field"><label data-i18n="add.source">المصدر</label><select id="aSource"><option value="manual" data-i18n="source.manual">يدوي</option><option value="pos" data-i18n="source.pos">كاشير</option><option value="qr" data-i18n="source.qr">QR</option><option value="nfc" data-i18n="source.nfc">NFC</option><option value="import" data-i18n="source.import">استيراد</option></select></div>
         <div class="field"><label data-i18n="f.favorite">المفضّل</label><input type="text" id="aFav" maxlength="60" data-i18n-ph="add.favPh" placeholder="مثال: V60"></div>
+        <div class="field"><label data-i18n="add.birthday">تاريخ الميلاد (اختياري — لهدية عيد الميلاد)</label><input type="date" id="aBirthday" dir="ltr"></div>
       </div>
       <label class="check" style="margin-bottom:8px"><input type="checkbox" id="aLoc"><span data-i18n="add.loc">موافقة الموقع (الدائرة الذكية)</span></label>
       <label class="check" style="margin-bottom:8px"><input type="checkbox" id="aContact"><span data-i18n="add.contact">موافقة التواصل (المناسبات)</span></label>
@@ -398,9 +408,9 @@
   <div class="ft"><button class="btn" id="mtTicketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="mtTicketDCloseTicket" data-i18n="tickets.closeTicket">إغلاق التذكرة</button><button class="btn ghost" id="mtTicketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=42"></script>
-<script src="/assets/js/geo.js?v=42"></script>
-<script src="/assets/js/merchant.js?v=42"></script>
-<script src="/assets/js/monitor.js?v=42"></script>
+<script src="/assets/js/console.js?v=43"></script>
+<script src="/assets/js/geo.js?v=43"></script>
+<script src="/assets/js/merchant.js?v=43"></script>
+<script src="/assets/js/monitor.js?v=43"></script>
 </body>
 </html>

@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -435,6 +435,17 @@ function normPhone(v) {
   return p;
 }
 function normEmail(v) { if (!v) return null; const e = String(v).trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { const err = new Error('البريد غير صالح'); err.status = 400; throw err; } return e; }
+/* تاريخ الميلاد: اختياري، بصيغة YYYY-MM-DD، ليس مستقبليًا ولا أقدم من 1900. يُخزّن كتاريخ ويُطابق باليوم/الشهر فقط للحملة. */
+function normBirthday(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const s = String(v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) { const e = new Error('تاريخ الميلاد غير صالح (YYYY-MM-DD)'); e.status = 400; throw e; }
+  const d = new Date(s + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) { const e = new Error('تاريخ الميلاد غير صالح'); e.status = 400; throw e; }
+  const y = d.getUTCFullYear();
+  if (y < 1900 || s > riyadhDateStr()) { const e = new Error('تاريخ الميلاد خارج النطاق المسموح'); e.status = 400; throw e; }
+  return s;
+}
 function cleanSearch(q) { return String(q || '').replace(/[(),*\\]/g, '').trim().slice(0, 80); }
 function searchOr(q) {
   /* مسح QR الكرت: القيمة هي معرّف الكرت (UUID) — يطابق مباشرة بلا بحث نصي. */
@@ -713,6 +724,47 @@ async function eligibleCustomers(mid, c, todayStr) {
   }
   return list;
 }
+/* ----- هدية الميلاد: يتحكم التاجر بالنوع (none/stamps/dessert/service/discount/custom) ----- */
+function birthdayGiftLabel(c) {
+  if (!c || c.gift_type === 'none') return '';
+  const custom = String(c.gift_label || '').trim();
+  if (c.gift_type === 'stamps') return custom || `${c.gift_stamps || 2} أختام إضافية في يوم ميلادك ☕`;
+  if (custom) return custom;
+  return ({ dessert: 'حلا هدية 🍰', service: 'خدمة هدية 🎁', discount: 'بطاقة خصم 🎟️', custom: 'هدية عيد الميلاد 🎁' })[c.gift_type] || 'هدية عيد الميلاد 🎁';
+}
+const birthdayCode = () => 'BD-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+/* إصدار قسيمة فريدة للأنواع غير الختمية — مرة واحدة سنويًا (unique customer_id+year)، ذرّي عبر منع التكرار. */
+async function issueBirthdayVoucher(mid, c, x, today) {
+  if (!['dessert', 'service', 'discount', 'custom'].includes(c.gift_type)) return null;
+  const year = Number(today.slice(0, 4));
+  const existing = await one(`birthday_gifts?customer_id=eq.${x.id}&year=eq.${year}&select=*`);
+  if (existing && existing.length) return existing[0];
+  const expires = new Date(new Date(today + 'T00:00:00Z').getTime() + (c.gift_valid_days || 7) * DAY_MS).toISOString();
+  try {
+    return (await one('birthday_gifts', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, customer_id: x.id, card_id: x.card_id || null, campaign_id: c.id, year, gift_type: c.gift_type, gift_label: birthdayGiftLabel(c), code: birthdayCode(), status: 'issued', expires_at: expires } }))[0];
+  } catch (e) { if (String(e.details && e.details.code) === '23505') { const r = await one(`birthday_gifts?customer_id=eq.${x.id}&year=eq.${year}&select=*`); return r && r[0]; } throw e; }
+}
+function birthdayGiftSuffix(c, gift) {
+  if (!c || c.kind !== 'birthday' || c.gift_type === 'none') return '';
+  const label = birthdayGiftLabel(c);
+  if (c.gift_type === 'stamps') return `\n🎁 ${label} — تُضاف تلقائيًا عند أول ختم في يوم ميلادك.`;
+  if (gift && gift.code) return `\n🎁 ${label}\nرمز الهدية: ${gift.code}\nصالح حتى ${String(gift.expires_at || '').slice(0, 10)} — أظهره عند الكاشير لاستبدال هديتك.`;
+  return `\n🎁 ${label} — تصدر قسيمته في يوم ميلادك.`;
+}
+/* استبدال قسيمة هدية الميلاد (كاشير/تاجر) — ذرّي: الشرط status=issued داخل التحديث يمنع الاستبدال المزدوج. */
+async function redeemBirthdayGift(mid, code, actor) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return { status: 400, body: { error: 'أدخل رمز الهدية' } };
+  const rows = await scoped(mid, `birthday_gifts?merchant_id=eq.${mid}&code=eq.${encodeURIComponent(clean)}&select=*`);
+  const g = rows && rows[0];
+  if (!g) return { status: 404, body: { error: 'رمز الهدية غير موجود' } };
+  if (g.status === 'redeemed') return { status: 409, body: { error: 'هذه الهدية استُبدلت مسبقًا', gift: g } };
+  if (g.status === 'applied') return { status: 409, body: { error: 'هدية الأختام تُطبّق تلقائيًا عند الختم', gift: g } };
+  if (g.expires_at && new Date(g.expires_at) < new Date()) return { status: 410, body: { error: 'انتهت صلاحية هذه الهدية', gift: g } };
+  const upd = await scoped(mid, `birthday_gifts?id=eq.${g.id}&merchant_id=eq.${mid}&status=eq.issued`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'redeemed', redeemed_at: new Date().toISOString(), redeemed_by: actor } });
+  if (!upd || !upd.length) return { status: 409, body: { error: 'تعذر الاستبدال (ربما استُبدلت للتو)' } };
+  return { status: 200, body: { ok: true, gift: upd[0] } };
+}
 async function runCampaign(mid, c, { dryRun = false, force = false } = {}) {
   const today = riyadhDateStr();
   const due = c.kind === 'birthday' ? true : campaignDueToday(c, today);
@@ -723,13 +775,19 @@ async function runCampaign(mid, c, { dryRun = false, force = false } = {}) {
   const mName = (await merchantOr404(mid)).name;
   const result = { ok: true, today, campaign_id: c.id, kind: c.kind, eligible: customers.length, sent: 0, failed: 0, skipped: 0, dry_run: dryRun, channels, deliveries: [] };
   if (dryRun) {
-    result.preview = customers.slice(0, 3).map(x => ({ name: x.first_name, message: renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item }) }));
+    result.preview = customers.slice(0, 3).map(x => ({ name: x.first_name, message: renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item }) + birthdayGiftSuffix(c, null) }));
+    result.gift = c.kind === 'birthday' ? { type: c.gift_type, label: birthdayGiftLabel(c) } : null;
     result.next_run_at = nextRunAt(c);
     return result;
   }
+  /* إصدار قسائم هدية الميلاد للأنواع غير الختمية قبل التوصيل (مرة سنويًا، ذرّي). هدية الأختام تُطبّق تلقائيًا عند الختم. */
+  const giftByCustomer = {};
+  if (c.kind === 'birthday' && ['dessert', 'service', 'discount', 'custom'].includes(c.gift_type)) {
+    for (const x of customers) { try { const g = await issueBirthdayVoucher(mid, c, x, today); if (g) giftByCustomer[x.id] = g; } catch (e) { /* لا يفشل التشغيل إن تعذر إصدار قسيمة */ } }
+  }
   const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
   for (const x of customers) {
-    const msg = renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item });
+    const msg = renderTpl(c.message_template, { name: x.first_name, remaining: Math.max((x.stamps_required || 8) - (x.stamps_count || 0), 0), reward: x.reward_text, item: x.favorite_item }) + birthdayGiftSuffix(c, giftByCustomer[x.id] || null);
     let channel = c.channel || 'auto';
     let status = 'skipped', error = null;
     /* سقف PDPL: إشعار واحد أسبوعيًا لكل عميل عبر كل الحملات */
@@ -1339,7 +1397,7 @@ async function api(req, res, u) {
       const origin_branch_id = b.origin_branch_id || null;
       const cust = (await scoped(mid, 'customers', { method: 'POST', prefer: 'return=representation', body: {
         merchant_id: mid, first_name, phone, email, phone_hash, origin_branch_id,
-        favorite_item: b.favorite_item || null, birthday: b.birthday || null,
+        favorite_item: b.favorite_item || null, birthday: normBirthday(b.birthday),
         location_consent: !!b.location_consent, contact_consent: !!b.contact_consent, push_consent: !!b.location_consent,
         source: b.source || 'manual', status: 'invited'
       } }))[0];
@@ -1358,7 +1416,8 @@ async function api(req, res, u) {
       guardCsrf(req); const cid = m[1]; const existing = await customerRow(mid, cid); if (!existing) return json(res, 404, { error: 'العميل غير موجود' });
       const b = method === 'DELETE' ? { status: 'deleted' } : await readBody(req);
       const patch = {};
-      for (const k of ['first_name', 'favorite_item', 'birthday', 'status', 'source', 'origin_branch_id']) if (b[k] !== undefined) patch[k] = b[k] || null;
+      for (const k of ['first_name', 'favorite_item', 'status', 'source', 'origin_branch_id']) if (b[k] !== undefined) patch[k] = b[k] || null;
+      if (b.birthday !== undefined) patch.birthday = normBirthday(b.birthday);
       if (b.first_name !== undefined) patch.first_name = String(b.first_name).trim().slice(0, 80);
       if (b.phone !== undefined) { const ph = normPhone(b.phone); patch.phone = ph; patch.phone_hash = ph ? sha256(`${mid}:${ph}`) : null; }
       if (b.email !== undefined) patch.email = normEmail(b.email);
@@ -1466,6 +1525,14 @@ async function api(req, res, u) {
       const b = await readBody(req); const patch = {}; if (b.active !== undefined) patch.active = !!b.active; if (b.message_template !== undefined) patch.message_template = String(b.message_template);
       if (b.channel !== undefined && ['auto', 'whatsapp', 'email'].includes(b.channel)) patch.channel = b.channel;
       if (b.schedule !== undefined && typeof b.schedule === 'object') patch.schedule = b.schedule;
+      /* تهيئة هدية الميلاد يتحكم بها التاجر: النوع + الوصف + عدد الأختام + مدة صلاحية القسيمة */
+      if (b.gift_type !== undefined) {
+        if (!['none', 'stamps', 'dessert', 'service', 'discount', 'custom'].includes(b.gift_type)) return json(res, 400, { error: 'نوع الهدية غير صالح' });
+        patch.gift_type = b.gift_type;
+      }
+      if (b.gift_label !== undefined) patch.gift_label = String(b.gift_label || '').trim().slice(0, 120) || null;
+      if (b.gift_stamps !== undefined) { const n = Number(b.gift_stamps); if (!Number.isInteger(n) || n < 1 || n > 10) return json(res, 400, { error: 'عدد أختام الهدية بين 1 و10' }); patch.gift_stamps = n; }
+      if (b.gift_valid_days !== undefined) { const n = Number(b.gift_valid_days); if (!Number.isInteger(n) || n < 1 || n > 60) return json(res, 400, { error: 'صلاحية القسيمة بين 1 و60 يومًا' }); patch.gift_valid_days = n; }
       const existing = await scoped(mid, `campaigns?merchant_id=eq.${mid}&id=eq.${m[1]}&select=*`);
       if (!existing.length) return json(res, 404, { error: 'الحملة غير موجودة' });
       const merged = { ...existing[0], ...patch };
@@ -1524,6 +1591,23 @@ async function api(req, res, u) {
       const b = await readBody(req).catch(() => ({}));
       const out = await runCampaign(mid, c, { dryRun: m[2] === 'preview', force: !!b.force });
       return json(res, 200, out);
+    }
+    /* ----- هدايا الميلاد: قائمة + استبدال قسيمة برمزها (يتحكم التاجر بالنوع من الحملة) ----- */
+    if (p === '/api/merchant/birthday-gifts' && method === 'GET') {
+      const status = u.searchParams.get('status');
+      let q = `birthday_gifts?merchant_id=eq.${mid}&select=*&order=issued_at.desc&limit=100`;
+      if (status && ['issued', 'applied', 'redeemed'].includes(status)) q += `&status=eq.${status}`;
+      const rows = await scoped(mid, q);
+      const ids = [...new Set((rows || []).map(r => r.customer_id))];
+      const custs = ids.length ? await scoped(mid, `customers?merchant_id=eq.${mid}&id=in.(${ids.join(',')})&select=id,first_name`) : [];
+      const cmap = {}; for (const cu of custs || []) cmap[cu.id] = cu.first_name;
+      return json(res, 200, { rows: (rows || []).map(r => ({ ...r, customer_name: cmap[r.customer_id] || null })) });
+    }
+    if (p === '/api/merchant/birthday-gifts/redeem' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const r = await redeemBirthdayGift(mid, b.code, `merchant:${s.sub}`);
+      if (r.status === 200) await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'birthday_gift_redeem', entity: 'birthday_gifts', entity_id: r.body.gift.id, merchant_id: mid, details: { code: r.body.gift.code, gift_type: r.body.gift.gift_type } } }).catch(() => {});
+      return json(res, r.status, r.body);
     }
     /* ===== الدفعة 3: الذكاء والتكامل (بوابة المتجر) ===== */
     /* --- ربط الكاشير/المتجر --- */
@@ -2581,6 +2665,12 @@ async function api(req, res, u) {
     if (p === '/api/staff/redemptions' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const r = await applyRedemption(mid, b, req); return json(res, r.status, r.body);
     }
+    if (p === '/api/staff/birthday-gifts/redeem' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const r = await redeemBirthdayGift(mid, b.code, `staff:${s.sub}`);
+      if (r.status === 200) await one('audit_log', { method: 'POST', body: { actor: `staff:${s.sub}`, action: 'birthday_gift_redeem', entity: 'birthday_gifts', entity_id: r.body.gift.id, merchant_id: mid, details: { code: r.body.gift.code, gift_type: r.body.gift.gift_type } } }).catch(() => {});
+      return json(res, r.status, r.body);
+    }
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -2764,7 +2854,9 @@ async function api(req, res, u) {
       const card = rows && rows[0]; if (!card) return json(res, 404, { error: 'الكرت غير موجود' });
       const b = await readBody(req);
       if (m[2] === 'consent') {
-        await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+        const patch = { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent };
+        if (b.birthday !== undefined) patch.birthday = normBirthday(b.birthday); /* العميل يضيف/يعدّل ميلاده من التطبيق */
+        await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: patch });
       } else {
         const now = new Date().toISOString();
         await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: { status: 'active', activated_at: now } });
@@ -2818,7 +2910,15 @@ async function api(req, res, u) {
       } catch {}
       const extras = await cardWalletExtras(card.merchant_id, { card_id: card.card_id, first_name: card.first_name, stamps_count: card.stamps_count, stamps_required: card.stamps_required, reward_text: card.reward_text });
       let viral = {}; try { const mm = await merchantOr404(card.merchant_id); const ff = await featuresFor(mm.plan, mm.id); viral = { gift_stamps: !!ff.gift_stamps, group_challenges: !!ff.group_challenges, referrals: !!ff.referrals, rewards_market: !!ff.rewards_market }; } catch {}
-      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, viral_features: viral, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      /* هدية الميلاد النشطة لهذا العام (قسيمة issued أو أختام applied) — تظهر للعميل في كرته. */
+      let birthday_gift = null;
+      try {
+        const yr = Number(riyadhDateStr().slice(0, 4));
+        const bg = await one(`birthday_gifts?customer_id=eq.${card.customer_id}&year=eq.${yr}&select=*&limit=1`);
+        const g = bg && bg[0];
+        if (g && g.status !== 'redeemed' && (!g.expires_at || new Date(g.expires_at) >= new Date())) birthday_gift = g;
+      } catch {}
+      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     /* ===== الدفعة 2: النمو الفيروسي (تطبيق العميل) ===== */
     const custCard = async (cs, id) => { const r = await one(`customer_wallet?card_id=eq.${id}&${custFilter(cs)}&select=*`); return r && r[0]; };
@@ -3133,11 +3233,14 @@ async function api(req, res, u) {
       let cust = null;
       if (phone_hash) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&phone_hash=eq.${phone_hash}&select=*`); cust = ex && ex[0]; }
       if (!cust && email) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&email=ilike.${encodeURIComponent(email)}&select=*`); cust = ex && ex[0]; }
+      const birthday = normBirthday(b.birthday);
       if (!cust) {
-        cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, first_name, phone, email, phone_hash, origin_branch_id: branch.id, location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent, source: 'self_signup', status: 'invited' } }))[0];
+        cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, first_name, phone, email, phone_hash, origin_branch_id: branch.id, birthday, location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent, source: 'self_signup', status: 'invited' } }))[0];
         await one('wallet_cards', { method: 'POST', body: { merchant_id: merchant.id, program_id: program.id, customer_id: cust.id, origin_branch_id: branch.id } });
       } else {
-        await sb(`customers?id=eq.${cust.id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+        const patch = { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent };
+        if (birthday) patch.birthday = birthday; /* لا نمسح تاريخًا موجودًا إن لم يُرسل */
+        await sb(`customers?id=eq.${cust.id}`, { method: 'PATCH', body: patch });
         const cards = await one(`wallet_cards?customer_id=eq.${cust.id}&select=id`); if (!cards.length) await one('wallet_cards', { method: 'POST', body: { merchant_id: merchant.id, program_id: program.id, customer_id: cust.id, origin_branch_id: branch.id } });
       }
       await sb(`card_links?customer_id=eq.${cust.id}&status=eq.active`, { method: 'PATCH', body: { status: 'revoked' } });
