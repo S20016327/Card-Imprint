@@ -800,8 +800,21 @@ function renderMerchantDrawer() {
   loadProviderBranches(); loadCardArt();
   $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdFeatures').innerHTML = '<div class="skeleton" style="height:60px"></div>';
-  $('#mdAccess').innerHTML = `<div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
+  $('#mdAccess').innerHTML = `
+    <div class="sectiontitle">${t('md.credsTitle')}</div>
+    <div class="mini" style="margin-bottom:10px">${t('md.credsSub')}</div>
+    <div id="mdCredsState" class="mini" style="margin-bottom:10px"><div class="skeleton" style="height:20px"></div></div>
+    <div class="formgrid">
+      <div class="field"><label>${t('md.credsEmail')}</label><input type="email" id="mdCredEmail" dir="ltr" placeholder="merchant@store.com" autocomplete="off"></div>
+      <div class="field"><label>${t('md.credsPassword')}</label><input type="password" id="mdCredPassword" dir="ltr" autocomplete="new-password" placeholder="${t('md.credsPasswordPh')}"></div>
+    </div>
+    <button class="btn" id="mdCredSave">${t('md.credsSave')}</button>
+    <div id="mdCredResult" style="margin-top:10px"></div>
+    <div class="sectiontitle" style="margin-top:22px">${t('md.codeTitle')}</div>
+    <div class="alert warn">${t('md.reissueNote')}</div><button class="btn gold" id="mdReissue" style="margin-top:12px">${t('md.reissue')}</button><div id="mdCode" style="margin-top:12px"></div>`;
   $('#mdReissue').addEventListener('click', reissueCode);
+  $('#mdCredSave').addEventListener('click', saveMerchantCredentials);
+  loadMerchantCredentials();
   if (x.archived) {
     $('#mdActions').innerHTML = `<button class="btn gold" id="mdRestore">♻️ ${t('md.restore')}</button><div style="flex:1"></div><button class="btn ghost" id="mdCloseFt">${t('action.close')}</button>`;
     $('#mdRestore').addEventListener('click', restoreMerchant);
@@ -817,6 +830,29 @@ async function toggleSuspend() { const next = CURRENT.status === 'suspended' ? '
 async function archiveMerchant() { if (!confirm(t('md.archiveConfirm'))) return; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'DELETE' }); toast(t('toast.merchantArchived'), 'ok'); drawer('mDrawer', false); CURRENT = null; loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
 async function restoreMerchant() { if (!confirm(t('md.restoreConfirm'))) return; try { const r = await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { archived_at: null } }); toast(t('toast.merchantRestored'), 'ok'); await reloadCurrent(); loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
 async function reissueCode() { try { const r = await api('/api/provider/merchants/' + CURRENT.id + '/access-code', { method: 'POST', body: {} }); $('#mdCode').innerHTML = `<div class="alert ok">${t('md.newCode')}</div><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>`; } catch (e) { toast(e.message, 'bad'); } }
+/* بيانات دخول التاجر بالبريد+كلمة السر — إضافة بجانب الرمز، وأي تعديل يُبطل الجلسات القديمة */
+async function loadMerchantCredentials() {
+  try {
+    const r = await api('/api/provider/merchants/' + CURRENT.id + '/credentials');
+    if (!$('#mdCredEmail')) return; /* الدرج أُغلق/أعيد رسمه */
+    $('#mdCredEmail').value = r.email || '';
+    $('#mdCredsState').innerHTML = r.email
+      ? `${t('md.credsCurrent')} <b dir="ltr">${esc(r.email)}</b> · ${r.has_password ? badge(t('md.credsHasPassword'), 'ok') : badge(t('md.credsNoPassword'), 'neutral')}`
+      : `<span class="muted">${t('md.credsNone')}</span>`;
+  } catch (e) { if ($('#mdCredsState')) $('#mdCredsState').innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+}
+async function saveMerchantCredentials() {
+  const email = $('#mdCredEmail').value.trim(), password = $('#mdCredPassword').value;
+  if (!email && !password) { toast(t('md.credsNeedOne'), 'warn'); return; }
+  if (password && password.length < 8) { toast(t('ob.credsMin'), 'bad'); return; }
+  const body = {}; if (email) body.email = email; if (password) body.password = password;
+  try {
+    const r = await api('/api/provider/merchants/' + CURRENT.id + '/credentials', { method: 'POST', body });
+    $('#mdCredPassword').value = '';
+    $('#mdCredResult').innerHTML = `<div class="alert ok">${t('md.credsSaved')}</div>` + (r.access_code ? `<div class="copybox" style="margin-top:8px"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div>` : '');
+    toast(t('md.credsSaved'), 'ok'); loadMerchantCredentials();
+  } catch (e) { toast(e.message, 'bad'); }
+}
 async function loadMerchantCustomers() {
   const r = await api('/api/provider/merchants/' + CURRENT.id + '/customers');
   $('#mdCustomers').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:520px"><thead><tr><th>${t('f.name')}</th><th>${t('th.status')}</th><th>${t('th.tier')}</th><th>${t('th.stamps')}</th><th>${t('th.source')}</th></tr></thead><tbody>${r.rows.map(c => `<tr><td class="name">${esc(c.first_name)}</td><td>${statusBadge(c.status)}</td><td>${tierBadge(c.tier)}</td><td class="mono">${num(c.stamps_count)}</td><td class="mini">${esc(sourceLabel(c.source))}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${t('md.noCustomers')}</div></td></tr>`}</tbody></table></div>`;
@@ -872,8 +908,12 @@ async function submitOnboard(e) {
   if (!$('#obCity').value.trim()) { $('#obResult').innerHTML = `<div class="alert bad">${t('geo.needCity')}</div>`; return; }
   const g = obPicker ? obPicker.get() : {};
   if (g.lat == null || g.lng == null || (obPicker && !obPicker.validate())) { $('#obResult').innerHTML = `<div class="alert bad">${t('geo.needLoc')}</div>`; return; }
-  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value.trim(), lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m, provider_notes: $('#obNotes').value || null } });
+  const obEmail = $('#obEmail').value.trim(), obPassword = $('#obPassword').value;
+  if ((obEmail || obPassword) && (!obEmail || !obPassword)) { $('#obResult').innerHTML = `<div class="alert bad">${t('ob.credsBoth')}</div>`; return; }
+  if (obPassword && obPassword.length < 8) { $('#obResult').innerHTML = `<div class="alert bad">${t('ob.credsMin')}</div>`; return; }
+  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value.trim(), lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m, provider_notes: $('#obNotes').value || null, email: obEmail || null, password: obPassword || null } });
     $('#obResult').innerHTML = `<div class="alert ok">${t('ob.created')}</div>
+      ${r.login_email ? `<div class="field"><label>${t('ob.loginEmail')}</label><div class="copybox"><code>${esc(r.login_email)}</code><button class="btn xs ghost" onclick="copyText('${esc(r.login_email)}')">${t('action.copy')}</button></div><span class="hint">${t('ob.loginEmailHint')}</span></div>` : ''}
       <div class="field"><label>${t('ob.code')}</label><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div></div>
       <div class="field"><label>${t('ob.joinLink')}</label><div class="copybox"><code>${r.join_url}</code><button class="btn xs ghost" onclick="copyText('${r.join_url}')">${t('action.copy')}</button></div></div>`;
     $('#obForm').reset(); if (obPicker) obPicker.reset(); toast(t('toast.onboarded'), 'ok');

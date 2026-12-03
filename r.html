@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="rf.title">دعوة صديق · بصمة إبداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=44">
-<link rel="stylesheet" href="/assets/css/skin.css?v=44">
+<link rel="stylesheet" href="/assets/css/portal.css?v=45">
+<link rel="stylesheet" href="/assets/css/skin.css?v=45">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=44"></script>
+<script src="/assets/js/skin.js?v=45"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -28,6 +28,7 @@
           <div class="field"><label data-i18n="rf.phone">الجوال</label><input type="tel" id="rPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
           <div class="field"><label data-i18n="rf.email">البريد</label><input type="email" id="rEmail" dir="ltr" placeholder="name@example.com"></div>
         </div>
+        <div class="field"><label data-i18n="rf.birthday">🎂 تاريخ الميلاد (اختياري — لهدية عيد ميلادك)</label><input type="date" id="rBirthday" dir="ltr"><span class="hint" data-i18n="rf.birthdayHint">نستخدمه لنرسل لك هدية في يوم ميلادك فقط.</span></div>
         <button class="btn block" type="submit" id="rSubmit" data-i18n="rf.submit">انضمام وإنشاء كرتي</button>
       </form>
     </div>
@@ -35,11 +36,12 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=44"></script>
+<script src="/assets/js/shared.js?v=45"></script>
 <script>
 applyLang(); bindLang();
 const code = location.pathname.split('/').filter(Boolean).pop();
 let REF = null;
+if ($('#rBirthday')) $('#rBirthday').max = new Date().toISOString().slice(0, 10);
 function renderRef() {
   if (!REF) return;
   $('#rMerchant').textContent = REF.merchant.name;
@@ -64,7 +66,7 @@ async function load() {
 $('#rForm').addEventListener('submit', async e => {
   e.preventDefault(); $('#rAlert').innerHTML = ''; $('#rSubmit').disabled = true;
   try {
-    const r = await api(`/api/public/ref/${code}/join`, { method: 'POST', body: { first_name: $('#rName').value, phone: $('#rPhone').value, email: $('#rEmail').value } });
+    const r = await api(`/api/public/ref/${code}/join`, { method: 'POST', body: { first_name: $('#rName').value, phone: $('#rPhone').value, email: $('#rEmail').value, birthday: $('#rBirthday').value || null } });
     toast(t('rf.done'), 'ok');
     setTimeout(() => { location.href = r.redirect; }, 700);
   } catch (err) { $('#rAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; $('#rSubmit').disabled = false; }

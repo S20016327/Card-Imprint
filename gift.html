@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="gf.title">هدية ختم · بصمة إبداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=44">
-<link rel="stylesheet" href="/assets/css/skin.css?v=44">
+<link rel="stylesheet" href="/assets/css/portal.css?v=45">
+<link rel="stylesheet" href="/assets/css/skin.css?v=45">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=44"></script>
+<script src="/assets/js/skin.js?v=45"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -28,6 +28,7 @@
           <div class="field"><label data-i18n="gf.phone">الجوال</label><input type="tel" id="gPhone" dir="ltr" placeholder="05xxxxxxxx"></div>
           <div class="field"><label data-i18n="gf.email">البريد</label><input type="email" id="gEmail" dir="ltr" placeholder="name@example.com"></div>
         </div>
+        <div class="field"><label data-i18n="gf.birthday">🎂 تاريخ الميلاد (اختياري — لهدية عيد ميلادك)</label><input type="date" id="gBirthday" dir="ltr"><span class="hint" data-i18n="gf.birthdayHint">نستخدمه لنرسل لك هدية في يوم ميلادك فقط.</span></div>
         <button class="btn block" type="submit" id="gSubmit" data-i18n="gf.submit">استلام وإنشاء كرتي</button>
       </form>
     </div>
@@ -35,11 +36,12 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=44"></script>
+<script src="/assets/js/shared.js?v=45"></script>
 <script>
 applyLang(); bindLang();
 const token = location.pathname.split('/').filter(Boolean).pop();
 let GIFT = null;
+if ($('#gBirthday')) $('#gBirthday').max = new Date().toISOString().slice(0, 10);
 function renderGift() {
   if (!GIFT) return;
   $('#gMerchant').textContent = GIFT.merchant.name;
@@ -66,7 +68,7 @@ async function load() {
 $('#gForm').addEventListener('submit', async e => {
   e.preventDefault(); $('#gAlert').innerHTML = ''; $('#gSubmit').disabled = true;
   try {
-    const r = await api(`/api/public/gift/${token}/accept`, { method: 'POST', body: { first_name: $('#gName').value, phone: $('#gPhone').value, email: $('#gEmail').value } });
+    const r = await api(`/api/public/gift/${token}/accept`, { method: 'POST', body: { first_name: $('#gName').value, phone: $('#gPhone').value, email: $('#gEmail').value, birthday: $('#gBirthday').value || null } });
     toast(t('gf.done'), 'ok');
     setTimeout(() => { location.href = r.redirect; }, 700);
   } catch (err) { $('#gAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; $('#gSubmit').disabled = false; }

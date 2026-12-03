@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -864,7 +864,8 @@ async function maybeRewardReferral(mid, customerId, cardId) {
 }
 
 /* إنشاء/إيجاد عميل + كرت لروابط الإهداء/الإحالة العامة (مثل التسجيل الذاتي) */
-async function viralEnsureCard(mid, firstName, phone, email, source) {
+async function viralEnsureCard(mid, firstName, phone, email, source, birthday) {
+  const bd = normBirthday(birthday); /* تاريخ الميلاد اختياري — يُجمع عند تسجيل العميل عبر الهدية/الإحالة */
   const merchant = await merchantOr404(mid);
   const programs = await one(`loyalty_programs?merchant_id=eq.${mid}&select=*&order=created_at.asc&limit=1`);
   const program = programs && programs[0]; if (!program) { const e = new Error('لا يوجد برنامج ولاء'); e.status = 400; throw e; }
@@ -877,7 +878,10 @@ async function viralEnsureCard(mid, firstName, phone, email, source) {
   let isNew = false;
   if (!cust) {
     isNew = true;
-    cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, first_name: firstName, phone, email, phone_hash, origin_branch_id: branch ? branch.id : null, source, status: 'active', activated_at: new Date().toISOString() } }))[0];
+    cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, first_name: firstName, phone, email, phone_hash, origin_branch_id: branch ? branch.id : null, birthday: bd, source, status: 'active', activated_at: new Date().toISOString() } }))[0];
+  } else if (bd && !cust.birthday) {
+    /* عميل قائم بلا ميلاد مسجّل أدخل ميلاده بنفسه في النموذج → نعبّئه فقط، ولا نستبدل قيمة موجودة أبدًا */
+    cust = (await one(`customers?id=eq.${cust.id}`, { method: 'PATCH', prefer: 'return=representation', body: { birthday: bd } }))[0] || cust;
   }
   let cards = await one(`wallet_cards?customer_id=eq.${cust.id}&select=*`);
   let card = cards && cards[0];
@@ -2299,6 +2303,15 @@ async function api(req, res, u) {
       const obCity = String(b.city || '').trim();
       if (!obCity) return json(res, 400, { error: 'المدينة مطلوبة' });
       const obGeo = parseGeoBody(b, { required: true }); if (obGeo.error) return json(res, 400, { error: obGeo.error });
+      /* دخول التاجر بالبريد+كلمة السر (اختياري — إضافة بجانب رمز الدخول، لا استغناء عنه). يُتحقق قبل إنشاء أي سجل. */
+      const obEmail = b.email ? normEmail(b.email) : null;
+      const obPassword = String(b.password || '');
+      if (obEmail || obPassword) {
+        if (!obEmail || !obPassword) return json(res, 400, { error: 'أدخل البريد وكلمة المرور معًا، أو اتركهما فارغين' });
+        if (obPassword.length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' });
+        const exAcc = await one(`portal_accounts?email=ilike.${encodeURIComponent(obEmail)}&select=id`);
+        if (exAcc && exAcc.length) return json(res, 409, { error: 'البريد مستخدم مسبقًا' });
+      }
       const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
       await logAccountEvent(merchant.id, 'trial_started', `provider:${ps.sub}`, null, { plan, source: 'manual_onboard' });
       const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, ...obGeo.geo } }))[0];
@@ -2311,8 +2324,9 @@ async function api(req, res, u) {
         { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
       ] });
       const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
-      await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: name, access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : name } });
-      return json(res, 201, { merchant, branch, access_code: code, join_url: `${baseUrl(req)}/join/${branch.join_slug}` });
+      const obAcc = (await one('portal_accounts', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, role: 'merchant', label: name, access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : name, email: obEmail, password_hash: obPassword ? hashPassword(obPassword) : null } }))[0];
+      if (obEmail) await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'merchant_credentials_set', entity: 'portal_accounts', entity_id: obAcc.id, merchant_id: merchant.id, details: { email: obEmail, at_creation: true } } }).catch(() => {});
+      return json(res, 201, { merchant, branch, access_code: code, login_email: obEmail, join_url: `${baseUrl(req)}/join/${branch.join_slug}` });
     }
     let m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
@@ -2362,6 +2376,39 @@ async function api(req, res, u) {
         await one('portal_accounts', { method: 'POST', body: { merchant_id: mid, role: 'merchant', label: 'التاجر', access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : 'التاجر' } });
       }
       return json(res, 200, { access_code: code });
+    }
+    /* بيانات دخول التاجر بالبريد+كلمة السر — إضافة بجانب الرمز (الرمز يبقى صالحًا دائمًا).
+       أي تعديل يُبطل الجلسات القديمة فورًا (session_version) ولا يمسّ رمز الدخول. */
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/credentials$/);
+    if (m && (method === 'GET' || method === 'POST')) {
+      const mid = m[1]; await merchantOr404(mid);
+      const accs = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.merchant&select=id,email,password_hash,session_version&order=created_at.asc&limit=1`);
+      const acc = accs && accs[0];
+      if (method === 'GET') return json(res, 200, { email: (acc && acc.email) || null, has_password: !!(acc && acc.password_hash) });
+      guardCsrf(req); const b = await readBody(req);
+      const email = b.email !== undefined && b.email !== null && String(b.email).trim() !== '' ? normEmail(b.email) : undefined;
+      const password = b.password ? String(b.password) : '';
+      if (email === undefined && !password) return json(res, 400, { error: 'أدخل بريدًا أو كلمة مرور جديدة' });
+      if (password && password.length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' });
+      if (email) {
+        const exAcc = await one(`portal_accounts?email=ilike.${encodeURIComponent(email)}&select=id`);
+        if ((exAcc || []).some(x => !acc || x.id !== acc.id)) return json(res, 409, { error: 'البريد مستخدم مسبقًا' });
+      }
+      let outAcc = acc, newCode = null;
+      if (acc) {
+        const patch = { session_version: (acc.session_version || 0) + 1 };
+        if (email !== undefined) patch.email = email;
+        if (password) patch.password_hash = hashPassword(password);
+        outAcc = (await one(`portal_accounts?id=eq.${acc.id}`, { method: 'PATCH', prefer: 'return=representation', body: patch }))[0];
+        accountCache.delete(acc.id);
+      } else {
+        /* لا يوجد حساب تاجر (حالة نادرة) — ننشئه بالبريد+كلمة السر مع رمز دخول جديد معًا */
+        if (!email || !password) return json(res, 400, { error: 'أدخل البريد وكلمة المرور معًا لإنشاء الحساب' });
+        newCode = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
+        outAcc = (await one('portal_accounts', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, role: 'merchant', label: 'التاجر', email, password_hash: hashPassword(password), access_code_hash: keyHash(newCode), hint_label: 'التاجر' } }))[0];
+      }
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'merchant_credentials_set', entity: 'portal_accounts', entity_id: outAcc.id, merchant_id: mid, details: { email: email !== undefined ? email : (acc && acc.email) || null, password_reset: !!password, sessions_revoked: !!acc } } }).catch(() => {});
+      return json(res, 200, { ok: true, email: outAcc.email || null, has_password: !!outAcc.password_hash, access_code: newCode || undefined });
     }
     m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/customers$/);
     if (m && method === 'GET') {
@@ -3336,7 +3383,7 @@ async function api(req, res, u) {
       const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = b.email ? normEmail(b.email) : null;
       if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا لاستلام الهدية' });
-      const { customer, card } = await viralEnsureCard(gift.merchant_id, first_name, phone, email, 'gift');
+      const { customer, card } = await viralEnsureCard(gift.merchant_id, first_name, phone, email, 'gift', b.birthday);
       if (customer.id === gift.from_customer_id) return json(res, 400, { error: 'لا يمكنك قبول هديتك بنفسك' });
       const st = (await one('stamps', { method: 'POST', prefer: 'return=representation', body: { merchant_id: gift.merchant_id, card_id: card.id, branch_id: card.origin_branch_id, source: 'gift' } }))[0];
       await sb(`gift_stamps?id=eq.${gift.id}`, { method: 'PATCH', body: { status: 'accepted', accepted_by: customer.id, accepted_card_id: card.id, stamp_id: st ? st.id : null, accepted_at: new Date().toISOString() } });
@@ -3358,7 +3405,7 @@ async function api(req, res, u) {
       const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = b.email ? normEmail(b.email) : null;
       if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا' });
-      const { customer, card } = await viralEnsureCard(ref.merchant_id, first_name, phone, email, 'referral');
+      const { customer, card } = await viralEnsureCard(ref.merchant_id, first_name, phone, email, 'referral', b.birthday);
       if (customer.id === ref.referrer_customer_id) return json(res, 400, { error: 'لا يمكنك إحالة نفسك' });
       await sb(`referrals?id=eq.${ref.id}`, { method: 'PATCH', body: { status: 'joined', referee_customer_id: customer.id } });
       const link = await createCardLink(ref.merchant_id, customer.id, card.origin_branch_id, 'referral');
