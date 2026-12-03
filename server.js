@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -1990,7 +1990,14 @@ async function api(req, res, u) {
       await requireFeature(pm, 'custom_card_art', 'تصميم الكرت المخصص متاح في الباقات المدفوعة — رقِّ باقة التاجر أولًا');
       const up = await cardart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, merchantId: pv[1], dataUrl: b.image });
       const oldPath = pm.card_image_path;
-      const rows = await one(`merchants?id=eq.${pv[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { card_image_url: up.url, card_image_path: up.path, card_image_updated_at: new Date().toISOString() } });
+      let rows;
+      try {
+        rows = await one(`merchants?id=eq.${pv[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { card_image_url: up.url, card_image_path: up.path, card_image_updated_at: new Date().toISOString() } });
+      } catch (e) {
+        /* فشل حفظ السجل بعد نجاح الرفع → احذف الملف الجديد حتى لا يبقى يتيمًا. */
+        await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: up.path }).catch(() => {});
+        throw e;
+      }
       if (oldPath && oldPath !== up.path) await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: oldPath });
       try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'card_art.upload', entity: 'merchant', entity_id: pv[1], details: { path: up.path, bytes: up.bytes, mime: up.mime } } }); } catch {}
       return json(res, 200, { card_image_url: rows[0].card_image_url, bytes: up.bytes });
@@ -2879,8 +2886,9 @@ async function api(req, res, u) {
       if (Number(br.weekly_cap) === 0) return json(res, 200, { ok: true, logged: false, reason: 'cap_zero' });
       if (br.quiet_hours && inQuietHours()) return json(res, 200, { ok: true, logged: false, reason: 'quiet_hours' });
       const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
-      const cnt = await one(`circle_events?card_id=eq.${card.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id`);
-      if ((cnt || []).length >= Number(br.weekly_cap || 1)) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
+      const capN = Number(br.weekly_cap || 1);
+      const cnt = await one(`circle_events?card_id=eq.${card.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id&limit=${capN}`);
+      if ((cnt || []).length >= capN) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
       await logCircleEvent(card.merchant_id, card.card_id, bid, 'enter');
       return json(res, 200, { ok: true, logged: true });
     }
@@ -3179,7 +3187,9 @@ async function api(req, res, u) {
     const ip = clientIp(req); const now = Date.now(); const rec = clientErrIp.get(ip) || { n: 0, reset: now + 60000 };
     if (now > rec.reset) { rec.n = 0; rec.reset = now + 60000; } if (rec.n >= 30) return json(res, 429, { ok: false }); rec.n++; clientErrIp.set(ip, rec);
     const b = await readBody(req, 2000).catch(() => ({}));
-    const msg = String(b.message || '').slice(0, 300), page = String(b.page || '').slice(0, 120), src = String(b.source || '').slice(0, 200);
+    /* حجب رموز الوصول قبل التخزين في audit_log (دفاع إضافي ضد عملاء مخزّنين قدامى). */
+    const redactTokens = s => String(s || '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]').replace(/\b[0-9a-f]{10,}\b/gi, '[token]');
+    const msg = redactTokens(b.message).slice(0, 300), page = redactTokens(b.page).slice(0, 120), src = redactTokens(b.source).slice(0, 200);
     if (!msg) return json(res, 400, { ok: false });
     await one('audit_log', { method: 'POST', body: { actor: 'client', action: 'client_error', entity: 'page', entity_id: page, details: { message: msg, source: src, line: b.line || null } } }).catch(() => {});
     return json(res, 200, { ok: true });
@@ -3304,8 +3314,9 @@ async function api(req, res, u) {
     if (Number(br.weekly_cap) === 0) return json(res, 200, { ok: true, logged: false, reason: 'cap_zero' });
     if (br.quiet_hours && inQuietHours()) return json(res, 200, { ok: true, logged: false, reason: 'quiet_hours' });
     const weekAgo = new Date(Date.now() - 7 * DAY_MS).toISOString();
-    const cnt = await one(`circle_events?card_id=eq.${row.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id`);
-    if ((cnt || []).length >= Number(br.weekly_cap || 1)) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
+    const capN = Number(br.weekly_cap || 1);
+    const cnt = await one(`circle_events?card_id=eq.${row.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id&limit=${capN}`);
+    if ((cnt || []).length >= capN) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
     await logCircleEvent(link.merchant_id, row.card_id, bid, 'enter');
     return json(res, 200, { ok: true, logged: true });
   }

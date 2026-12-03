@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title data-i18n="c.title">كرت البصمة · بصمة إبداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=43">
-<link rel="stylesheet" href="/assets/css/skin.css?v=43">
-<link rel="stylesheet" href="/assets/css/geo.css?v=43">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=43">
+<link rel="stylesheet" href="/assets/css/portal.css?v=44">
+<link rel="stylesheet" href="/assets/css/skin.css?v=44">
+<link rel="stylesheet" href="/assets/css/geo.css?v=44">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=44">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,7 +19,7 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=43"></script>
+<script src="/assets/js/skin.js?v=44"></script>
 </head>
 <body>
 <div class="public-wrap">
@@ -55,16 +56,17 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=43"></script>
-<script src="/assets/js/geo.js?v=43"></script>
-<script src="/assets/vendor/qrcode/qrcode.js?v=43"></script>
-<script src="/assets/js/wallet.js?v=43"></script>
+<script src="/assets/js/shared.js?v=44"></script>
+<script src="/assets/js/geo.js?v=44"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=44"></script>
+<script src="/assets/js/wallet.js?v=44"></script>
 <script>
 applyLang(); bindLang(); BasmaWallet.registerSW();
 const token = location.pathname.split('/').filter(Boolean).pop();
 let DATA = null;
+let circleChecked = false; /* فحص قرب واحد لكل تحميل — لا يتكرر عند تغيير اللغة/إعادة الرسم */
 function render() {
-  const r = DATA; const req = r.card.stamps_required || 8; const c = Math.min(r.card.stamps_count || 0, req);
+  const r = DATA; const req = Math.min(20, Math.max(3, Number(r.card.stamps_required) || 8)); const c = Math.min(r.card.stamps_count || 0, req);
   $('#cCard').style.backgroundImage = r.merchant.card_image_url ? `linear-gradient(to bottom, rgba(19,86,67,.55), rgba(19,86,67,.82)), url("${r.merchant.card_image_url}")` : '';
   $('#cCard').style.backgroundSize = 'cover'; $('#cCard').style.backgroundPosition = 'center';
   $('#cCard').innerHTML = `<div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(r.merchant.name)}</div><div class="sub">${t('a.basmaCard')} ${esc(r.customer.first_name)}</div></div></div>
@@ -85,11 +87,14 @@ function onLangChange() { if (DATA) render(); }
 /* الدفعة 1: إشارة دخول الدائرة عبر الرابط العام — فحص قرب لمرة واحدة بموافقة، بلا إرسال إحداثيات. */
 function maybeCircleEnterPublic(r) {
   try {
+    if (circleChecked) return;
     if (!r.customer.location_consent || !r.branch || r.branch.lat == null || r.branch.lng == null) return;
     if (!navigator.geolocation) return;
     const key = 'basma_circle_pub_' + token; const last = Number(sessionStorage.getItem(key) || 0);
     if (Date.now() - last < 6 * 3600000) return;
+    circleChecked = true;
     navigator.geolocation.getCurrentPosition(async pos => {
+      if (!r.customer.location_consent) return; /* سُحبت الموافقة أثناء الفحص → ألغِ الإجراء */
       const d = BasmaGeo.distanceM(pos.coords.latitude, pos.coords.longitude, r.branch.lat, r.branch.lng);
       if (d <= Number(r.branch.radius_m || 120)) {
         sessionStorage.setItem(key, String(Date.now()));
@@ -99,14 +104,28 @@ function maybeCircleEnterPublic(r) {
   } catch {}
 }
 async function load() {
-  try { DATA = await api(`/api/public/card/${token}`); $('#cLoading').classList.add('hidden'); $('#cBrand').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
+  try { DATA = await api(`/api/public/card/${token}`, { timeoutMs: 15000 }); $('#cLoading').classList.add('hidden'); $('#cBrand').classList.add('hidden'); $('#cContent').classList.remove('hidden'); render(); }
   catch (e) { $('#cLoading').classList.add('hidden'); $('#cAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
 }
-$('#cActivate').addEventListener('click', async () => { try { await api(`/api/public/card/${token}/activate`, { method: 'POST', body: {} }); DATA.activated = true; render(); toast(t('c.activatedToast'), 'ok'); } catch (e) { toast(e.message, 'bad'); } });
-$('#cSaveConsent').addEventListener('click', async () => { try { await api(`/api/public/card/${token}/consent`, { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked } }); toast(t('c.prefsSaved'), 'ok'); } catch (e) { toast(e.message, 'bad'); } });
+$('#cActivate').addEventListener('click', async () => {
+  const btn = $('#cActivate'); if (btn.disabled) return; btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  try { await api(`/api/public/card/${token}/activate`, { method: 'POST', body: {}, timeoutMs: 15000 }); DATA.activated = true; render(); toast(t('c.activatedToast'), 'ok'); }
+  catch (e) { toast(e.message, 'bad'); }
+  finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+});
+$('#cSaveConsent').addEventListener('click', async () => {
+  const btn = $('#cSaveConsent'); if (btn.disabled) return; btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  const loc = $('#cLoc').checked, contact = $('#cContact').checked;
+  try {
+    await api(`/api/public/card/${token}/consent`, { method: 'POST', body: { location_consent: loc, contact_consent: contact }, timeoutMs: 15000 });
+    if (DATA && DATA.customer) { DATA.customer.location_consent = loc; DATA.customer.contact_consent = contact; } /* حدّث الحالة المحلية بعد النجاح */
+    toast(t('c.prefsSaved'), 'ok');
+  } catch (e) { toast(e.message, 'bad'); }
+  finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+});
 load();
 </script>
 <div style="text-align:center;padding:14px 16px;font-size:12px;color:#6B7C86"><a href="/privacy.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الخصوصية</a>·<a href="/terms.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الشروط</a>·<a href="/delete-data.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">حذف البيانات</a></div>
-<script src="/assets/js/monitor.js?v=43"></script>
+<script src="/assets/js/monitor.js?v=44"></script>
 </body>
 </html>

@@ -98,13 +98,22 @@ function bindLang() { $$('.lang-toggle').forEach(el => el.addEventListener('clic
 const ERR_EN = { 'محاولات كثيرة، انتظر قليلًا':'Too many attempts — please wait','أدخل الرمز المكوّن من 6 أرقام':'Enter the 6-digit code','اطلب رمزًا أولًا':'Request a code first','انتهت صلاحية الرمز، اطلب رمزًا جديدًا':'Code expired — request a new one','محاولات كثيرة، اطلب رمزًا جديدًا':'Too many attempts — request a new code','الرمز غير صحيح':'Incorrect code','الكرت غير موجود':'Card not found','رابط التسجيل غير متاح':'Sign-up link unavailable','المتجر غير متاح حاليًا':'Store currently unavailable','الاسم مطلوب':'Name is required','أدخل جوالًا أو بريدًا لاستلام الكرت':'Add a phone or email to receive your card','أدخل جوالًا أو بريدًا':'Add a phone or email','رقم الجوال غير صالح':'Invalid phone number','البريد غير صالح':'Invalid email','الرابط غير موجود':'Link not found','تم إلغاء هذا الرابط':'This link has been revoked','انتهت صلاحية الرابط':'This link has expired','العميل موجود بهذا الجوال':'A customer with this phone already exists','العميل موجود بهذا البريد':'A customer with this email already exists','unauthorized':'Session expired — please sign in again','not_found':'Not found' };
 const locErr = m => LANG === 'en' ? (ERR_EN[m] || m) : m;
 async function api(path, opts = {}) {
+  opts = { ...opts };
   const headers = { 'X-Basma-Client': 'portal', 'X-Basma-Lang': LANG, ...(opts.headers || {}) };
   if (opts.body !== undefined && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
-  const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
-  const ct = r.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) { const e = new Error(locErr((data && data.error) || r.statusText)); e.status = r.status; e.data = data; throw e; }
-  return data;
+  const timeoutMs = opts.timeoutMs; delete opts.timeoutMs;
+  let timer;
+  if (timeoutMs && typeof AbortController !== 'undefined') { const ctrl = new AbortController(); opts.signal = ctrl.signal; timer = setTimeout(() => ctrl.abort(), timeoutMs); }
+  try {
+    const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
+    const ct = r.headers.get('content-type') || '';
+    const data = ct.includes('json') ? await r.json() : await r.text();
+    if (!r.ok) { const e = new Error(locErr((data && data.error) || r.statusText)); e.status = r.status; e.data = data; throw e; }
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') { const te = new Error(LANG === 'ar' ? 'انتهت مهلة الاتصال — حاول مجددًا' : 'Connection timed out — please retry'); te.status = 408; throw te; }
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
 }
 let toastTimer;
 function toast(msg, kind = '') { const el = $('#toast'); if (!el) return; el.textContent = msg; el.className = 'show ' + kind; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', 2800); }

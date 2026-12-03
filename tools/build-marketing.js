@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const BASE = 'https://basma-portal-imprint-cr.vercel.app';
-const V = '43';
+const V = '44';
 const bi = (ar, en) => `<span data-ar>${ar}</span><span data-en>${en}</span>`;
 const biBlock = (ar, en) => `<div class="block-ar">${ar}</div><div class="block-en">${en}</div>`;
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
