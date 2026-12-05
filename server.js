@@ -238,6 +238,11 @@ function buildOfferFields(b, existing) {
     }
   }
   if (prov('active') || !existing) fields.active = b.active === undefined ? true : !!b.active;
+  /* v51: العرض الخاطف — مدة بالدقائق 15–60 أو null لعرض عادي */
+  if (prov('flash_minutes')) {
+    if (b.flash_minutes == null || String(b.flash_minutes).trim() === '') fields.flash_minutes = null;
+    else { const n = Number(b.flash_minutes); if (!Number.isInteger(n) || n < 15 || n > 60) return { error: 'مدة العرض الخاطف بين 15 و60 دقيقة' }; fields.flash_minutes = n; }
+  }
   return { fields };
 }
 async function resolveOfferBranch(mid, v) {
@@ -249,6 +254,78 @@ async function resolveOfferBranch(mid, v) {
   return { value: id };
 }
 async function countOffers(mid) { const rows = await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&select=id`); return (rows || []).length; }
+/* ===== v51: عروض العميل + الإهداء الثنائي + العرض الخاطف + عرض الذوق ===== */
+/* شكل العرض الآمن للعميل — بلا حقول داخلية (active/created_at/merchant_id). */
+function publicOffer(r) {
+  return { id: r.id, type: r.type, title: r.title, description: r.description || null, value: r.value || null, end_date: r.end_date || null, days_left: r.days_left != null ? r.days_left : null, flash_minutes: r.flash_minutes || null, branch_id: r.branch_id || null };
+}
+/* العروض النشطة فقط لتاجر (بتوقيت الرياض)، مُصفّاة للفرع: عرض بلا فرع = كل الفروع. */
+async function activeOffersFor(mid, branchId) {
+  const rows = await one(`merchant_offers?merchant_id=eq.${mid}&active=eq.true&select=*&order=created_at.desc`);
+  const today = riyadhDateStr();
+  const dec = (rows || []).map(r => decorateOffer(r, today)).filter(r => r.status === 'active');
+  const filtered = branchId ? dec.filter(r => !r.branch_id || r.branch_id === branchId) : dec;
+  return filtered.map(publicOffer);
+}
+/* خ-3: ترشيح عرض حسب الصنف المفضّل — مطابقة كلمات مفتاحية، وإلا أول عرض نشط بصياغة ألطف. */
+function pickRecommended(offers, favoriteItem) {
+  if (!favoriteItem || !offers.length) return null;
+  const fav = String(favoriteItem).trim(); const fl = fav.toLowerCase();
+  const tokens = fl.split(/\s+/).filter(w => w.length > 1);
+  let best = null, bestScore = 0;
+  for (const o of offers) {
+    const hay = ((o.title || '') + ' ' + (o.description || '') + ' ' + (o.value || '')).toLowerCase();
+    let score = hay.includes(fl) ? 3 : 0;
+    for (const tk of tokens) if (hay.includes(tk)) score += 1;
+    if (score > bestScore) { bestScore = score; best = o; }
+  }
+  if (best && bestScore > 0) return { offer: best, matched: true, reason_item: fav };
+  return { offer: offers[0], matched: false, reason_item: fav };
+}
+/* حزمة عروض العميل: العروض النشطة + المقترح حسب الذوق (إن فعّلت الميزة ولم يُوقفها العميل) + الخاطف الحي. */
+async function customerOffersBundle(mid, customerId, cardId, branchId) {
+  const out = { offers: [], recommended_offer: null, flash_offers: [], offers_personalized: true };
+  try {
+    out.offers = await activeOffersFor(mid, branchId);
+    let fav = null;
+    if (customerId) {
+      try { const cust = await one(`customers?id=eq.${customerId}&select=favorite_item,offers_personalized`); const c = cust && cust[0]; if (c) { fav = c.favorite_item; out.offers_personalized = c.offers_personalized !== false; } } catch {}
+    }
+    try { const m = await merchantOr404(mid); const f = await featuresFor(m.plan, m.id); if (f.ai_taste && fav && out.offers_personalized && out.offers.length) out.recommended_offer = pickRecommended(out.offers, fav); } catch {}
+    try {
+      const now = new Date().toISOString();
+      const claims = await one(`flash_claims?card_id=eq.${cardId}&expires_at=gt.${now}&select=*&order=expires_at.desc&limit=5`);
+      if (claims && claims.length) {
+        const ids = [...new Set(claims.map(c => c.offer_id))];
+        const orows = await one(`merchant_offers?id=in.(${ids.join(',')})&select=*`);
+        const omap = {}; for (const o of orows || []) omap[o.id] = o;
+        const today = riyadhDateStr();
+        for (const cl of claims) { const o = omap[cl.offer_id]; if (o && offerStatus(o, today) === 'active') out.flash_offers.push({ ...publicOffer(decorateOffer(o, today)), expires_at: cl.expires_at, claim_id: cl.id }); }
+      }
+    } catch {}
+  } catch {}
+  return out;
+}
+/* خ-2: لحظة دخول الدائرة (بعد نجاح التسجيل) — ننشئ/نعيد مطالبة عرض خاطف نشط للفرع. يحترم سقف الدائرة itself. */
+async function maybeClaimFlash(mid, cardId, branchId) {
+  try {
+    const rows = await one(`merchant_offers?merchant_id=eq.${mid}&active=eq.true&flash_minutes=not.is.null&select=*`);
+    const today = riyadhDateStr();
+    const active = (rows || []).map(r => decorateOffer(r, today)).filter(r => r.status === 'active' && (!r.branch_id || r.branch_id === branchId));
+    if (!active.length) return [];
+    const now = new Date(); const claimed = [];
+    for (const o of active.slice(0, 3)) {
+      let claim = (await one(`flash_claims?card_id=eq.${cardId}&offer_id=eq.${o.id}&expires_at=gt.${now.toISOString()}&select=*&limit=1`))[0];
+      if (!claim) {
+        const exp = new Date(now.getTime() + o.flash_minutes * 60000).toISOString();
+        claim = (await one('flash_claims', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, card_id: cardId, offer_id: o.id, branch_id: branchId || null, expires_at: exp } }))[0];
+        try { await one('audit_log', { method: 'POST', body: { merchant_id: mid, actor: 'customer', action: 'flash_claim', entity: 'flash_claims', entity_id: claim.id, details: { offer_id: o.id, minutes: o.flash_minutes } } }); } catch {}
+      }
+      claimed.push({ ...publicOffer(o), expires_at: claim.expires_at, claim_id: claim.id });
+    }
+    return claimed;
+  } catch { return []; }
+}
 /* زرع عروض الكتالوج لتاجر — المفاتيح فقط من المتصفح، والنصوص من الخادم */
 async function seedOffersFor(mid, category, keys, branchId) {
   const cat = MERCHANT_CATEGORIES.includes(category) ? category : 'custom';
@@ -261,7 +338,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -3241,6 +3318,7 @@ async function api(req, res, u) {
       if (m[2] === 'consent') {
         const patch = { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent };
         if (b.birthday !== undefined) patch.birthday = normBirthday(b.birthday); /* العميل يضيف/يعدّل ميلاده من التطبيق */
+        if (b.offers_personalized !== undefined) patch.offers_personalized = !!b.offers_personalized; /* v51 خ-3: إيقاف/تفعيل العرض المقترح حسب الذوق */
         await sb(`customers?id=eq.${card.customer_id}`, { method: 'PATCH', body: patch });
       } else {
         const now = new Date().toISOString();
@@ -3268,7 +3346,8 @@ async function api(req, res, u) {
       const cnt = await one(`circle_events?card_id=eq.${card.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id&limit=${capN}`);
       if ((cnt || []).length >= capN) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
       await logCircleEvent(card.merchant_id, card.card_id, bid, 'enter');
-      return json(res, 200, { ok: true, logged: true });
+      const flash = await maybeClaimFlash(card.merchant_id, card.card_id, bid);
+      return json(res, 200, { ok: true, logged: true, flash_offers: flash });
     }
     m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') {
@@ -3304,7 +3383,9 @@ async function api(req, res, u) {
         const g = bg && bg[0];
         if (g && g.status !== 'redeemed' && (!g.expires_at || new Date(g.expires_at) >= new Date())) birthday_gift = g;
       } catch {}
-      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, card_image_updated_at: (cm && cm[0] && cm[0].card_image_updated_at) || null, category: (cm && cm[0] && cm[0].category) || null, category_label: (cm && cm[0] && cm[0].category_label) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      /* v51: عروض المتجر النشطة + المقترح حسب الذوق + الخاطف الحيّ — تظهر للعميل في تطبيقه. */
+      const offersBundle = await customerOffersBundle(card.merchant_id, card.customer_id, card.card_id, card.origin_branch_id);
+      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, card_image_updated_at: (cm && cm[0] && cm[0].card_image_updated_at) || null, category: (cm && cm[0] && cm[0].category) || null, category_label: (cm && cm[0] && cm[0].category_label) || null, viral_features: viral, birthday_gift, offers: offersBundle.offers, recommended_offer: offersBundle.recommended_offer, flash_offers: offersBundle.flash_offers, offers_personalized: offersBundle.offers_personalized, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     /* ===== الدفعة 2: النمو الفيروسي (تطبيق العميل) ===== */
     const custCard = async (cs, id) => { const r = await one(`customer_wallet?card_id=eq.${id}&${custFilter(cs)}&select=*`); return r && r[0]; };
@@ -3660,7 +3741,9 @@ async function api(req, res, u) {
         if (ent && ent.length && row.location_consent) await logCircleEvent(link.merchant_id, row.card_id, branchId, 'open');
       } catch {}
       const extras = await cardWalletExtras(link.merchant_id, row);
-      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, streak_weeks: row.streak_weeks || 0, longest_streak: row.longest_streak || 0, surprise_text: row.surprise_text || null, circle_message: extras.circle_message, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      /* v51: عروض المتجر النشطة + المقترح حسب الذوق + الخاطف الحيّ — تظهر على الكرت العام. */
+      const offersBundle = await customerOffersBundle(link.merchant_id, row.id, row.card_id, branchId);
+      return json(res, 200, { merchant: publicMerchant(merchant), customer: { first_name: row.first_name, status: row.status, location_consent: row.location_consent, contact_consent: row.contact_consent }, card: { stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, lifetime_stamps: row.lifetime_stamps, streak_weeks: row.streak_weeks || 0, longest_streak: row.longest_streak || 0, surprise_text: row.surprise_text || null, circle_message: extras.circle_message, card_code: row.card_id || null }, branch: branchOut, activated: !!link.activated_at, offers: offersBundle.offers, recommended_offer: offersBundle.recommended_offer, flash_offers: offersBundle.flash_offers, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     if (method === 'POST' && action === 'activate') {
       guardCsrf(req); const now = new Date().toISOString();
@@ -3671,7 +3754,9 @@ async function api(req, res, u) {
     }
     if (method === 'POST' && action === 'consent') {
       guardCsrf(req); const b = await readBody(req);
-      await sb(`customers?id=eq.${row.id}`, { method: 'PATCH', body: { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent } });
+      const patch = { location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent };
+      if (b.offers_personalized !== undefined) patch.offers_personalized = !!b.offers_personalized; /* v51 خ-3 */
+      await sb(`customers?id=eq.${row.id}`, { method: 'PATCH', body: patch });
       return json(res, 200, { ok: true });
     }
   }
@@ -3696,7 +3781,8 @@ async function api(req, res, u) {
     const cnt = await one(`circle_events?card_id=eq.${row.card_id}&branch_id=eq.${bid}&event_type=eq.enter&created_at=gte.${weekAgo}&select=id&limit=${capN}`);
     if ((cnt || []).length >= capN) return json(res, 200, { ok: true, logged: false, reason: 'weekly_cap' });
     await logCircleEvent(link.merchant_id, row.card_id, bid, 'enter');
-    return json(res, 200, { ok: true, logged: true });
+    const flash = await maybeClaimFlash(link.merchant_id, row.card_id, bid);
+    return json(res, 200, { ok: true, logged: true, flash_offers: flash });
   }
   /* ===== الدفعة 2: روابط الإهداء والإحالة العامة ===== */
   let pg = p.match(/^\/api\/public\/gift\/([a-f0-9]{16})(?:\/(accept))?$/);
@@ -3716,10 +3802,26 @@ async function api(req, res, u) {
       if (!phone && !email) return json(res, 400, { error: 'أدخل جوالًا أو بريدًا لاستلام الهدية' });
       const { customer, card } = await viralEnsureCard(gift.merchant_id, first_name, phone, email, 'gift', b.birthday);
       if (customer.id === gift.from_customer_id) return json(res, 400, { error: 'لا يمكنك قبول هديتك بنفسك' });
+      /* v51 خ-1: حجز ذرّي pending→accepted يمنع منح المكافأة مرتين عند قبول متزامن. */
+      const claimed = await one(`gift_stamps?id=eq.${gift.id}&status=eq.pending`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'accepted', accepted_by: customer.id, accepted_card_id: card.id, accepted_at: new Date().toISOString() } });
+      if (!claimed || !claimed.length) return json(res, 410, { error: 'هذه الهدية مقبولة مسبقًا' });
       const st = (await one('stamps', { method: 'POST', prefer: 'return=representation', body: { merchant_id: gift.merchant_id, card_id: card.id, branch_id: card.origin_branch_id, source: 'gift' } }))[0];
-      await sb(`gift_stamps?id=eq.${gift.id}`, { method: 'PATCH', body: { status: 'accepted', accepted_by: customer.id, accepted_card_id: card.id, stamp_id: st ? st.id : null, accepted_at: new Date().toISOString() } });
+      /* ختم ترحيبي إضافي للصديق + ختم شكر للمُهدي (إن كان كرت المُهدي نشطًا)._best-effort لا يكسر القبول. */
+      let welcome = null, thankyou = null;
+      try { welcome = (await one('stamps', { method: 'POST', prefer: 'return=representation', body: { merchant_id: gift.merchant_id, card_id: card.id, branch_id: card.origin_branch_id, source: 'gift' } }))[0]; } catch {}
+      try {
+        if (gift.from_card_id) {
+          const gc = await one(`wallet_cards?id=eq.${gift.from_card_id}&select=id,status,customer_id`); const gcard = gc && gc[0];
+          if (gcard && gcard.status === 'active') {
+            thankyou = (await one('stamps', { method: 'POST', prefer: 'return=representation', body: { merchant_id: gift.merchant_id, card_id: gift.from_card_id, branch_id: null, source: 'gift' } }))[0];
+            const gAfter = await customerRow(gift.merchant_id, gcard.customer_id); if (gAfter) syncWalletPass(gift.merchant_id, gAfter);
+          }
+        }
+      } catch {}
+      await sb(`gift_stamps?id=eq.${gift.id}`, { method: 'PATCH', body: { stamp_id: st ? st.id : null, welcome_stamp_id: welcome ? welcome.id : null, thankyou_stamp_id: thankyou ? thankyou.id : null } });
       const link = await createCardLink(gift.merchant_id, customer.id, card.origin_branch_id, 'gift');
-      return json(res, 201, { ok: true, redirect: `/card/${link.token}`, link_url: linkUrl(req, link.token), stamp_added: true });
+      const fAfter = await customerRow(gift.merchant_id, customer.id); if (fAfter) syncWalletPass(gift.merchant_id, fAfter);
+      return json(res, 201, { ok: true, redirect: `/card/${link.token}`, link_url: linkUrl(req, link.token), stamp_added: true, welcome_added: !!welcome, thankyou_given: !!thankyou });
     }
   }
   let prf = p.match(/^\/api\/public\/ref\/([a-f0-9]{10})(?:\/(join))?$/);

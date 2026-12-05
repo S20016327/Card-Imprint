@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=50">
-<link rel="stylesheet" href="/assets/css/skin.css?v=50">
-<link rel="stylesheet" href="/assets/css/geo.css?v=50">
-<link rel="stylesheet" href="/assets/css/offers.css?v=50">
+<link rel="stylesheet" href="/assets/css/console.css?v=51">
+<link rel="stylesheet" href="/assets/css/skin.css?v=51">
+<link rel="stylesheet" href="/assets/css/geo.css?v=51">
+<link rel="stylesheet" href="/assets/css/offers.css?v=51">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=50"></script>
+<script src="/assets/js/skin.js?v=51"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -465,16 +465,24 @@
       <div class="field"><label data-i18n="offers.branch">النطاق</label><select id="ofBranch"></select></div>
       <div class="field"><label data-i18n="offers.activeF">التفعيل</label><label class="check" style="margin-top:8px"><input type="checkbox" id="ofActive" checked><span data-i18n="offers.activeOn">مفعّل الآن</span></label></div>
     </div>
+    <div class="field" style="background:linear-gradient(120deg,#FFF8F5,#FDF1EC);border:1px solid #F0CFC5;border-radius:12px;padding:12px 14px">
+      <label class="check" style="margin-bottom:8px"><input type="checkbox" id="ofFlash"><span data-i18n="offers.flashF">⚡ عرض خاطف عند الباب</span></label>
+      <div id="ofFlashWrap" class="hidden">
+        <label data-i18n="offers.flashMinutes">مدة الصلاحية بعد دخول العميل قرب الفرع (دقيقة)</label>
+        <input type="number" id="ofFlashMinutes" min="15" max="60" value="30" dir="ltr">
+        <span class="hint" data-i18n="offers.flashHint">يظهر للعميل الموافق على الموقع عند اقترابه من الفرع، ويبدأ عدّاد ينتهي خلال المدة المحددة (15–60 دقيقة).</span>
+      </div>
+    </div>
     <div class="field"><label data-i18n="offers.preview">معاينة (كما ستظهر للعميل لاحقًا)</label><div id="ofPreview"></div></div>
     <div id="ofError"></div>
   </div>
   <div class="ft"><button class="btn ghost" data-close="offerModal" data-i18n="action.cancel">إلغاء</button><button class="btn" id="ofSave" data-i18n="action.save">حفظ</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="/assets/js/categories.js?v=50"></script>
-<script src="/assets/js/console.js?v=50"></script>
-<script src="/assets/js/geo.js?v=50"></script>
-<script src="/assets/js/merchant.js?v=50"></script>
-<script src="/assets/js/monitor.js?v=50"></script>
+<script src="/assets/js/categories.js?v=51"></script>
+<script src="/assets/js/console.js?v=51"></script>
+<script src="/assets/js/geo.js?v=51"></script>
+<script src="/assets/js/merchant.js?v=51"></script>
+<script src="/assets/js/monitor.js?v=51"></script>
 </body>
 </html>

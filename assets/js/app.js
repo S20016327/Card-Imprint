@@ -88,9 +88,10 @@ function renderCard(r) {
     + streakHtml + surpriseHtml + giftHtml
     + (r.branch ? '<div style="margin-top:14px">' + BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) + '</div>' : '')
     + '<div id="cWallet"></div>'
+    + '<div id="cOffers"></div>'
     + '<div id="cGrowth"></div>'
     + (invited ? '<div class="app-panel" style="text-align:center"><p class="muted small">' + t('a.activateHint') + '</p><button class="btn block" id="cActivate">' + t('a.activate') + '</button></div>' : '<div class="alert ok" style="margin-top:14px">' + t('a.cardActive') + '</div>')
-    + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:10px">' + t('a.privacy') + '</div><div class="field" style="margin-bottom:12px"><label style="font-size:13px">' + t('a.birthday') + '</label><input type="date" id="cBirthday" dir="ltr" value="' + esc(String(c.birthday || '').slice(0, 10)) + '" max="' + new Date().toISOString().slice(0, 10) + '"><span class="hint">' + t('a.birthdayHint') + '</span></div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="cLoc" ' + (c.location_consent ? 'checked' : '') + '><span>' + t('a.locConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cContact" ' + (c.contact_consent ? 'checked' : '') + '><span>' + t('a.contactConsent') + '</span></label><button class="btn ghost sm" id="cConsent">' + t('a.savePrefs') + '</button></div>'
+    + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:10px">' + t('a.privacy') + '</div><div class="field" style="margin-bottom:12px"><label style="font-size:13px">' + t('a.birthday') + '</label><input type="date" id="cBirthday" dir="ltr" value="' + esc(String(c.birthday || '').slice(0, 10)) + '" max="' + new Date().toISOString().slice(0, 10) + '"><span class="hint">' + t('a.birthdayHint') + '</span></div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="cLoc" ' + (c.location_consent ? 'checked' : '') + '><span>' + t('a.locConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cContact" ' + (c.contact_consent ? 'checked' : '') + '><span>' + t('a.contactConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cPersonalized" ' + (r.offers_personalized !== false ? 'checked' : '') + '><span>' + t('off.personalized') + '</span></label><span class="hint" style="display:block;margin-bottom:12px">' + t('off.personalizedHint') + '</span><button class="btn ghost sm" id="cConsent">' + t('a.savePrefs') + '</button></div>'
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px">' + t('a.activity') + '</div><ul class="timeline">' + tl + '</ul></div>';
   /* الوجه: صورة التاجر أولًا (أو الافتراضي الفاخر) + شعار كعلامة مائية؛ الظهر: الأختام. الطابع الزمني يكسر الكاش على كل الأجهزة. */
   if (CARD_FACE) { CARD_FACE.destroy(); CARD_FACE = null; }
@@ -98,7 +99,9 @@ function renderCard(r) {
   $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   BasmaWallet.render($('#cWallet'), { cardCode: c.card_id, googleEnabled: !!(r.wallet && r.wallet.google_enabled), walletApi: '/api/customer/wallet/google/' + c.card_id, samsungEnabled: !!(r.wallet && r.wallet.samsung_enabled), samsungApi: '/api/customer/wallet/samsung/' + c.card_id });
   renderCustomerGrowth(c, r.viral_features || {});
-  $('#cConsent').addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/consent', { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked, birthday: $('#cBirthday').value || null } }); toast(t('a.prefsSaved'), 'ok'); } catch (err) { toast(err.message, 'bad'); } });
+  /* v51: عروض المتجر + المقترح حسب الذوق + الخاطف الحيّ */
+  if (window.BasmaOffers) BasmaOffers.render($('#cOffers'), { offers: r.offers, recommended_offer: r.recommended_offer, flash_offers: r.flash_offers, category: r.category });
+  $('#cConsent').addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/consent', { method: 'POST', body: { location_consent: $('#cLoc').checked, contact_consent: $('#cContact').checked, birthday: $('#cBirthday').value || null, offers_personalized: $('#cPersonalized') ? $('#cPersonalized').checked : true } }); toast(t('a.prefsSaved'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   maybeCircleEnter('/api/customer/card/' + c.card_id + '/circle/enter', c, r.branch);
 }
 /* الدفعة 1: إشارة «دخول الدائرة» — فحص قرب لمرة واحدة بموافقة صريحة. لا تُرسل الإحداثيات لأي جهة. */
@@ -113,7 +116,7 @@ function maybeCircleEnter(url, card, branch) {
       const radius = Number(branch.radius_m || 120);
       if (d <= radius) {
         sessionStorage.setItem(key, String(Date.now()));
-        try { const r = await api(url, { method: 'POST', body: { branch_id: branch.id } }); if (r && r.logged) toast(t('a.circleNear').replace('☕', (window.BasmaCategories && CUR && window.BasmaCategories.icon(CUR.category)) || '☕'), 'ok'); } catch {}
+        try { const r = await api(url, { method: 'POST', body: { branch_id: branch.id } }); if (r && r.logged) { toast(t('a.circleNear').replace('☕', (window.BasmaCategories && CUR && window.BasmaCategories.icon(CUR.category)) || '☕'), 'ok'); if (r.flash_offers && r.flash_offers.length && window.BasmaOffers && $('#cOffers')) { BasmaOffers.render($('#cOffers'), { offers: (CUR && CUR.offers) || [], recommended_offer: CUR && CUR.recommended_offer, flash_offers: r.flash_offers, category: CUR && CUR.category }); toast(t('off.flashNear'), 'ok'); } } } catch {}
       }
     }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
   } catch {}

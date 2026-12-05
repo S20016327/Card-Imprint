@@ -1024,8 +1024,9 @@ function renderOffers() {
   $('#offerList').innerHTML = rows.map(o => {
     const ty = (BC().TYPES || {})[o.type] || {};
     const days = (o.status === 'active' && o.days_left != null) ? `<span class="oc-days">⏳ ${t('offers.daysLeft', { n: num(o.days_left) })}</span>` : '';
+    const flashBadge = o.flash_minutes != null ? `<span class="oc-flash">⚡ ${t('offers.flashBadge', { n: num(o.flash_minutes) })}</span>` : '';
     return `<div class="offer-card">
-      <div class="oc-top"><span class="oc-type">${esc(ty.icon || '')} ${esc(offerTypeLabel(o.type))}</span>${offerStatusBadge(o.status)}</div>
+      <div class="oc-top"><span class="oc-type">${esc(ty.icon || '')} ${esc(offerTypeLabel(o.type))}</span>${offerStatusBadge(o.status)}${flashBadge}</div>
       <div class="oc-title">${esc(o.title)}</div>
       <div class="oc-value">${offerValueText(o)}</div>
       ${o.description ? `<div class="oc-desc">${esc(o.description)}</div>` : ''}
@@ -1066,10 +1067,13 @@ function openOfferModal(id) {
     const o = OFFERS.find(x => x.id === id); if (!o) return;
     $('#ofType').value = o.type; $('#ofTitle').value = o.title; $('#ofDesc').value = o.description || ''; $('#ofValue').value = o.value || '';
     $('#ofStart').value = o.start_date || today; $('#ofEnd').value = o.end_date || ''; $('#ofBranch').value = o.branch_id || ''; $('#ofActive').checked = !!o.active;
+    $('#ofFlash').checked = o.flash_minutes != null; $('#ofFlashMinutes').value = o.flash_minutes || 30;
   } else {
     $('#ofType').value = 'percent'; $('#ofTitle').value = ''; $('#ofDesc').value = ''; $('#ofValue').value = '';
     $('#ofStart').value = today; $('#ofEnd').value = plus30; $('#ofBranch').value = ''; $('#ofActive').checked = true;
+    $('#ofFlash').checked = false; $('#ofFlashMinutes').value = 30;
   }
+  $('#ofFlashWrap').classList.toggle('hidden', !$('#ofFlash').checked);
   $('#ofError').innerHTML = ''; onOfferTypeChange(); updateOfferPreview(); modal('offerModal', true);
 }
 function onOfferTypeChange() {
@@ -1092,13 +1096,17 @@ function updateOfferPreview() {
     <div class="op-title">${esc(title)}</div>
     <div class="op-value">${esc(valText)}</div>
     ${$('#ofDesc').value.trim() ? `<div class="op-desc">${esc($('#ofDesc').value.trim())}</div>` : ''}
+    ${$('#ofFlash').checked ? `<div class="op-flash">⚡ ${t('offers.flashBadge', { n: $('#ofFlashMinutes').value || 30 })}</div>` : ''}
     <div class="op-dates">🗓️ ${start || '—'} ← ${end || t('offers.openEnd')}</div>
   </div>`;
 }
 async function saveOffer() {
   const title = $('#ofTitle').value.trim();
   if (title.length < 2) { $('#ofError').innerHTML = `<div class="alert bad">${t('offers.needTitle')}</div>`; return; }
-  const body = { type: $('#ofType').value, title, description: $('#ofDesc').value.trim() || null, value: $('#ofValue').value.trim(), start_date: $('#ofStart').value || null, end_date: $('#ofEnd').value || null, branch_id: $('#ofBranch').value || null, active: $('#ofActive').checked };
+  const flashOn = $('#ofFlash').checked;
+  const flashMin = flashOn ? Number($('#ofFlashMinutes').value) : null;
+  if (flashOn && (!Number.isInteger(flashMin) || flashMin < 15 || flashMin > 60)) { $('#ofError').innerHTML = `<div class="alert bad">${t('offers.flashRange')}</div>`; return; }
+  const body = { type: $('#ofType').value, title, description: $('#ofDesc').value.trim() || null, value: $('#ofValue').value.trim(), start_date: $('#ofStart').value || null, end_date: $('#ofEnd').value || null, branch_id: $('#ofBranch').value || null, active: $('#ofActive').checked, flash_minutes: flashMin };
   const btn = $('#ofSave'); btn.disabled = true; $('#ofError').innerHTML = '';
   try {
     if (offerEditing) await api('/api/merchant/offers/' + offerEditing, { method: 'PATCH', body });
@@ -1124,6 +1132,8 @@ function bindOffers() {
   $('#offerFilter').addEventListener('change', renderOffers);
   $('#ofSave').addEventListener('click', saveOffer);
   $('#ofType').addEventListener('change', () => { onOfferTypeChange(); updateOfferPreview(); });
+  $('#ofFlash').addEventListener('change', () => { $('#ofFlashWrap').classList.toggle('hidden', !$('#ofFlash').checked); updateOfferPreview(); });
+  $('#ofFlashMinutes').addEventListener('input', updateOfferPreview);
   ['ofTitle', 'ofDesc', 'ofValue', 'ofStart', 'ofEnd'].forEach(id => $('#' + id).addEventListener('input', updateOfferPreview));
   $$('#offerModal [data-close]').forEach(b => b.addEventListener('click', () => modal('offerModal', false)));
 }
