@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title data-i18n="plogin.title">دخول المزوّد · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=47">
+<link rel="stylesheet" href="/assets/css/console.css?v=48">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -37,7 +37,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=47"></script>
+<script src="/assets/js/console.js?v=48"></script>
 <script>
 applyLang(); bindLang();
 if(new URLSearchParams(location.search).get('expired')){var _al=$('#loginAlert');if(_al){_al.className='alert warn';_al.textContent=t('login.expiredNotice');}}
@@ -61,6 +61,6 @@ $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'provider'},$('#loginBtn'));});
 api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href='/provider.html'; }).catch(function(){});
 </script>
-<script src="/assets/js/monitor.js?v=47"></script>
+<script src="/assets/js/monitor.js?v=48"></script>
 </body>
 </html>

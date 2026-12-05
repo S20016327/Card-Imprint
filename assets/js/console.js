@@ -262,10 +262,12 @@ const ERR_AR = { 'unauthorized':'انتهت الجلسة — سجّل الدخو
 const locErr = m => LANG === 'en' ? (ERR_EN[m] || m) : (ERR_AR[m] || m);
 const onLoginPage = () => /(^|\/)(provider-login|staff-login|login)\.html$/.test(location.pathname);
 const loginUrlFor = () => location.pathname.includes('provider') ? '/provider-login.html' : location.pathname.includes('staff') ? '/staff-login.html' : '/login.html';
+/* دور البوابة الحالية — يُرسل للخادم ليقرأ كوكي الجلسة الخاص بهذه البوابة وحدها (فصل التبويبات). */
+const portalRole = () => location.pathname.includes('provider') ? 'provider' : location.pathname.includes('staff') ? 'staff' : 'merchant';
 /* العودة لصفحة آمنة بعد الدخول: مسار نسبي داخلي فقط (حماية من إعادة التوجيه المفتوحة). */
 function afterLoginUrl(role) { try { const nx = new URLSearchParams(location.search).get('next'); if (nx && /^\/(?!\/)/.test(nx)) return nx; } catch (e) {} return roleHome(role); }
 async function api(path, opts = {}) {
-  const headers = { 'X-Basma-Client': 'portal', 'X-Basma-Lang': LANG, ...(opts.headers || {}) };
+  const headers = { 'X-Basma-Client': 'portal', 'X-Basma-Lang': LANG, 'X-Basma-Portal': portalRole(), ...(opts.headers || {}) };
   if (opts.body !== undefined && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
   const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
   const ct = r.headers.get('content-type') || '';

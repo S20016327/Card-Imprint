@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -198,13 +198,28 @@ function cookie(req, name) {
   for (const part of raw.split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
   return null;
 }
-function session(req) { return verify(cookie(req, 'basma_portal')); }
+/* جلسات مفصولة حسب الدور: كوكي مستقل لكل بوابة (مزوّد/تاجر/موظف) حتى لا يستبدل دخولٌ في تبويب
+   جلسةَ بوابة أخرى في تبويب مجاور. الكوكي القديم المشترك يُقرأ توافقًا فقط إن طابق دوره المطلوب. */
+const PORTAL_ROLES = ['provider', 'merchant', 'staff'];
+const portalCookieName = role => 'basma_portal_' + role;
+function portalRoleHint(req) { const h = req.headers['x-basma-portal']; return PORTAL_ROLES.includes(h) ? h : null; }
+function session(req, role) {
+  const r = role || portalRoleHint(req);
+  if (r) { const s = verify(cookie(req, portalCookieName(r))); if (s && s.role === r) return s; }
+  const legacy = verify(cookie(req, 'basma_portal')); /* توافق رجعي للجلسات السابقة للترقية */
+  if (legacy && (!r || legacy.role === r)) return legacy;
+  return null;
+}
 function setSession(res, req, payload) {
   const token = sign({ ...payload, exp: Date.now() + PORTAL_SESSION_MS });
   const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `basma_portal=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(PORTAL_SESSION_MS / 1000)}${secure}`);
+  const name = PORTAL_ROLES.includes(payload.role) ? portalCookieName(payload.role) : 'basma_portal';
+  res.setHeader('Set-Cookie', `${name}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(PORTAL_SESSION_MS / 1000)}${secure}`);
 }
-function clearSession(res) { res.setHeader('Set-Cookie', 'basma_portal=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); }
+function clearSession(res, role) {
+  const names = (role && PORTAL_ROLES.includes(role)) ? [portalCookieName(role), 'basma_portal'] : ['basma_portal', ...PORTAL_ROLES.map(portalCookieName)];
+  res.setHeader('Set-Cookie', names.map(n => `${n}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`));
+}
 /* P1-4: Origin/Referer allow-list (when configured) in addition to the custom-header guard. */
 /* ----- دقة الموقع الجغرافي: تحقق صارم من خطوط الطول والعرض (لا إحداثيات افتراضية) ----- */
 const GEO_SOURCES = ['gps', 'map', 'manual'];
@@ -264,7 +279,7 @@ async function accountState(id) {
   return st;
 }
 async function requireRole(req, role) {
-  const s = session(req);
+  const s = session(req, role);
   if (!s || (role && s.role !== role)) { const e = new Error('unauthorized'); e.status = 401; throw e; }
   const st = await accountState(s.sub);
   if (!st.active || (s.v || 0) !== st.v) { const e = new Error('unauthorized'); e.status = 401; throw e; }
@@ -1221,7 +1236,7 @@ async function api(req, res, u) {
     setSession(res, req, { sub: acc.id, role: acc.role, merchant_id: acc.merchant_id, label: acc.label, v: acc.session_version || 0 });
     return json(res, 200, { role: acc.role, merchant: merchant ? publicMerchant(merchant) : null, label: acc.label });
   }
-  if (p === '/api/auth/logout' && method === 'POST') { guardCsrf(req); clearSession(res); return json(res, 200, { ok: true }); }
+  if (p === '/api/auth/logout' && method === 'POST') { guardCsrf(req); clearSession(res, portalRoleHint(req)); return json(res, 200, { ok: true }); }
   if (p === '/api/auth/me' && method === 'GET') {
     const s = await requireRole(req, null);
     let merchant = null, features = {};
