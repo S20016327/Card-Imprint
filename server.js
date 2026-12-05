@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -2273,7 +2273,7 @@ async function api(req, res, u) {
       const rows = await one(`portal_accounts?id=eq.${um[1]}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
       accountCache.delete(um[1]);
       await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'user.update', entity: 'portal_accounts', entity_id: um[1], details: { active: patch.active, password_reset: !!b.password } } }).catch(() => {});
-      const r = rows[0]; return json(res, 200, { user: { id: r.id, role: r.role, label: r.label, email: r.email, active: r.active } });
+      const r = rows[0]; return json(res, 200, { user: { id: r.id, role: r.role, label: r.label, email: r.email, active: r.active }, self: um[1] === ps.sub, session_invalidated: !!(b.password || b.active !== undefined) && um[1] === ps.sub });
     }
     if (um && method === 'DELETE') {
       guardCsrf(req);

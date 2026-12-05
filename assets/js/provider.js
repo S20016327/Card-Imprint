@@ -479,7 +479,13 @@ async function resetUserPw(id) {
   q('#rpCancel').onclick = () => ov.remove();
   q('#rpSave').onclick = async () => {
     if (pw.value.length < 8) { const e = q('#rpErr'); e.textContent = t('users.needEmailPw'); e.style.display = 'block'; return; }
-    try { await api('/api/provider/users/' + id, { method: 'PATCH', body: { password: pw.value } }); toast(t('users.updated'), 'ok'); ov.remove(); loadUsers(); } catch (e) { const el = q('#rpErr'); el.textContent = e.message; el.style.display = 'block'; }
+    try {
+      const r = await api('/api/provider/users/' + id, { method: 'PATCH', body: { password: pw.value } });
+      ov.remove();
+      /* تغيير كلمة سر الحساب الحالي يُبطل جلسته فورًا — وجّه لإعادة الدخول برسالة واضحة بدل خطأ غامض. */
+      if (r && r.session_invalidated) { toast(t('users.selfPwChanged'), 'ok'); setTimeout(() => { location.href = '/provider-login.html?expired=1'; }, 1400); return; }
+      toast(t('users.updated'), 'ok'); loadUsers();
+    } catch (e) { const el = q('#rpErr'); el.textContent = e.message; el.style.display = 'block'; }
   };
 }
 async function toggleUser(u) { try { await api('/api/provider/users/' + u.id, { method: 'PATCH', body: { active: !u.active } }); toast(t('users.updated'), 'ok'); loadUsers(); } catch (e) { toast(e.message, 'bad'); } }

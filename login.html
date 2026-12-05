@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="login.merchantH1">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=46">
+<link rel="stylesheet" href="/assets/css/console.css?v=47">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -35,9 +35,10 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=46"></script>
+<script src="/assets/js/console.js?v=47"></script>
 <script>
 applyLang(); bindLang();
+if(new URLSearchParams(location.search).get('expired')){var _al=$('#loginAlert');if(_al){_al.className='alert warn';_al.textContent=t('login.expiredNotice');}}
 function setTab(which){
   var email=which==='email';
   $('#emailForm').classList.toggle('hidden',!email);
@@ -51,13 +52,13 @@ $('#tabEmail').addEventListener('click',function(){setTab('email')});
 $('#tabCode').addEventListener('click',function(){setTab('code')});
 async function doLogin(body,btn){
   var al=$('#loginAlert'); al.className='alert hidden'; btn.disabled=true;
-  try{ var r=await api('/api/auth/login',{method:'POST',body:body}); al.className='alert ok'; al.textContent=t('login.redirecting'); setTimeout(function(){location.href=roleHome(r.role)},350); }
+  try{ var r=await api('/api/auth/login',{method:'POST',body:body}); al.className='alert ok'; al.textContent=t('login.redirecting'); setTimeout(function(){location.href=afterLoginUrl(r.role)},350); }
   catch(err){ al.className='alert bad'; al.textContent=err.message; btn.disabled=false; }
 }
 $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value,portal:'merchant'},$('#emailBtn'));});
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'merchant'},$('#loginBtn'));});
 api('/api/auth/me').then(r => { if (r.role === 'merchant') location.href = '/merchant.html'; }).catch(() => {});
 </script>
-<script src="/assets/js/monitor.js?v=46"></script>
+<script src="/assets/js/monitor.js?v=47"></script>
 </body>
 </html>
