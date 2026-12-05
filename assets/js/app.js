@@ -72,8 +72,9 @@ function renderWallet(name) {
 async function openCard(id) { try { const r = await api('/api/customer/card/' + id); CUR = r; renderCard(r); show('card'); } catch (err) { toast(err.message, 'bad'); } }
 function renderCard(r) {
   const c = r.card, req = c.stamps_required || 8, cnt = c.stamps_count || 0;
+  const sIcon = (window.BasmaCategories && window.BasmaCategories.icon(r.category)) || '☕';
   const invited = c.customer_status === 'invited';
-  const tl = (r.timeline || []).map(x => '<li><span class="ic">' + (x.kind === 'stamp' ? '☕' : '🎁') + '</span><span>' + (x.kind === 'stamp' ? t('a.visitStamp') : t('a.redeem') + ' ' + esc(x.text || '')) + '</span><span class="at">' + rel(x.at) + '</span></li>').join('') || '<li class="muted">' + t('a.noActivity') + '</li>';
+  const tl = (r.timeline || []).map(x => '<li><span class="ic">' + (x.kind === 'stamp' ? sIcon : '🎁') + '</span><span>' + (x.kind === 'stamp' ? t('a.visitStamp') : t('a.redeem') + ' ' + esc(x.text || '')) + '</span><span class="at">' + rel(x.at) + '</span></li>').join('') || '<li class="muted">' + t('a.noActivity') + '</li>';
   const streak = Number(c.streak_weeks || 0);
   const streakHtml = streak > 0 ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#FFF6E5,#F7ECD6);border:1px solid #E6DCC6"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🔥</div><div style="flex:1"><div style="font-weight:800;color:var(--green,#135643)">' + t('a.streak') + ' · <span class="mono">' + streak + '</span> ' + t('a.week') + '</div><div class="small muted">' + t('a.streakWeeks', { n: streak }) + ' · ' + t('a.longest') + ': <span class="mono">' + Number(c.longest_streak || 0) + '</span></div></div></div><div class="small" style="margin-top:8px;color:#8A6D1F">' + t('a.keepStreak') + '</div></div>' : '';
   const surpriseHtml = c.surprise_text ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#135643,#1A6B54);color:#fff"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🎁</div><div style="flex:1"><div style="font-weight:800">' + t('a.surprise') + '</div><div class="small" style="opacity:.92">' + esc(c.surprise_text) + '</div></div></div></div>' : '';
@@ -93,7 +94,7 @@ function renderCard(r) {
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px">' + t('a.activity') + '</div><ul class="timeline">' + tl + '</ul></div>';
   /* الوجه: صورة التاجر أولًا (أو الافتراضي الفاخر) + شعار كعلامة مائية؛ الظهر: الأختام. الطابع الزمني يكسر الكاش على كل الأجهزة. */
   if (CARD_FACE) { CARD_FACE.destroy(); CARD_FACE = null; }
-  CARD_FACE = BasmaCardFace.mount($('#cardFace'), { merchant: c.merchant_name, customer: c.first_name, tier: c.tier, branch: (r.branch && r.branch.name) || '', code: c.card_id, count: cnt, required: req, reward: c.reward_text || '', art: r.card_image_url || '', artVersion: r.card_image_updated_at || '' });
+  CARD_FACE = BasmaCardFace.mount($('#cardFace'), { merchant: c.merchant_name, customer: c.first_name, tier: c.tier, branch: (r.branch && r.branch.name) || '', code: c.card_id, count: cnt, required: req, reward: c.reward_text || '', art: r.card_image_url || '', artVersion: r.card_image_updated_at || '', category: r.category || '' });
   $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   BasmaWallet.render($('#cWallet'), { cardCode: c.card_id, googleEnabled: !!(r.wallet && r.wallet.google_enabled), walletApi: '/api/customer/wallet/google/' + c.card_id, samsungEnabled: !!(r.wallet && r.wallet.samsung_enabled), samsungApi: '/api/customer/wallet/samsung/' + c.card_id });
   renderCustomerGrowth(c, r.viral_features || {});

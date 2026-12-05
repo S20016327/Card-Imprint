@@ -1,12 +1,12 @@
 'use strict';
 /* Provider Console — bilingual (AR default / EN toggle), Latin numbers */
-let CURRENT = null, currentPage = 'overview';
+let CURRENT = null, currentPage = 'overview', PV_READY = false;
 let BILL_BANKS = [], billStatus = '';
 let USERS = [];
 let SIGNUPS = [], signupStatus = '';
 let DISCOUNTS = [];
 let BANNERS = [];
-async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); }
+async function init() { await requireAuth('provider'); applyLang(); bindLang(); bindTheme(); bindMenu(); bindLogout(); bindNav(); bindDrawer(); bindOnboard(); bindFilters(); await showPage(initialPage()); PV_READY = true; }
 function bindTheme() {
   const btn = $('#themeBtn'); if (!btn) return;
   const apply = th => { document.documentElement.setAttribute('data-theme', th); btn.textContent = th === 'dark' ? '☀️' : '🌙'; btn.title = th === 'dark' ? t('theme.toLight') : t('theme.toDark'); };
@@ -17,6 +17,7 @@ function bindTheme() {
 function onLangChange() { showPage(currentPage); if (CURRENT && $('#mDrawer').classList.contains('show')) renderMerchantDrawer(); }
 /* تغيّر الهاش داخل نفس الصفحة يفتح الصفحة المطلوبة (روابط مباشرة + زر الرجوع). */
 window.addEventListener('hashchange', () => {
+  if (!PV_READY) return; /* تجاهل تغيّر الهاش قبل اكتمال init */
   const h = String(location.hash || '').replace('#', '').trim();
   if (PROVIDER_PAGES.includes(h) && h !== currentPage) showPage(h);
 });
@@ -147,7 +148,7 @@ async function loadCardArt() {
     <div class="mini" style="margin-top:10px;font-weight:700">${t('md.artLivePreview')}</div>
     <div id="artFace" style="margin-top:6px"></div>`;
   /* المعاينة الحية: صورة التاجر على الوجه + الشعار كعلامة مائية + طبقة تباين تلقائية؛ الظهر للأختام. */
-  ART_FACE = BasmaCardFace.mount($('#artFace'), { merchant: m.name, customer: t('md.artSampleHolder'), tier: 'ذهبية', branch: '', code: 'PREVIEW', count: 5, required: 8, reward: '', art: m.card_image_url || '', artVersion: m.card_image_updated_at || '', mini: true });
+  ART_FACE = BasmaCardFace.mount($('#artFace'), { merchant: m.name, customer: t('md.artSampleHolder'), tier: 'ذهبية', branch: '', code: 'PREVIEW', count: 5, required: 8, reward: '', art: m.card_image_url || '', artVersion: m.card_image_updated_at || '', category: m.category || '', mini: true });
   $('#artPick').addEventListener('click', async ev => {
     const btn = ev.currentTarget; const file = await pickImage(); if (!file) return;
     btn.disabled = true;
@@ -781,7 +782,7 @@ async function loadMerchants() {
 }
 function bindDrawer() {
   $('#mdClose').addEventListener('click', () => drawer('mDrawer', false));
-  $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); if (b.dataset.tab === 'features') loadMerchantFeatures(); }));
+  $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); if (b.dataset.tab === 'features') loadMerchantFeatures(); if (b.dataset.tab === 'offers') loadMerchantOffers(); }));
 }
 async function openMerchant(id) { const r = await api('/api/provider/merchants?limit=200&include_archived=1'); CURRENT = r.rows.find(x => x.id === id); if (!CURRENT) { toast(t('toast.notFound'), 'bad'); return; } renderMerchantDrawer(); drawer('mDrawer', true); }
 function renderMerchantDrawer() {
@@ -795,6 +796,8 @@ function renderMerchantDrawer() {
       <div class="field"><label>${t('ob.plan')}</label><select id="mdEPlan">${['seed', 'athar', 'ibdaa', 'chains'].map(p => `<option value="${p}" ${x.plan === p ? 'selected' : ''}>${planName(p)}</option>`).join('')}</select></div>
       <div class="field"><label>${t('f.status')}</label><select id="mdEStatus">${['trial', 'active', 'suspended'].map(s => `<option value="${s}" ${x.status === s ? 'selected' : ''}>${merchantStatus(s)[0]}</option>`).join('')}</select></div>
       <div class="field"><label>${t('md.trialEnds')}</label><input type="date" id="mdETrial" value="${x.trial_ends_at ? String(x.trial_ends_at).slice(0, 10) : ''}"></div>
+      <div class="field"><label>${t('cat.label')}</label><select id="mdECategory"><option value="">${t('cat.none')}</option>${BasmaCategories.LIST.map(c => `<option value="${c.key}" ${x.category === c.key ? 'selected' : ''}>${esc(c.icon + ' ' + (LANG === 'en' ? c.en : c.ar))}</option>`).join('')}</select></div>
+      <div class="field" id="mdECatCustomWrap" style="${x.category === 'custom' ? '' : 'display:none'}"><label>${t('cat.customLabel')}</label><input id="mdECategoryLabel" maxlength="40" value="${esc(x.category_label || '')}"></div>
     </div>
     <div class="formgrid">
       <div class="field"><label>${t('ob.phone')}</label><input id="mdEPhone" dir="ltr" value="${esc(x.phone || '')}"></div>
@@ -809,7 +812,9 @@ function renderMerchantDrawer() {
     <div class="mini" style="margin-bottom:10px">${t('md.artSub')}</div>
     <div id="mdArt"><div class="skeleton" style="height:60px"></div></div>`;
   $('#mdSave').addEventListener('click', saveMerchant);
+  $('#mdECategory').addEventListener('change', () => { $('#mdECatCustomWrap').style.display = $('#mdECategory').value === 'custom' ? '' : 'none'; });
   loadProviderBranches(); loadCardArt();
+  $('#mdOffers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdCustomers').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdFeatures').innerHTML = '<div class="skeleton" style="height:60px"></div>';
   $('#mdAccess').innerHTML = `
@@ -837,7 +842,7 @@ function renderMerchantDrawer() {
   $('#mdCloseFt').addEventListener('click', () => drawer('mDrawer', false));
 }
 async function reloadCurrent() { const r = await api('/api/provider/merchants?limit=200&include_archived=1'); CURRENT = r.rows.find(x => x.id === CURRENT.id); renderMerchantDrawer(); }
-async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, phone: $('#mdEPhone').value || null, commercial_reg: $('#mdEReg').value || null, provider_notes: $('#mdENotes').value || null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
+async function saveMerchant() { try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { name: $('#mdEName').value, plan: $('#mdEPlan').value, status: $('#mdEStatus').value, trial_ends_at: $('#mdETrial').value || null, phone: $('#mdEPhone').value || null, commercial_reg: $('#mdEReg').value || null, provider_notes: $('#mdENotes').value || null, category: $('#mdECategory').value || null, category_label: $('#mdECategory').value === 'custom' ? $('#mdECategoryLabel').value.trim() : null } }); toast(t('toast.saved'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
 async function toggleSuspend() { const next = CURRENT.status === 'suspended' ? 'active' : 'suspended'; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { status: next } }); toast(next === 'suspended' ? t('toast.suspended') : t('toast.reactivated'), 'ok'); await reloadCurrent(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } }
 async function archiveMerchant() { if (!confirm(t('md.archiveConfirm'))) return; try { await api('/api/provider/merchants/' + CURRENT.id, { method: 'DELETE' }); toast(t('toast.merchantArchived'), 'ok'); drawer('mDrawer', false); CURRENT = null; loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
 async function restoreMerchant() { if (!confirm(t('md.restoreConfirm'))) return; try { const r = await api('/api/provider/merchants/' + CURRENT.id, { method: 'PATCH', body: { archived_at: null } }); toast(t('toast.merchantRestored'), 'ok'); await reloadCurrent(); loadMerchants(); loadOverview(); } catch (e) { toast(e.message, 'bad'); } }
@@ -914,6 +919,20 @@ let obPicker = null;
 function bindOnboard() {
   $('#obForm').addEventListener('submit', submitOnboard);
   obPicker = BasmaGeo.mount($('#obGeo'), {});
+  /* v49: فئة النشاط + عروض الزرع عند التسجيل */
+  const sel = $('#obCategory');
+  sel.innerHTML = `<option value="">${t('cat.none')}</option>` + BasmaCategories.LIST.map(c => `<option value="${c.key}">${esc(c.icon + ' ' + (LANG === 'en' ? c.en : c.ar))}</option>`).join('');
+  sel.addEventListener('change', renderObSeed);
+  renderObSeed();
+}
+function renderObSeed() {
+  const k = $('#obCategory').value;
+  $('#obCatCustomWrap').style.display = k === 'custom' ? '' : 'none';
+  const wrap = $('#obSeedWrap');
+  if (!k) { wrap.style.display = 'none'; $('#obSeed').innerHTML = ''; return; }
+  wrap.style.display = '';
+  const list = BasmaCategories.offers(k);
+  $('#obSeed').innerHTML = list.map(s => `<label class="seed-item"><input type="checkbox" value="${s.key}" checked><div class="si-b"><div class="si-t">${esc(s.title)}</div><div class="si-d">${esc(s.desc || '')}</div></div><span class="si-type">${esc((BasmaCategories.TYPES[s.type] || {}).icon || '')} ${esc(LANG === 'en' ? (BasmaCategories.TYPES[s.type] || {}).en : (BasmaCategories.TYPES[s.type] || {}).ar)}</span></label>`).join('');
 }
 async function submitOnboard(e) {
   e.preventDefault(); $('#obResult').innerHTML = '';
@@ -923,12 +942,12 @@ async function submitOnboard(e) {
   const obEmail = $('#obEmail').value.trim(), obPassword = $('#obPassword').value;
   if ((obEmail || obPassword) && (!obEmail || !obPassword)) { $('#obResult').innerHTML = `<div class="alert bad">${t('ob.credsBoth')}</div>`; return; }
   if (obPassword && obPassword.length < 8) { $('#obResult').innerHTML = `<div class="alert bad">${t('ob.credsMin')}</div>`; return; }
-  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value.trim(), lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m, provider_notes: $('#obNotes').value || null, email: obEmail || null, password: obPassword || null } });
-    $('#obResult').innerHTML = `<div class="alert ok">${t('ob.created')}</div>
+  try { const r = await api('/api/provider/merchants', { method: 'POST', body: { name: $('#obName').value, plan: $('#obPlan').value, phone: $('#obPhone').value || null, commercial_reg: $('#obReg').value || null, branch_name: $('#obBranch').value || null, city: $('#obCity').value.trim(), lat: g.lat, lng: g.lng, address: g.address, location_source: g.location_source, location_accuracy_m: g.location_accuracy_m, provider_notes: $('#obNotes').value || null, email: obEmail || null, password: obPassword || null, category: $('#obCategory').value || null, category_label: $('#obCategory').value === 'custom' ? $('#obCategoryLabel').value.trim() : null, seed_offers: $$('#obSeed input:checked').map(x => x.value) } });
+    $('#obResult').innerHTML = `<div class="alert ok">${t('ob.created')}${r.seeded_offers ? ` · ${t('ob.seeded', { n: num(r.seeded_offers) })}` : ''}</div>
       ${r.login_email ? `<div class="field"><label>${t('ob.loginEmail')}</label><div class="copybox"><code>${esc(r.login_email)}</code><button class="btn xs ghost" onclick="copyText('${esc(r.login_email)}')">${t('action.copy')}</button></div><span class="hint">${t('ob.loginEmailHint')}</span></div>` : ''}
       <div class="field"><label>${t('ob.code')}</label><div class="copybox"><code>${r.access_code}</code><button class="btn xs ghost" onclick="copyText('${r.access_code}')">${t('action.copy')}</button></div></div>
       <div class="field"><label>${t('ob.joinLink')}</label><div class="copybox"><code>${r.join_url}</code><button class="btn xs ghost" onclick="copyText('${r.join_url}')">${t('action.copy')}</button></div></div>`;
-    $('#obForm').reset(); if (obPicker) obPicker.reset(); toast(t('toast.onboarded'), 'ok');
+    $('#obForm').reset(); if (obPicker) obPicker.reset(); renderObSeed(); toast(t('toast.onboarded'), 'ok');
   } catch (err) { $('#obResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
 }
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });
@@ -1062,4 +1081,74 @@ function bindTask46() {
   $('#ticketDCloseFt').addEventListener('click', () => drawer('ticketDrawer', false));
   $('#ticketDSend').addEventListener('click', sendProviderTicketReply);
   $('#ticketDStatusSel').addEventListener('change', e => setProviderTicketStatus(e.target.value));
+}
+
+/* ===== v49: إدارة المزوّد لعروض تاجر قائم (تبويب العروض في الدرج) ===== */
+let MD_OFFERS = [];
+function pvOfferType(type) { const x = (BasmaCategories.TYPES || {})[type] || {}; return LANG === 'en' ? (x.en || type) : (x.ar || type); }
+function pvOfferStatus(status) { const x = (BasmaCategories.STATUS || {})[status] || BasmaCategories.STATUS.active; return badge(LANG === 'en' ? x.en : x.ar, x.kind); }
+function pvOfferValue(o) { if (o.type === 'percent') return esc(o.value) + '٪'; if (o.type === 'fixed') return esc(o.value) + ' ' + t('offers.sar'); return esc(o.value || pvOfferType(o.type)); }
+async function loadMerchantOffers() {
+  $('#mdOffers').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  try {
+    const r = await api('/api/provider/merchants/' + CURRENT.id + '/offers');
+    MD_OFFERS = r.rows || []; renderMerchantOffers(r);
+  } catch (e) { $('#mdOffers').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+function renderMerchantOffers(r) {
+  const cat = r.category;
+  const seedList = cat ? BasmaCategories.offers(cat) : [];
+  const seedHtml = cat
+    ? `<div id="mdOfferSeed" class="seed-list">${seedList.map(s => `<label class="seed-item"><input type="checkbox" value="${s.key}"><div class="si-b"><div class="si-t">${esc(s.title)}</div><div class="si-d">${esc(s.desc || '')}</div></div><span class="si-type">${esc((BasmaCategories.TYPES[s.type] || {}).icon || '')} ${esc(pvOfferType(s.type))}</span></label>`).join('')}</div>
+       <button class="btn sm" id="mdSeedBtn">${t('md.seedBtn')}</button>`
+    : `<div class="alert warn">${t('md.seedNoCat')}</div>`;
+  const cards = MD_OFFERS.length ? MD_OFFERS.map(o => `<div class="offer-card">
+      <div class="oc-top"><span class="oc-type">${esc((BasmaCategories.TYPES[o.type] || {}).icon || '')} ${esc(pvOfferType(o.type))}</span>${pvOfferStatus(o.status)}</div>
+      <div class="oc-title">${esc(o.title)}</div><div class="oc-value">${pvOfferValue(o)}</div>
+      <div class="oc-meta"><span>🗓️ ${fmtDate(o.start_date)} ← ${o.end_date ? fmtDate(o.end_date) : t('offers.openEnd')}</span></div>
+      <div class="oc-actions"><button class="btn xs ${o.active ? 'ghost' : ''}" data-mtoggle="${o.id}" data-active="${o.active ? 1 : 0}">${o.active ? t('offers.pause') : t('offers.resume')}</button><button class="btn xs danger" data-mdel="${o.id}">${t('offers.delete')}</button></div>
+    </div>`).join('') : `<div class="offer-empty"><div class="big">🏷️</div>${t('offers.none')}</div>`;
+  const today = new Date().toISOString().slice(0, 10), plus30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  $('#mdOffers').innerHTML = `
+    <div class="sectiontitle">${t('md.offersTitle')}</div>
+    <div class="mini" style="margin-bottom:12px">${t('md.offersSub')}</div>
+    <div class="sectiontitle">${t('md.seedTitle')} ${cat ? `(${esc(BasmaCategories.label(cat, r.category_label, LANG))})` : ''}</div>
+    ${seedHtml}
+    <div class="sectiontitle" style="margin-top:18px">${t('md.offersCurrent')} · <span class="mono">${num(MD_OFFERS.length)}</span></div>
+    <div id="mdOfferList" class="offer-grid">${cards}</div>
+    <div class="sectiontitle" style="margin-top:18px">${t('md.offerAdd')}</div>
+    <form id="mdOfferForm">
+      <div class="formgrid">
+        <div class="field"><label>${t('offers.type')}</label><select id="mdOfType">${Object.keys(BasmaCategories.TYPES).map(k => `<option value="${k}">${esc((BasmaCategories.TYPES[k].icon || '') + ' ' + pvOfferType(k))}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('offers.value')}</label><input type="text" id="mdOfValue" maxlength="60" placeholder="10 / 50 / 1 + 1"></div>
+      </div>
+      <div class="field"><label>${t('offers.titleF')}</label><input type="text" id="mdOfTitle" maxlength="120"></div>
+      <div class="formgrid">
+        <div class="field"><label>${t('offers.start')}</label><input type="date" id="mdOfStart" dir="ltr" value="${today}"></div>
+        <div class="field"><label>${t('offers.end')}</label><input type="date" id="mdOfEnd" dir="ltr" value="${plus30}"></div>
+      </div>
+      <button class="btn sm" type="submit">${t('md.offerAddBtn')}</button>
+    </form>`;
+  if ($('#mdSeedBtn')) $('#mdSeedBtn').addEventListener('click', seedMerchantOffers);
+  $('#mdOfferForm').addEventListener('submit', createMerchantOffer);
+  $$('#mdOfferList [data-mtoggle]').forEach(b => b.addEventListener('click', () => toggleMerchantOffer(b.dataset.mtoggle, b.dataset.active === '1')));
+  $$('#mdOfferList [data-mdel]').forEach(b => b.addEventListener('click', () => deleteMerchantOffer(b.dataset.mdel)));
+}
+async function seedMerchantOffers() {
+  const keys = $$('#mdOfferSeed input:checked').map(x => x.value);
+  if (!keys.length) return toast(t('md.seedNone'), 'bad');
+  try { const r = await api('/api/provider/merchants/' + CURRENT.id + '/offers/seed', { method: 'POST', body: { keys } }); toast(t('ob.seeded', { n: num(r.seeded) }), 'ok'); await loadMerchantOffers(); } catch (e) { toast(e.message, 'bad'); }
+}
+async function createMerchantOffer(e) {
+  e.preventDefault();
+  const title = $('#mdOfTitle').value.trim();
+  if (title.length < 2) return toast(t('offers.needTitle'), 'bad');
+  const body = { type: $('#mdOfType').value, title, value: $('#mdOfValue').value.trim(), start_date: $('#mdOfStart').value || null, end_date: $('#mdOfEnd').value || null, active: true };
+  try { await api('/api/provider/merchants/' + CURRENT.id + '/offers', { method: 'POST', body }); toast(t('offers.created'), 'ok'); await loadMerchantOffers(); } catch (err) { toast(err.message, 'bad'); }
+}
+async function toggleMerchantOffer(id, active) { try { await api('/api/provider/merchants/' + CURRENT.id + '/offers/' + id, { method: 'PATCH', body: { active: !active } }); toast(t('offers.updated'), 'ok'); await loadMerchantOffers(); } catch (e) { toast(e.message, 'bad'); } }
+async function deleteMerchantOffer(id) {
+  const ok = await confirmDialog({ title: t('offers.delete'), body: t('offers.deleteConfirm'), okLabel: t('offers.delete'), danger: true });
+  if (!ok.ok) return;
+  try { await api('/api/provider/merchants/' + CURRENT.id + '/offers/' + id, { method: 'DELETE' }); toast(t('offers.deleted'), 'ok'); await loadMerchantOffers(); } catch (e) { toast(e.message, 'bad'); }
 }

@@ -97,8 +97,11 @@
   function mount(container, opts) {
     if (!container) return null;
     ensureSymbols();
-    const o = Object.assign({ merchant: '', customer: '', tier: '', branch: '', code: '', count: 0, required: 8, reward: '', art: '', artVersion: '', mini: false }, opts || {});
+    const o = Object.assign({ merchant: '', customer: '', tier: '', branch: '', code: '', count: 0, required: 8, reward: '', art: '', artVersion: '', category: '', mini: false }, opts || {});
     let flipped = false, destroyed = false;
+    /* v49: أيقونة الختم ولون الكرت يتبعان فئة النشاط (☕ افتراضًا عند غياب الفئة/الملف) */
+    const catIcon = () => (window.BasmaCategories && window.BasmaCategories.icon(o.category)) || '☕';
+    const catAccent = () => (window.BasmaCategories && window.BasmaCategories.accent(o.category)) || null;
 
     container.classList.add('cf-wrap');
     if (o.mini) container.classList.add('cf-mini');
@@ -166,7 +169,7 @@
       const left = req - cnt, done = left === 0;
       grid.innerHTML = Array.from({ length: req }, function (_, i) {
         const full = i < cnt, next = i === cnt && !done;
-        return '<div class="cf-dot ' + (full ? 'cf-full' : 'cf-empty') + (next ? ' cf-next' : '') + '">' + (full ? '☕' : (next ? '' : (i + 1))) + '</div>';
+        return '<div class="cf-dot ' + (full ? 'cf-full' : 'cf-empty') + (next ? ' cf-next' : '') + '">' + (full ? catIcon() : (next ? '' : (i + 1))) + '</div>';
       }).join('');
       const pct = Math.round(cnt / req * 100);
       container.querySelector('.cf-count').textContent = done ? tt('done') : (cnt + ' / ' + req);
@@ -175,7 +178,7 @@
       container.querySelector('.cf-pct').textContent = pct + '%';
       container.querySelector('.cf-remain').textContent = remaining(left);
       const rw = container.querySelector('.cf-reward');
-      rw.textContent = (done ? '🎉 ' : '☕ ') + (o.reward || tt('rewardFallback'));
+      rw.textContent = (done ? '🎉 ' : catIcon() + ' ') + (o.reward || tt('rewardFallback'));
       rw.classList.toggle('cf-done', done);
       sizeGrid();
     }
@@ -198,7 +201,14 @@
     }
     function paintArt() {
       const src = artSrc(o.art, o.artVersion);
-      if (!src) { front.classList.remove('cf-has-art'); artEl.style.backgroundImage = ''; return; }
+      if (!src) {
+        front.classList.remove('cf-has-art'); artEl.style.backgroundImage = '';
+        /* لا صورة للتاجر → لون الكرت الافتراضي يتبع الفئة (وإلا الزمردي الأصلي) */
+        const ac = catAccent();
+        front.style.background = ac ? ('linear-gradient(135deg, ' + ac[0] + ', ' + ac[1] + ')') : '';
+        return;
+      }
+      front.style.background = '';
       artEl.style.backgroundImage = 'url("' + src.replace(/"/g, '%22') + '")';
       front.classList.add('cf-has-art');
       measureLum(src, function (lum) {

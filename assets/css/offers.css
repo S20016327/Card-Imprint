@@ -1,0 +1,40 @@
+/* ===== v49: عروض التاجر + فئة النشاط (مشترك بين التاجر والمزوّد) ===== */
+.offer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.offer-card{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--soft);display:flex;flex-direction:column;gap:9px;position:relative;transition:box-shadow .15s}
+.offer-card:hover{box-shadow:0 4px 16px rgba(0,0,0,.07)}
+.offer-card .oc-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.offer-card .oc-type{font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:20px;background:var(--green);color:#fff;white-space:nowrap}
+.offer-card .oc-title{font-weight:800;font-size:15px;color:var(--ink);line-height:1.5}
+.offer-card .oc-value{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13px;color:var(--green);background:rgba(19,86,67,.08);padding:4px 10px;border-radius:8px;align-self:flex-start}
+.offer-card .oc-desc{font-size:12.5px;color:var(--muted);line-height:1.6}
+.offer-card .oc-meta{display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;color:var(--muted)}
+.offer-card .oc-meta span{background:var(--cream,#F7ECD6);padding:3px 8px;border-radius:7px}
+.offer-card .oc-days{font-weight:800;color:#8A6D1F}
+.offer-card .oc-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px;border-top:1px dashed var(--line)}
+.offer-empty{grid-column:1/-1;text-align:center;padding:36px 16px;color:var(--muted)}
+.offer-empty .big{font-size:40px;margin-bottom:10px}
+/* شرائح المقترحات */
+.sugg-chips{display:flex;flex-wrap:wrap;gap:7px}
+.sugg-chips .chip{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:20px;padding:6px 12px;font-size:12.5px;font-weight:600;color:var(--ink);transition:all .12s;display:inline-flex;align-items:center;gap:6px}
+.sugg-chips .chip:hover{border-color:var(--green);background:rgba(19,86,67,.07);color:var(--green)}
+.sugg-chips .chip .ci{font-size:14px}
+/* معاينة العرض الحيّة */
+.offer-preview{border-radius:14px;padding:16px;color:#fff;background:linear-gradient(135deg,#0F3D30,#1A6B54);position:relative;overflow:hidden;min-height:96px}
+.offer-preview .op-badge{display:inline-block;font-size:11px;font-weight:800;background:rgba(255,255,255,.2);padding:3px 10px;border-radius:20px;margin-bottom:8px}
+.offer-preview .op-title{font-weight:800;font-size:17px;line-height:1.5}
+.offer-preview .op-value{font-size:24px;font-weight:900;margin:6px 0;color:#DAAD53}
+.offer-preview .op-desc{font-size:12.5px;opacity:.92;line-height:1.6}
+.offer-preview .op-dates{font-size:11px;opacity:.8;margin-top:8px}
+.offer-preview .op-wm{position:absolute;left:-10px;bottom:-18px;font-size:80px;opacity:.12}
+/* بطاقة فئة النشاط */
+.cat-card .cat-now{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px;color:var(--green);background:rgba(19,86,67,.08);padding:6px 12px;border-radius:10px}
+.cat-card .cat-now .ci{font-size:20px}
+/* زرع المزوّد */
+.seed-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.seed-item{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft);cursor:pointer}
+.seed-item input{margin-top:3px;width:17px;height:17px;accent-color:var(--green);flex-shrink:0}
+.seed-item .si-b{flex:1;min-width:0}
+.seed-item .si-t{font-weight:700;font-size:13.5px;color:var(--ink)}
+.seed-item .si-d{font-size:11.5px;color:var(--muted);margin-top:2px}
+.seed-item .si-type{font-size:10.5px;font-weight:800;color:var(--green);background:rgba(19,86,67,.08);padding:2px 8px;border-radius:12px;white-space:nowrap}
+@media(max-width:640px){.offer-grid{grid-template-columns:1fr}}

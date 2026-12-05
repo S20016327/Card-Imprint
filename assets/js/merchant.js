@@ -13,7 +13,7 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'team', 'api', 'growth', 'pos', 'reports', 'plan', 'tickets'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'offers', 'team', 'api', 'growth', 'pos', 'reports', 'plan', 'tickets'];
 function initialMerchantPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return MERCHANT_PAGES.includes(h) ? h : 'overview';
@@ -26,6 +26,7 @@ function onLangChange() {
 }
 /* تغيّر الهاش داخل نفس الصفحة يفتح الصفحة المطلوبة (روابط مباشرة + زر الرجوع). */
 window.addEventListener('hashchange', () => {
+  if (!MERCHANT) return; /* تجاهل تغيّر الهاش قبل اكتمال init (لا نداءات ولا رسم مبكر) */
   const h = String(location.hash || '').replace('#', '').trim();
   if (MERCHANT_PAGES.includes(h) && h !== currentPage) showPage(h);
 });
@@ -38,6 +39,7 @@ function bindNav() {
   $('#qaReward').addEventListener('click', () => showPage('program'));
   $('#exportBtn').addEventListener('click', exportCsv);
   bindTask46Merchant();
+  bindOffers();
 }
 async function loadSettings() {
   const s = await api('/api/merchant/settings');
@@ -59,10 +61,11 @@ async function showPage(page) {
   if (page === 'overview') await loadOverview();
   if (page === 'customers') { custPage = 1; await loadCustomers(); }
   if (page === 'links') await loadLinks();
-  if (page === 'program') renderProgram();
+  if (page === 'program') { renderProgram(); renderCategoryCard(); }
   if (page === 'branches') renderBranches();
   if (page === 'circle') renderCircle();
   if (page === 'campaigns') renderCampaigns();
+  if (page === 'offers') await loadOffers();
   if (page === 'team') await loadTeam();
   if (page === 'api') await loadApi();
   if (page === 'growth') await renderGrowth();
@@ -346,8 +349,8 @@ function renderDrawer() {
   $('#dLinks').innerHTML = url ? `
     <div class="copybox" style="margin-bottom:12px"><code>${url}</code><button class="btn xs ghost" onclick="copyText('${url}')">${t('action.copy')}</button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-      <a class="btn ghost sm" href="${waLink(x.phone, shareMessage(MERCHANT.name, x.first_name, url))}" target="_blank">${t('drawer.whatsapp')}</a>
-      ${x.email ? `<a class="btn ghost sm" href="${mailLink(x.email, 'Your loyalty card', shareMessage(MERCHANT.name, x.first_name, url))}">${t('drawer.email')}</a>` : ''}
+      <a class="btn ghost sm" href="${waLink(x.phone, shareMessage(MERCHANT.name, x.first_name, url, MERCHANT.category))}" target="_blank">${t('drawer.whatsapp')}</a>
+      ${x.email ? `<a class="btn ghost sm" href="${mailLink(x.email, 'Your loyalty card', shareMessage(MERCHANT.name, x.first_name, url, MERCHANT.category))}">${t('drawer.email')}</a>` : ''}
       <button class="btn ghost sm" id="dMarkSent">${t('drawer.markSent')}</button><button class="btn danger sm" id="dRevoke">${t('drawer.revoke')}</button>
     </div>
     <div class="mini">${t('drawer.state')} ${linkBadge(x)}</div>
@@ -433,8 +436,11 @@ function renderProgram() {
 }
 function drawPreview() {
   const req = Number($('#pStamps').value), reward = $('#pReward').value;
-  const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < 3 ? 'full' : ''}">${i < 3 ? '✓' : ''}</div>`).join('');
-  $('#programPreview').innerHTML = `<div class="bigcard"><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(MERCHANT.name)}</div><div class="sub">${t('prog.loyaltyCard')}</div></div></div><div class="stampgrid">${dots}</div><div class="msg">${esc(reward)}</div><div class="foot"><span>${badge(t('tier.silver'), 'neutral')}</span><span class="mono">3/${req}</span></div></div>`;
+  const ic = window.BasmaCategories ? window.BasmaCategories.icon(MERCHANT.category) : '☕';
+  const ac = window.BasmaCategories ? window.BasmaCategories.accent(MERCHANT.category) : null;
+  const dots = [...Array(req)].map((_, i) => `<div class="stampdot ${i < 3 ? 'full' : ''}">${i < 3 ? ic : ''}</div>`).join('');
+  const bg = ac ? ` style="background:linear-gradient(135deg,${ac[0]},${ac[1]})"` : '';
+  $('#programPreview').innerHTML = `<div class="bigcard"${bg}><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">${esc(MERCHANT.name)}</div><div class="sub">${t('prog.loyaltyCard')}</div></div></div><div class="stampgrid">${dots}</div><div class="msg">${esc(reward)}</div><div class="foot"><span>${badge(t('tier.silver'), 'neutral')}</span><span class="mono">3/${req}</span></div></div>`;
 }
 /* ----- الفروع والمواقع: تحديد دقيق لخطوط الطول والعرض ----- */
 const BRANCH_CAP_UI = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
@@ -582,6 +588,7 @@ function renderCampaigns() {
           <div class="field cGiftStampsWrap"><label>${t('camp.giftStampsCount')}</label><input type="number" class="cGiftStamps" min="1" max="10" value="${c.gift_stamps || 2}" ${gated ? 'disabled' : ''}></div>
           <div class="field cGiftDaysWrap"><label>${t('camp.giftValidDays')}</label><input type="number" class="cGiftDays" min="1" max="60" value="${c.gift_valid_days || 7}" ${gated ? 'disabled' : ''}></div>
         </div>
+        <div class="sugg-chips cGiftSugg" style="margin:8px 0">${(((window.BasmaCategories && window.BasmaCategories.BY[MERCHANT.category || 'custom']) || { gifts: [] }).gifts || []).map(g => `<button type="button" class="chip" ${gated ? 'disabled' : ''}>${esc(g)}</button>`).join('')}</div>
         <span class="hint">${t('camp.giftHint')}</span>
       </div>` : '';
     return `<div class="settingcard" data-c="${c.id}">
@@ -606,6 +613,7 @@ function renderCampaigns() {
         card.querySelector('.cGiftDaysWrap').style.display = ['dessert', 'service', 'discount', 'custom'].includes(v) ? '' : 'none';
         card.querySelector('.cGiftLabelWrap').style.display = v === 'none' ? 'none' : ''; };
       gtSel.addEventListener('change', updGift); updGift();
+      card.querySelectorAll('.cGiftSugg .chip').forEach(ch => ch.addEventListener('click', () => { const inp = card.querySelector('.cGiftLabel'); if (inp && !inp.disabled) inp.value = ch.textContent; }));
     }
     card.querySelector('.cSave').addEventListener('click', async () => { try {
       const body = { active: card.querySelector('.cActive').checked, message_template: card.querySelector('.cTpl').value, channel: card.querySelector('.cChannel').value };
@@ -979,4 +987,173 @@ function bindTask46Merchant() {
   $('#mtTicketDCloseFt').addEventListener('click', () => drawer('mtTicketDrawer', false));
   $('#mtTicketDSend').addEventListener('click', sendMerchantTicketReply);
   $('#mtTicketDCloseTicket').addEventListener('click', closeMerchantTicket);
+}
+
+/* ===== v49: عروض التاجر (إدارة داخلية) + فئة النشاط ===== */
+let OFFERS = [], OFFER_STATS = {}, offerEditing = null, offersBound = false;
+const BC = () => window.BasmaCategories;
+function offerTypeLabel(type) { const x = (BC().TYPES || {})[type] || {}; return LANG === 'en' ? (x.en || type) : (x.ar || type); }
+function offerStatusBadge(status) { const x = (BC().STATUS || {})[status] || BC().STATUS.active; return badge(LANG === 'en' ? x.en : x.ar, x.kind); }
+function offerValueText(o) {
+  if (o.type === 'percent') return esc(o.value) + '٪';
+  if (o.type === 'fixed') return esc(o.value) + ' ' + t('offers.sar');
+  return esc(o.value || offerTypeLabel(o.type));
+}
+function offerBranchName(id) { if (!id) return t('offers.allBranches'); const b = BRANCHES.find(x => x.id === id); return b ? b.name : t('offers.allBranches'); }
+async function loadOffers() {
+  if (!MERCHANT) return;
+  $('#offerList').innerHTML = '<div class="skeleton" style="height:120px;grid-column:1/-1"></div>';
+  try {
+    const r = await api('/api/merchant/offers');
+    OFFERS = r.rows || []; OFFER_STATS = r.stats || {};
+    if (r.category !== undefined) { MERCHANT.category = r.category; MERCHANT.category_label = r.category_label; }
+    $('#offerCatChip').innerHTML = MERCHANT.category ? `${BC().icon(MERCHANT.category)} ${esc(BC().label(MERCHANT.category, MERCHANT.category_label, LANG))}` : '';
+    renderOfferStats(); renderOffers();
+  } catch (e) { $('#offerList').innerHTML = `<div class="alert bad" style="grid-column:1/-1">${esc(e.message)}</div>`; }
+}
+function renderOfferStats() {
+  const s = OFFER_STATS;
+  $('#offerStats').innerHTML = statCard(t('offers.total'), s.total || 0, '', '🏷️') + statCard(t('offers.active'), s.active || 0, '', '✅') + statCard(t('offers.scheduled'), s.scheduled || 0, '', '🗓️') + statCard(t('offers.ended'), s.ended || 0, (s.paused ? t('offers.stPaused') + ': ' + num(s.paused) : ''), '⏳');
+}
+function renderOffers() {
+  const f = $('#offerFilter').value;
+  const rows = f ? OFFERS.filter(o => o.status === f) : OFFERS;
+  if (!rows.length) { $('#offerList').innerHTML = `<div class="offer-empty"><div class="big">🏷️</div>${OFFERS.length ? t('offers.noneFiltered') : t('offers.none')}</div>`; return; }
+  $('#offerList').innerHTML = rows.map(o => {
+    const ty = (BC().TYPES || {})[o.type] || {};
+    const days = (o.status === 'active' && o.days_left != null) ? `<span class="oc-days">⏳ ${t('offers.daysLeft', { n: num(o.days_left) })}</span>` : '';
+    return `<div class="offer-card">
+      <div class="oc-top"><span class="oc-type">${esc(ty.icon || '')} ${esc(offerTypeLabel(o.type))}</span>${offerStatusBadge(o.status)}</div>
+      <div class="oc-title">${esc(o.title)}</div>
+      <div class="oc-value">${offerValueText(o)}</div>
+      ${o.description ? `<div class="oc-desc">${esc(o.description)}</div>` : ''}
+      <div class="oc-meta"><span>🗓️ ${fmtDate(o.start_date)} ← ${o.end_date ? fmtDate(o.end_date) : t('offers.openEnd')}</span><span>📍 ${esc(offerBranchName(o.branch_id))}</span>${days}</div>
+      <div class="oc-actions">
+        <button class="btn xs ghost" data-oedit="${o.id}">${t('offers.editBtn')}</button>
+        <button class="btn xs ${o.active ? 'ghost' : ''}" data-otoggle="${o.id}" data-active="${o.active ? 1 : 0}">${o.active ? t('offers.pause') : t('offers.resume')}</button>
+        <button class="btn xs ghost" data-odup="${o.id}">${t('offers.dup')}</button>
+        <button class="btn xs danger" data-odel="${o.id}">${t('offers.delete')}</button>
+      </div>
+    </div>`;
+  }).join('');
+  $$('#offerList [data-oedit]').forEach(b => b.addEventListener('click', () => openOfferModal(b.dataset.oedit)));
+  $$('#offerList [data-otoggle]').forEach(b => b.addEventListener('click', () => toggleOffer(b.dataset.otoggle, b.dataset.active === '1')));
+  $$('#offerList [data-odup]').forEach(b => b.addEventListener('click', () => duplicateOffer(b.dataset.odup)));
+  $$('#offerList [data-odel]').forEach(b => b.addEventListener('click', () => deleteOffer(b.dataset.odel)));
+}
+function offerValueLabel(type) {
+  const k = { percent: 'offers.valuePercent', fixed: 'offers.valueFixed', bogo: 'offers.valueBogo', free: 'offers.valueFree', bundle: 'offers.valueBundle' }[type] || 'offers.value';
+  return t(k);
+}
+function openOfferModal(id) {
+  offerEditing = id || null;
+  $('#offerModalTitle').textContent = id ? t('offers.edit') : t('offers.new');
+  $('#ofType').innerHTML = Object.keys(BC().TYPES).map(k => `<option value="${k}">${esc((BC().TYPES[k].icon || '') + ' ' + (LANG === 'en' ? BC().TYPES[k].en : BC().TYPES[k].ar))}</option>`).join('');
+  $('#ofBranch').innerHTML = `<option value="">${t('offers.allBranches')}</option>` + BRANCHES.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  /* مقترحات الفئة */
+  const sugg = BC().offers(MERCHANT.category);
+  $('#offerSugg').innerHTML = sugg.map(s => `<button type="button" class="chip" data-skey="${s.key}"><span class="ci">${esc((BC().TYPES[s.type] || {}).icon || '')}</span>${esc(s.title)}</button>`).join('');
+  $$('#offerSugg .chip').forEach(ch => ch.addEventListener('click', () => {
+    const s = sugg.find(x => x.key === ch.dataset.skey); if (!s) return;
+    $('#ofType').value = s.type; $('#ofTitle').value = s.title; $('#ofDesc').value = s.desc || ''; $('#ofValue').value = s.value || '';
+    onOfferTypeChange(); updateOfferPreview();
+  }));
+  const today = new Date().toISOString().slice(0, 10);
+  const plus30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  if (id) {
+    const o = OFFERS.find(x => x.id === id); if (!o) return;
+    $('#ofType').value = o.type; $('#ofTitle').value = o.title; $('#ofDesc').value = o.description || ''; $('#ofValue').value = o.value || '';
+    $('#ofStart').value = o.start_date || today; $('#ofEnd').value = o.end_date || ''; $('#ofBranch').value = o.branch_id || ''; $('#ofActive').checked = !!o.active;
+  } else {
+    $('#ofType').value = 'percent'; $('#ofTitle').value = ''; $('#ofDesc').value = ''; $('#ofValue').value = '';
+    $('#ofStart').value = today; $('#ofEnd').value = plus30; $('#ofBranch').value = ''; $('#ofActive').checked = true;
+  }
+  $('#ofError').innerHTML = ''; onOfferTypeChange(); updateOfferPreview(); modal('offerModal', true);
+}
+function onOfferTypeChange() {
+  const type = $('#ofType').value, kind = (BC().TYPES[type] || {}).kind;
+  $('#ofValueLabel').textContent = offerValueLabel(type);
+  const v = $('#ofValue');
+  if (kind === 'percent') { v.type = 'number'; v.min = '1'; v.max = '90'; v.placeholder = '10'; }
+  else if (kind === 'fixed') { v.type = 'number'; v.min = '1'; v.max = '100000'; v.placeholder = '50'; }
+  else { v.type = 'text'; v.removeAttribute('min'); v.removeAttribute('max'); v.placeholder = type === 'bogo' ? '1 + 1' : ''; }
+}
+function updateOfferPreview() {
+  const type = $('#ofType').value, title = $('#ofTitle').value.trim() || t('offers.titleF').replace(' *', '');
+  const val = $('#ofValue').value.trim();
+  const ac = BC().accent(MERCHANT.category) || ['#0F3D30', '#1A6B54'];
+  const valText = type === 'percent' ? (val ? val + '٪' : '—٪') : type === 'fixed' ? (val ? val + ' ' + t('offers.sar') : '—') : (val || offerTypeLabel(type));
+  const start = $('#ofStart').value, end = $('#ofEnd').value;
+  $('#ofPreview').innerHTML = `<div class="offer-preview" style="background:linear-gradient(135deg,${ac[0]},${ac[1]})">
+    <span class="op-wm">${BC().icon(MERCHANT.category)}</span>
+    <span class="op-badge">${esc((BC().TYPES[type] || {}).icon || '')} ${esc(offerTypeLabel(type))}</span>
+    <div class="op-title">${esc(title)}</div>
+    <div class="op-value">${esc(valText)}</div>
+    ${$('#ofDesc').value.trim() ? `<div class="op-desc">${esc($('#ofDesc').value.trim())}</div>` : ''}
+    <div class="op-dates">🗓️ ${start || '—'} ← ${end || t('offers.openEnd')}</div>
+  </div>`;
+}
+async function saveOffer() {
+  const title = $('#ofTitle').value.trim();
+  if (title.length < 2) { $('#ofError').innerHTML = `<div class="alert bad">${t('offers.needTitle')}</div>`; return; }
+  const body = { type: $('#ofType').value, title, description: $('#ofDesc').value.trim() || null, value: $('#ofValue').value.trim(), start_date: $('#ofStart').value || null, end_date: $('#ofEnd').value || null, branch_id: $('#ofBranch').value || null, active: $('#ofActive').checked };
+  const btn = $('#ofSave'); btn.disabled = true; $('#ofError').innerHTML = '';
+  try {
+    if (offerEditing) await api('/api/merchant/offers/' + offerEditing, { method: 'PATCH', body });
+    else await api('/api/merchant/offers', { method: 'POST', body });
+    toast(offerEditing ? t('offers.updated') : t('offers.created'), 'ok'); modal('offerModal', false); await loadOffers();
+  } catch (e) { $('#ofError').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; } finally { btn.disabled = false; }
+}
+async function toggleOffer(id, active) { try { await api('/api/merchant/offers/' + id, { method: 'PATCH', body: { active: !active } }); toast(t('offers.updated'), 'ok'); await loadOffers(); } catch (e) { toast(e.message, 'bad'); } }
+async function duplicateOffer(id) {
+  const o = OFFERS.find(x => x.id === id); if (!o) return;
+  const title = (o.title + ' — ' + t('offers.copySuffix')).slice(0, 120);
+  try { await api('/api/merchant/offers', { method: 'POST', body: { type: o.type, title, description: o.description, value: o.value, start_date: o.start_date, end_date: o.end_date, branch_id: o.branch_id, active: false } }); toast(t('offers.created'), 'ok'); await loadOffers(); } catch (e) { toast(e.message, 'bad'); }
+}
+async function deleteOffer(id) {
+  const ok = await confirmDialog({ title: t('offers.delete'), body: t('offers.deleteConfirm'), okLabel: t('offers.delete'), danger: true });
+  if (!ok.ok) return;
+  try { await api('/api/merchant/offers/' + id, { method: 'DELETE' }); toast(t('offers.deleted'), 'ok'); await loadOffers(); } catch (e) { toast(e.message, 'bad'); }
+}
+function bindOffers() {
+  if (offersBound) return; offersBound = true;
+  $('#offerNew').addEventListener('click', () => openOfferModal());
+  $('#offerRefresh').addEventListener('click', loadOffers);
+  $('#offerFilter').addEventListener('change', renderOffers);
+  $('#ofSave').addEventListener('click', saveOffer);
+  $('#ofType').addEventListener('change', () => { onOfferTypeChange(); updateOfferPreview(); });
+  ['ofTitle', 'ofDesc', 'ofValue', 'ofStart', 'ofEnd'].forEach(id => $('#' + id).addEventListener('input', updateOfferPreview));
+  $$('#offerModal [data-close]').forEach(b => b.addEventListener('click', () => modal('offerModal', false)));
+}
+/* ----- بطاقة فئة النشاط في صفحة البرنامج ----- */
+let catBound = false;
+function renderCategoryCard() {
+  if (!MERCHANT) return;
+  const sel = $('#catSelect');
+  sel.innerHTML = `<option value="">${t('cat.none')}</option>` + BC().LIST.map(c => `<option value="${c.key}">${esc(c.icon + ' ' + (LANG === 'en' ? c.en : c.ar))}</option>`).join('');
+  sel.value = MERCHANT.category || '';
+  $('#catCustomLabel').value = MERCHANT.category_label || '';
+  refreshCategoryUI();
+  if (!catBound) {
+    catBound = true;
+    sel.addEventListener('change', refreshCategoryUI);
+    $('#catSave').addEventListener('click', saveCategory);
+  }
+}
+function refreshCategoryUI() {
+  const k = $('#catSelect').value;
+  $('#catCustomWrap').style.display = k === 'custom' ? '' : 'none';
+  $('#catNow').innerHTML = `<span class="ci">${BC().icon(k)}</span> ${esc(BC().label(k, $('#catCustomLabel').value, LANG))}`;
+  const c = BC().BY[k] || BC().BY.custom;
+  $('#catRewardSugg').innerHTML = (c.rewards || []).map(r => `<button type="button" class="chip">${esc(r)}</button>`).join('');
+  $$('#catRewardSugg .chip').forEach(ch => ch.addEventListener('click', () => { $('#pReward').value = ch.textContent; drawPreview(); }));
+}
+async function saveCategory() {
+  const category = $('#catSelect').value || null;
+  const category_label = category === 'custom' ? $('#catCustomLabel').value.trim() : null;
+  try {
+    const r = await api('/api/merchant/category', { method: 'PUT', body: { category, category_label } });
+    MERCHANT.category = r.merchant.category; MERCHANT.category_label = r.merchant.category_label;
+    toast(t('cat.saved'), 'ok'); refreshCategoryUI(); drawPreview();
+  } catch (e) { toast(e.message, 'bad'); }
 }

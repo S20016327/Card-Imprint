@@ -54,8 +54,214 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
+/* ===== v49: فئات نشاط التجار + عروض التاجر (إدارة داخلية — المرحلة الأولى) =====
+   فئة null = غير محددة → السلوك الافتراضي ☕ كما كان (لا تغيير على التجار الحاليين).
+   العروض تُدار في بوابة التاجر ويزرعها المزوّد عند التسجيل؛ ظهورها للعميل مرحلة لاحقة. */
+const MERCHANT_CATEGORIES = ['cafe', 'bakery', 'salon', 'services', 'retail', 'fitness', 'laundry', 'auto', 'education', 'digital', 'custom'];
+const OFFER_TYPES = ['percent', 'fixed', 'bogo', 'free', 'bundle'];
+const OFFER_CAP = 50; /* سقف عروض التاجر الواحد — يمنع التضخم غير المقصود */
+const cpi = (...c) => String.fromCodePoint(...c);
+const CAT_CONF = {
+  cafe: { icon: cpi(0x2615), reward: 'قهوتك المختصة مجانًا ☕', circle: 'يا {الاسم}، مرّيت من جنبنا؟ ☕ قهوتك المفضلة تنتظرك', payday: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم' },
+  bakery: { icon: cpi(0x1F950), reward: 'مخبوزاتك المفضلة مجانًا 🥐', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 🥐 مخبوزاتنا الطازجة تنتظرك', payday: 'يوم الراتب يستاهل 🥐 {item} طازج على مزاجك اليوم' },
+  salon: { icon: cpi(0x2702, 0xFE0F), reward: 'خدمة مجانية عند اكتمال الأختام ✂️', circle: 'يا {الاسم}، مرّيت من جنبنا؟ ✂️ إطلالتك تستاهل العناية', payday: 'يوم الراتب يستاهل ✂️ {item} تليق بك اليوم' },
+  services: { icon: cpi(0x1F4C4), reward: 'خصم على معاملتك القادمة 📄', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 📄 معاملاتك ننجزها بسرعة', payday: 'يوم الراتب يستاهل 📄 أنجز {item} اليوم' },
+  retail: { icon: cpi(0x1F6CD, 0xFE0F), reward: 'خصم على مشترياتك القادمة 🛍️', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 🛍️ جديدنا وصل المتجر', payday: 'يوم الراتب يستاهل 🛍️ {item} على مزاجك اليوم' },
+  fitness: { icon: cpi(0x1F4AA), reward: 'حصة تدريبية مجانية 💪', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 💪 حصتك تنتظرك', payday: 'يوم الراتب يستاهل 💪 استثمر في {item} اليوم' },
+  laundry: { icon: cpi(0x1F9FA), reward: 'غسلة مجانية عند اكتمال الأختام 🧺', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 🧺 ملابسك تستاهل النظافة', payday: 'يوم الراتب يستاهل 🧺 {item} نظيف اليوم' },
+  auto: { icon: cpi(0x1F697), reward: 'خدمة مجانية عند اكتمال الأختام 🚗', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 🚗 سيارتك تستاهل العناية', payday: 'يوم الراتب يستاهل 🚗 اعتنِ بـ{item} اليوم' },
+  education: { icon: cpi(0x1F393), reward: 'حصة مجانية عند اكتمال الأختام 🎓', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 🎓 مقعدك ينتظرك', payday: 'يوم الراتب يستاهل 🎓 استثمر في {item} اليوم' },
+  digital: { icon: cpi(0x1F4F1), reward: 'خدمة مجانية عند اكتمال الأختام 📱', circle: 'يا {الاسم}، مرّيت من جنبنا؟ 📱 خدماتنا الرقمية بانتظارك', payday: 'يوم الراتب يستاهل 📱 رقّم {item} اليوم' },
+  custom: { icon: cpi(0x2B50), reward: 'مكافأة عند اكتمال الأختام ⭐', circle: 'يا {الاسم}، مرّيت من جنبنا؟ ⭐ ننتظر زيارتك', payday: 'يوم الراتب يستاهل ⭐ {item} على مزاجك اليوم' }
+};
+function categoryDefaults(cat) { return CAT_CONF[cat] || CAT_CONF.cafe; }
+/* كتالوج عروض الزرع — مفاتيح ثابتة يطابقها الخادم (لا نص حر من المتصفح عند الزرع) */
+const OFFER_CATALOG = {
+  cafe: [
+    { key: 'cafe-pct10', type: 'percent', value: '10', title: 'خصم 10٪ على المشروبات', description: 'خصم 10٪ على جميع المشروبات الساخنة والباردة', days: 30 },
+    { key: 'cafe-bogo', type: 'bogo', value: '1 + 1', title: 'اشترِ قهوة واحصل على الثانية مجانًا', description: 'عند شراء أي قهوة مختصة، الثانية مجانًا', days: 30 },
+    { key: 'cafe-free', type: 'free', value: 'حلا', title: 'حلا مجاني مع المشروبات الكبيرة', description: 'قطعة حلا مجانية مع أي مشروب حجم كبير', days: 30 },
+    { key: 'cafe-bundle', type: 'bundle', value: 'باقة الصباح', title: 'باقة الصباح: قهوة + كرواسون', description: 'قهوة مختصة مع كرواسون طازج بسعر خاص', days: 30 }
+  ],
+  bakery: [
+    { key: 'bakery-bogo', type: 'bogo', value: '1 + 1', title: 'اشترِ 1 واحصل على 1 مجانًا', description: 'على أصناف المخبوزات المختارة', days: 30 },
+    { key: 'bakery-pct10', type: 'percent', value: '10', title: 'خصم 10٪ على الطلبات', description: 'خصم 10٪ على طلبات المخبز والحلويات', days: 30 },
+    { key: 'bakery-free', type: 'free', value: 'قطعة مجانية', title: 'قطعة مجانية مع الطلبات 50 ر.س فأكثر', description: 'قطعة مختارة مجانية عند بلوغ الطلب 50 ر.س', days: 30 },
+    { key: 'bakery-bundle', type: 'bundle', value: 'صينية مناسبات', title: 'صينية مناسبات بسعر خاص', description: 'صينية حلويات للمناسبات بسعر مخفّض', days: 30 }
+  ],
+  salon: [
+    { key: 'salon-pct20', type: 'percent', value: '20', title: 'خصم 20٪ على الخدمات', description: 'خصم 20٪ على خدمات القص والتصفيف والعناية', days: 30 },
+    { key: 'salon-free', type: 'free', value: 'ترطيب', title: 'ترطيب مجاني مع أي خدمة', description: 'جلسة ترطيب مجانية مع أي خدمة مدفوعة', days: 30 },
+    { key: 'salon-bogo', type: 'bogo', value: '1 + 1', title: 'احجز خدمة واحصل على الثانية مجانًا', description: 'على الخدمات المختارة — حسب توفر المواعيد', days: 30 },
+    { key: 'salon-bundle', type: 'bundle', value: 'باقة العروس', title: 'باقة العروس الكاملة بسعر خاص', description: 'تجهيز كامل للعروس بسعر باقة مخفّض', days: 30 }
+  ],
+  services: [
+    { key: 'services-pct15', type: 'percent', value: '15', title: 'خصم 15٪ على المعاملة القادمة', description: 'خصم 15٪ على المعاملة التالية بعد اكتمال الحالية', days: 30 },
+    { key: 'services-free', type: 'free', value: 'معاملة', title: 'معاملة مجانية عند إنجاز 5 معاملات', description: 'معاملة سادسة مجانية لكل 5 معاملات منجزة', days: 30 },
+    { key: 'services-fixed50', type: 'fixed', value: '50', title: 'خصم 50 ر.س على باقة الخدمات', description: 'خصم 50 ر.س عند طلب باقة خدمات متعددة', days: 30 },
+    { key: 'services-bundle', type: 'bundle', value: 'باقة إنجاز الأسرة', title: 'باقة إنجاز الأسرة — معاملات متعددة بسعر واحد', description: 'معاملات أفراد الأسرة في باقة واحدة بسعر مخفّض', days: 30 }
+  ],
+  retail: [
+    { key: 'retail-pct15', type: 'percent', value: '15', title: 'خصم 15٪ على المشتريات', description: 'خصم 15٪ على أصناف مختارة من المتجر', days: 30 },
+    { key: 'retail-fixed30', type: 'fixed', value: '30', title: 'خصم 30 ر.س عند الشراء بـ 200 ر.س فأكثر', description: 'خصم 30 ر.س للطلبات التي تبلغ 200 ر.س فأكثر', days: 30 },
+    { key: 'retail-bogo', type: 'bogo', value: '1 + 1', title: 'اشترِ قطعة واحصل على الثانية مجانًا', description: 'على أصناف مختارة — الأقل سعرًا مجانًا', days: 30 },
+    { key: 'retail-bundle', type: 'bundle', value: 'باقة الموسم', title: 'باقة الموسم — أصناف مختارة بسعر خاص', description: 'مجموعة أصناف موسمية بسعر باقة مخفّض', days: 30 }
+  ],
+  fitness: [
+    { key: 'fitness-free', type: 'free', value: 'حصة تجريبية', title: 'حصة تجريبية مجانية', description: 'حصة تدريبية تجريبية مجانية للزوار الجدد', days: 30 },
+    { key: 'fitness-pct20', type: 'percent', value: '20', title: 'خصم 20٪ على الاشتراك الشهري', description: 'خصم 20٪ على الاشتراك الشهري الجديد', days: 30 },
+    { key: 'fitness-fixed100', type: 'fixed', value: '100', title: 'خصم 100 ر.س على الاشتراك السنوي', description: 'خصم 100 ر.س عند الاشتراك السنوي', days: 30 },
+    { key: 'fitness-bundle', type: 'bundle', value: 'باقة الشهرين', title: 'اشتراك شهرين بسعر شهر', description: 'اشترك شهرين واحصل على الشهر الثاني مجانًا', days: 30 }
+  ],
+  laundry: [
+    { key: 'laundry-pct15', type: 'percent', value: '15', title: 'خصم 15٪ على الغسيل', description: 'خصم 15٪ على خدمات الغسيل والكي', days: 30 },
+    { key: 'laundry-free', type: 'free', value: 'غسلة', title: 'غسلة مجانية عند 5 غسلات', description: 'غسلة سادسة مجانية لكل 5 غسلات', days: 30 },
+    { key: 'laundry-fixed25', type: 'fixed', value: '25', title: 'خصم 25 ر.س على الباقة الشهرية', description: 'خصم 25 ر.س عند الاشتراك في الباقة الشهرية', days: 30 },
+    { key: 'laundry-bundle', type: 'bundle', value: 'الباقة الشهرية', title: 'باقة غسيل شهرية بسعر خاص', description: 'عدد غسلات شهري ثابت بسعر مخفّض', days: 30 }
+  ],
+  auto: [
+    { key: 'auto-pct15', type: 'percent', value: '15', title: 'خصم 15٪ على الصيانة', description: 'خصم 15٪ على خدمات الصيانة الدورية', days: 30 },
+    { key: 'auto-free', type: 'free', value: 'غسيل', title: 'غسيل مجاني مع تغيير الزيت', description: 'غسيل خارجي مجاني مع كل تغيير زيت', days: 30 },
+    { key: 'auto-fixed50', type: 'fixed', value: '50', title: 'خصم 50 ر.س على الباقة الشاملة', description: 'خصم 50 ر.س على باقة الفحص والصيانة الشاملة', days: 30 },
+    { key: 'auto-bundle', type: 'bundle', value: 'باقة العناية', title: 'باقة العناية الشاملة بسعر خاص', description: 'فحص + صيانة + غسيل في باقة واحدة', days: 30 }
+  ],
+  education: [
+    { key: 'education-free', type: 'free', value: 'حصة تجريبية', title: 'حصة تجريبية مجانية', description: 'حصة تجريبية مجانية قبل التسجيل', days: 30 },
+    { key: 'education-pct20', type: 'percent', value: '20', title: 'خصم 20٪ على الدورة', description: 'خصم 20٪ على رسوم الدورة القادمة', days: 30 },
+    { key: 'education-fixed100', type: 'fixed', value: '100', title: 'خصم 100 ر.س على التسجيل المبكر', description: 'خصم 100 ر.س للتسجيل قبل بدء الدورة', days: 30 },
+    { key: 'education-bundle', type: 'bundle', value: 'باقة الفصل', title: 'باقة الفصل الدراسي كاملة بسعر خاص', description: 'جميع حصص الفصل بسعر باقة مخفّض', days: 30 }
+  ],
+  digital: [
+    { key: 'digital-pct20', type: 'percent', value: '20', title: 'خصم 20٪ على الباقات', description: 'خصم 20٪ على باقات الخدمات الرقمية', days: 30 },
+    { key: 'digital-free', type: 'free', value: 'تجربة أسبوع', title: 'تجربة مجانية لمدة أسبوع', description: 'أسبوع تجربة مجاني كامل قبل الاشتراك', days: 30 },
+    { key: 'digital-fixed50', type: 'fixed', value: '50', title: 'خصم 50 ر.س على الاشتراك السنوي', description: 'خصم 50 ر.س عند الاشتراك السنوي', days: 30 },
+    { key: 'digital-bundle', type: 'bundle', value: 'باقة الأعمال', title: 'باقة الأعمال — خدمات متعددة بسعر واحد', description: 'حزمة خدمات رقمية للأعمال بسعر مخفّض', days: 30 }
+  ],
+  custom: [
+    { key: 'custom-pct10', type: 'percent', value: '10', title: 'خصم 10٪ على الطلبات', description: 'خصم 10٪ على طلبات العملاء', days: 30 },
+    { key: 'custom-bogo', type: 'bogo', value: '1 + 1', title: 'اشترِ 1 واحصل على 1 مجانًا', description: 'عرض اشترِ 1 واحصل على 1 على أصناف مختارة', days: 30 },
+    { key: 'custom-free', type: 'free', value: 'هدية', title: 'هدية مجانية مع أول زيارة', description: 'هدية ترحيبية مجانية لكل عميل جديد', days: 30 },
+    { key: 'custom-bundle', type: 'bundle', value: 'باقة خاصة', title: 'باقة خاصة بسعر مميز', description: 'مجموعة خدمات/أصناف في باقة بسعر مخفّض', days: 30 }
+  ]
+};
+function parseCategoryBody(b) {
+  const out = { category: null, category_label: null };
+  if (b.category !== undefined && b.category !== null && String(b.category).trim() !== '') {
+    const c = String(b.category).trim();
+    if (!MERCHANT_CATEGORIES.includes(c)) return { error: 'فئة النشاط غير صالحة' };
+    out.category = c;
+    if (c === 'custom') {
+      const lbl = String(b.category_label || '').trim();
+      if (lbl.length > 40) return { error: 'اسم النشاط المخصص 40 حرفًا كحد أقصى' };
+      out.category_label = lbl || null;
+    }
+  }
+  return out;
+}
+/* تخمين الفئة من نوع النشاط النصي في التسجيل الذاتي (يقبل تجاوزًا صريحًا من المزوّد) */
+function guessCategory(text) {
+  const t = String(text || '').toLowerCase();
+  if (/مقه|كافيه|قهو|cafe|coffee/.test(t)) return 'cafe';
+  if (/مخبز|حلويات|كيك|bakery|sweets/.test(t)) return 'bakery';
+  if (/صالون|تجميل|حلاق|salon|barber|beauty/.test(t)) return 'salon';
+  if (/خدمات|مكتب|معقب|services|office/.test(t)) return 'services';
+  if (/تجزئة|متجر|محل|retail|shop|store/.test(t)) return 'retail';
+  if (/رياض|لياقة|نادي|gym|fitness/.test(t)) return 'fitness';
+  if (/مغسل|غسيل|laundry/.test(t)) return 'laundry';
+  if (/سيار|ورشة|auto|car|workshop/.test(t)) return 'auto';
+  if (/تعليم|تدريب|معهد|مدرسة|education|training|course/.test(t)) return 'education';
+  if (/رقم|تطبيق|برمج|digital|software|app/.test(t)) return 'digital';
+  return null;
+}
+function validDateStr(s) { const d = new Date(s + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; }
+function dateDiffDays(a, b) { return Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000); }
+function addDaysDate(s, n) { return new Date(new Date(s + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10); }
+/* حالة العرض تُحسب خادميًا بتوقيت الرياض حتى تتفق كل الأجهزة */
+function offerStatus(row, today) {
+  if (!row.active) return 'paused';
+  if (row.start_date && today < row.start_date) return 'scheduled';
+  if (row.end_date && today > row.end_date) return 'ended';
+  return 'active';
+}
+function decorateOffer(row, today) {
+  const status = offerStatus(row, today);
+  const days_left = (status === 'active' && row.end_date) ? dateDiffDays(today, row.end_date) : null;
+  return { ...row, status, days_left };
+}
+function offerStats(rows) {
+  const s = { total: rows.length, active: 0, scheduled: 0, ended: 0, paused: 0 };
+  for (const r of rows) s[r.status] = (s[r.status] || 0) + 1;
+  return s;
+}
+/* تحقق حقول العرض — يُستخدم للإنشاء والتعديل (existing=null للإنشاء). الحقول الاختيارية تقبل null للمسح. */
+function buildOfferFields(b, existing) {
+  const fields = {};
+  const prov = k => b[k] !== undefined;
+  const type = prov('type') ? String(b.type == null ? '' : b.type).trim() : (existing ? existing.type : null);
+  if (!type || !OFFER_TYPES.includes(type)) return { error: 'نوع العرض غير صالح' };
+  if (prov('type') || !existing) fields.type = type;
+  if (prov('title') || !existing) {
+    const title = String(b.title == null ? '' : b.title).trim();
+    if (title.length < 2 || title.length > 120) return { error: 'عنوان العرض بين حرفين و120 حرفًا' };
+    fields.title = title;
+  }
+  if (prov('description')) fields.description = String(b.description == null ? '' : b.description).trim().slice(0, 300) || null;
+  if (prov('value') || !existing) {
+    const raw = b.value == null ? '' : String(b.value).trim();
+    if (type === 'percent') {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1 || n > 90) return { error: 'نسبة الخصم عدد صحيح بين 1 و90' };
+      fields.value = String(n);
+    } else if (type === 'fixed') {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0 || n > 100000) return { error: 'مبلغ الخصم بين 1 و100000 ر.س' };
+      fields.value = String(Math.round(n * 100) / 100);
+    } else if (type === 'bogo') {
+      fields.value = (raw || '1 + 1').slice(0, 40);
+    } else {
+      fields.value = raw.slice(0, 60) || null;
+    }
+  }
+  const today = riyadhDateStr();
+  let start = existing ? existing.start_date : today;
+  if (prov('start_date')) start = (b.start_date == null || String(b.start_date).trim() === '') ? today : String(b.start_date).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !validDateStr(start)) return { error: 'تاريخ البدء غير صالح (YYYY-MM-DD)' };
+  if (prov('start_date') || !existing) fields.start_date = start;
+  if (prov('end_date') || !existing) {
+    if (b.end_date == null || String(b.end_date).trim() === '') fields.end_date = null;
+    else {
+      const end = String(b.end_date).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || !validDateStr(end)) return { error: 'تاريخ الانتهاء غير صالح (YYYY-MM-DD)' };
+      if (end < start) return { error: 'تاريخ الانتهاء قبل تاريخ البدء' };
+      if (dateDiffDays(start, end) > 366) return { error: 'مدة العرض سنة واحدة كحد أقصى' };
+      fields.end_date = end;
+    }
+  }
+  if (prov('active') || !existing) fields.active = b.active === undefined ? true : !!b.active;
+  return { fields };
+}
+async function resolveOfferBranch(mid, v) {
+  if (v === undefined || v === null || String(v).trim() === '') return { value: null };
+  const id = String(v).trim();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { error: 'معرّف الفرع غير صالح' };
+  const rows = await scoped(mid, `branches?merchant_id=eq.${mid}&id=eq.${id}&select=id`);
+  if (!rows.length) return { error: 'الفرع غير تابع لمتجرك' };
+  return { value: id };
+}
+async function countOffers(mid) { const rows = await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&select=id`); return (rows || []).length; }
+/* زرع عروض الكتالوج لتاجر — المفاتيح فقط من المتصفح، والنصوص من الخادم */
+async function seedOffersFor(mid, category, keys, branchId) {
+  const cat = MERCHANT_CATEGORIES.includes(category) ? category : 'custom';
+  const catalog = OFFER_CATALOG[cat] || [];
+  const want = Array.isArray(keys) ? keys.map(String) : [];
+  const picked = catalog.filter(o => want.includes(o.key));
+  if (!picked.length) return [];
+  const today = riyadhDateStr();
+  const rows = picked.map(o => ({ merchant_id: mid, branch_id: branchId || null, type: o.type, title: o.title, description: o.description || null, value: o.value || null, start_date: today, end_date: addDaysDate(today, o.days || 30), active: true }));
+  return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
+}
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -470,7 +676,7 @@ function searchOr(q) {
   if (digits.length >= 7) { let local = digits; if (local.startsWith('966')) local = local.slice(3); if (local.startsWith('0')) local = local.slice(1); if (local !== digits) conds.push(`phone.ilike.*${local}*`); }
   return `(${conds.join(',')})`;
 }
-function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, card_image_url: m.card_image_url || null, card_image_updated_at: m.card_image_updated_at || null }; }
+function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, category: m.category || null, category_label: m.category_label || null, card_image_url: m.card_image_url || null, card_image_updated_at: m.card_image_updated_at || null }; }
 async function featuresFor(plan, merchantId) {
   const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
   const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled;
@@ -1525,7 +1731,7 @@ async function api(req, res, u) {
       const g = parseGeoBody(b, { required: true }); if (g.error) return json(res, 400, { error: g.error });
       const radius = Number(b.radius_m ?? 120);
       if (!Number.isFinite(radius) || radius < 50 || radius > 300) return json(res, 400, { error: 'نصف القطر بين 50 و300 متر' });
-      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, radius_m: radius, ...g.geo } }))[0];
+      const row = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, name, city, radius_m: radius, circle_message: categoryDefaults(merchant.category).circle, ...g.geo } }))[0];
       await one('audit_log', { method: 'POST', body: { actor: 'merchant', action: 'branch_create', entity: 'branches', entity_id: row.id, merchant_id: mid, details: { name, city } } }).catch(() => {});
       syncCircleClass(mid, baseUrl(req));
       return json(res, 201, { branch: row, join_url: `${baseUrl(req)}/join/${row.join_slug}`, cap: cap === Infinity ? null : cap, used: (existing || []).length + 1 });
@@ -1838,6 +2044,47 @@ async function api(req, res, u) {
       return json(res, 200, { redemption: rows[0] });
     }
     /* ----- فريق المتجر (الكاشير/الموظفون) — ميزة team_roles (باقة سلاسل) ----- */
+    /* ----- v49: عروض التاجر (إدارة داخلية) + فئة النشاط ----- */
+    if (p === '/api/merchant/offers' && method === 'GET') {
+      const rows = await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&select=*&order=created_at.desc`);
+      const today = riyadhDateStr();
+      const dec = (rows || []).map(r => decorateOffer(r, today));
+      return json(res, 200, { rows: dec, stats: offerStats(dec), category: merchant.category || null, category_label: merchant.category_label || null, cap: OFFER_CAP });
+    }
+    if (p === '/api/merchant/offers' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      if (await countOffers(mid) >= OFFER_CAP) return json(res, 403, { error: `بلغت حد العروض (${OFFER_CAP}) — احذف عروضًا قديمة أولًا` });
+      const f = buildOfferFields(b, null); if (f.error) return json(res, 400, { error: f.error });
+      const rb = await resolveOfferBranch(mid, b.branch_id); if (rb.error) return json(res, 400, { error: rb.error });
+      const row = (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, ...f.fields, branch_id: rb.value } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'offer_create', entity: 'merchant_offers', entity_id: row.id, merchant_id: mid, details: { type: row.type, title: row.title } } }).catch(() => {});
+      return json(res, 201, { offer: decorateOffer(row, riyadhDateStr()) });
+    }
+    m = p.match(/^\/api\/merchant\/offers\/([0-9a-f-]{36})$/);
+    if (m && (method === 'PATCH' || method === 'DELETE')) {
+      guardCsrf(req);
+      const existing = await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&id=eq.${m[1]}&select=*`);
+      if (!existing.length) return json(res, 404, { error: 'العرض غير موجود' });
+      if (method === 'DELETE') {
+        await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'DELETE' });
+        await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'offer_delete', entity: 'merchant_offers', entity_id: m[1], merchant_id: mid, details: { title: existing[0].title } } }).catch(() => {});
+        return json(res, 200, { ok: true });
+      }
+      const b = await readBody(req);
+      const f = buildOfferFields(b, existing[0]); if (f.error) return json(res, 400, { error: f.error });
+      const branchPatch = {};
+      if (b.branch_id !== undefined) { const rb = await resolveOfferBranch(mid, b.branch_id); if (rb.error) return json(res, 400, { error: rb.error }); branchPatch.branch_id = rb.value; }
+      const rows = await scoped(mid, `merchant_offers?merchant_id=eq.${mid}&id=eq.${m[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { ...f.fields, ...branchPatch, updated_at: new Date().toISOString() } });
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'offer_update', entity: 'merchant_offers', entity_id: m[1], merchant_id: mid, details: { fields: Object.keys(f.fields) } } }).catch(() => {});
+      return json(res, 200, { offer: decorateOffer(rows[0], riyadhDateStr()) });
+    }
+    if (p === '/api/merchant/category' && method === 'PUT') {
+      guardCsrf(req); const b = await readBody(req);
+      const c = parseCategoryBody(b); if (c.error) return json(res, 400, { error: c.error });
+      const rows = await scoped(mid, `merchants?id=eq.${mid}`, { method: 'PATCH', prefer: 'return=representation', body: { category: c.category, category_label: c.category_label, updated_at: new Date().toISOString() } });
+      await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'merchant_category_set', entity: 'merchants', entity_id: mid, merchant_id: mid, details: { category: c.category, category_label: c.category_label } } }).catch(() => {});
+      return json(res, 200, { merchant: publicMerchant(rows[0]) });
+    }
     if (p.startsWith('/api/merchant/team')) await requireFeature(merchant, 'team_roles', 'أدوار الفريق متاحة في باقة سلاسل — تواصل مع مزود الخدمة للترقية');
     if (p === '/api/merchant/team' && method === 'GET') {
       const rows = await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.staff&select=id,label,active,last_login_at,created_at&order=created_at.asc`);
@@ -2235,22 +2482,31 @@ async function api(req, res, u) {
       if (ex && ex.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا كمستخدم — اربطه يدويًا' });
       const isFree = sg.plan === 'seed';
       const trialEnds = isFree ? null : new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
-      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds, subscription_cycle: sg.billing_cycle || 'monthly' } }))[0];
-      await logAccountEvent(merchant.id, isFree ? 'activated' : 'trial_started', `provider:${ps.sub}`, null, { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds });
-      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(b.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, ...geo.geo } }))[0];
-      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
+      /* v49: فئة النشاط — تجاوز صريح من المزوّد وإلا تخمين من نوع النشاط المُدخل */
+      const sgCat = MERCHANT_CATEGORIES.includes(b.category) ? b.category : guessCategory(sg.business_type);
+      const sgDefaults = categoryDefaults(sgCat);
+      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds, subscription_cycle: sg.billing_cycle || 'monthly', category: sgCat, category_label: null } }))[0];
+      await logAccountEvent(merchant.id, isFree ? 'activated' : 'trial_started', `provider:${ps.sub}`, null, { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds, category: sgCat });
+      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(b.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, circle_message: sgDefaults.circle, ...geo.geo } }))[0];
+      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: sgDefaults.reward } });
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
-        { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
+        { merchant_id: merchant.id, kind: 'payday', message_template: sgDefaults.payday, active: true },
         { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
         { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
         { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
       ] });
+      let sgSeeded = 0;
+      if (Array.isArray(b.seed_offers) && b.seed_offers.length) {
+        const seeded = await seedOffersFor(merchant.id, sgCat, b.seed_offers, null);
+        sgSeeded = seeded.length;
+        if (sgSeeded) await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offers_seeded', entity: 'merchant_offers', entity_id: merchant.id, merchant_id: merchant.id, details: { count: sgSeeded, category: sgCat, source: 'signup_approve' } } }).catch(() => {});
+      }
       const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
       await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
       const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'approved', merchant_id: merchant.id, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
       await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'signup_approved', entity: 'merchant_signups', entity_id: sg.id, merchant_id: merchant.id, details: { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds } } }).catch(() => {});
-      return json(res, 200, { signup: upd, merchant, branch, access_code: code, join_url: `${baseUrl(req)}/join/${branch.join_slug}`, trial_ends_at: trialEnds });
+      return json(res, 200, { signup: upd, merchant, branch, access_code: code, seeded_offers: sgSeeded, join_url: `${baseUrl(req)}/join/${branch.join_slug}`, trial_ends_at: trialEnds });
     }
     /* ----- Task-41: إدارة المستخدمين (مزوّدون/تجار/موظفون) — الدخول الموحّد عبر الداتابيس ----- */
     if (p === '/api/provider/users' && method === 'GET') {
@@ -2306,8 +2562,8 @@ async function api(req, res, u) {
       let rows = await one(`merchant_stats?${params}`);
       const ids = (rows || []).map(x => x.id);
       const extra = {};
-      if (ids.length) { const mrows = await one(`merchants?id=in.(${ids.join(',')})&select=id,archived_at,phone,commercial_reg`); for (const mm of mrows || []) extra[mm.id] = mm; }
-      rows = (rows || []).map(x => ({ ...x, archived: !!(extra[x.id] && extra[x.id].archived_at), archived_at: (extra[x.id] && extra[x.id].archived_at) || null, phone: (extra[x.id] && extra[x.id].phone) || null, commercial_reg: (extra[x.id] && extra[x.id].commercial_reg) || null }));
+      if (ids.length) { const mrows = await one(`merchants?id=in.(${ids.join(',')})&select=id,archived_at,phone,commercial_reg,category,category_label`); for (const mm of mrows || []) extra[mm.id] = mm; }
+      rows = (rows || []).map(x => ({ ...x, archived: !!(extra[x.id] && extra[x.id].archived_at), archived_at: (extra[x.id] && extra[x.id].archived_at) || null, phone: (extra[x.id] && extra[x.id].phone) || null, commercial_reg: (extra[x.id] && extra[x.id].commercial_reg) || null, category: (extra[x.id] && extra[x.id].category) || null, category_label: (extra[x.id] && extra[x.id].category_label) || null }));
       if (u.searchParams.get('include_archived') !== '1') rows = rows.filter(x => !x.archived);
       return json(res, 200, { rows });
     }
@@ -2327,27 +2583,40 @@ async function api(req, res, u) {
         const exAcc = await one(`portal_accounts?email=ilike.${encodeURIComponent(obEmail)}&select=id`);
         if (exAcc && exAcc.length) return json(res, 409, { error: 'البريد مستخدم مسبقًا' });
       }
-      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial' } }))[0];
-      await logAccountEvent(merchant.id, 'trial_started', `provider:${ps.sub}`, null, { plan, source: 'manual_onboard' });
-      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, ...obGeo.geo } }))[0];
-      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: 'قهوتك المختصة مجانًا ☕' } });
+      /* v49: فئة النشاط (اختيارية) + عروض مقترحة تُزرع عند التسجيل */
+      const obCat = parseCategoryBody(b); if (obCat.error) return json(res, 400, { error: obCat.error });
+      const obDefaults = categoryDefaults(obCat.category);
+      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name, plan, phone: b.phone || null, commercial_reg: b.commercial_reg || null, provider_notes: b.provider_notes || null, status: 'trial', category: obCat.category, category_label: obCat.category_label } }))[0];
+      await logAccountEvent(merchant.id, 'trial_started', `provider:${ps.sub}`, null, { plan, source: 'manual_onboard', category: obCat.category });
+      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: b.branch_name || 'الفرع الرئيسي', city: obCity, radius_m: 120, circle_message: obDefaults.circle, ...obGeo.geo } }))[0];
+      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: obDefaults.reward } });
       await one('campaigns', { method: 'POST', body: [
         { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
-        { merchant_id: merchant.id, kind: 'payday', message_template: 'يوم الراتب يستاهل ☕ {item} على مزاجك اليوم', active: true },
+        { merchant_id: merchant.id, kind: 'payday', message_template: obDefaults.payday, active: true },
         { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
         { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
         { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
       ] });
+      let obSeeded = 0;
+      if (Array.isArray(b.seed_offers) && b.seed_offers.length) {
+        const seeded = await seedOffersFor(merchant.id, obCat.category, b.seed_offers, null);
+        obSeeded = seeded.length;
+        if (obSeeded) await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offers_seeded', entity: 'merchant_offers', entity_id: merchant.id, merchant_id: merchant.id, details: { count: obSeeded, category: obCat.category, source: 'onboard' } } }).catch(() => {});
+      }
       const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
       const obAcc = (await one('portal_accounts', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, role: 'merchant', label: name, access_code_hash: keyHash(code), hint_label: b.hint_label ? String(b.hint_label).slice(0, 80) : name, email: obEmail, password_hash: obPassword ? hashPassword(obPassword) : null } }))[0];
       if (obEmail) await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'merchant_credentials_set', entity: 'portal_accounts', entity_id: obAcc.id, merchant_id: merchant.id, details: { email: obEmail, at_creation: true } } }).catch(() => {});
-      return json(res, 201, { merchant, branch, access_code: code, login_email: obEmail, join_url: `${baseUrl(req)}/join/${branch.join_slug}` });
+      return json(res, 201, { merchant, branch, access_code: code, login_email: obEmail, seeded_offers: obSeeded, join_url: `${baseUrl(req)}/join/${branch.join_slug}` });
     }
     let m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
       guardCsrf(req); const b = await readBody(req); const patch = {};
       const before = await merchantOr404(m[1]);
       for (const k of ['name', 'phone', 'commercial_reg', 'provider_notes']) if (b[k] !== undefined) patch[k] = b[k] || null;
+      if (b.category !== undefined || b.category_label !== undefined) {
+        const c = parseCategoryBody(b); if (c.error) return json(res, 400, { error: c.error });
+        patch.category = c.category; patch.category_label = c.category_label;
+      }
       if (b.plan !== undefined && ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan)) patch.plan = b.plan;
       if (b.status !== undefined && ['trial', 'active', 'suspended'].includes(b.status)) patch.status = b.status;
       if (b.trial_ends_at !== undefined) patch.trial_ends_at = b.trial_ends_at || null;
@@ -2429,6 +2698,53 @@ async function api(req, res, u) {
     if (m && method === 'GET') {
       const rows = await one(`customer_directory?merchant_id=eq.${m[1]}&select=first_name,status,tier,stamps_count,source,branch_name,last_visit_at&order=created_at.desc&limit=50`);
       return json(res, 200, { rows });
+    }
+    /* ----- v49: إدارة المزوّد لعروض تاجر قائم (قائمة/إنشاء/زرع/تعديل/حذف) ----- */
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/offers$/);
+    if (m && (method === 'GET' || method === 'POST')) {
+      const mid = m[1]; const mm = await merchantOr404(mid);
+      if (method === 'GET') {
+        const rows = await one(`merchant_offers?merchant_id=eq.${mid}&select=*&order=created_at.desc`);
+        const today = riyadhDateStr(); const dec = (rows || []).map(r => decorateOffer(r, today));
+        return json(res, 200, { rows: dec, stats: offerStats(dec), category: mm.category || null, category_label: mm.category_label || null, cap: OFFER_CAP });
+      }
+      guardCsrf(req); const b = await readBody(req);
+      if (await countOffers(mid) >= OFFER_CAP) return json(res, 403, { error: `بلغت حد العروض (${OFFER_CAP}) — احذف عروضًا قديمة أولًا` });
+      const f = buildOfferFields(b, null); if (f.error) return json(res, 400, { error: f.error });
+      const rb = await resolveOfferBranch(mid, b.branch_id); if (rb.error) return json(res, 400, { error: rb.error });
+      const row = (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, ...f.fields, branch_id: rb.value } }))[0];
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offer_create', entity: 'merchant_offers', entity_id: row.id, merchant_id: mid, details: { type: row.type, title: row.title, by: 'provider' } } }).catch(() => {});
+      return json(res, 201, { offer: decorateOffer(row, riyadhDateStr()) });
+    }
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/offers\/seed$/);
+    if (m && method === 'POST') {
+      guardCsrf(req); const mid = m[1]; const mm = await merchantOr404(mid); const b = await readBody(req);
+      const keys = Array.isArray(b.keys) ? b.keys.map(String) : [];
+      if (!keys.length) return json(res, 400, { error: 'اختر عرضًا واحدًا على الأقل للزرع' });
+      const room = OFFER_CAP - await countOffers(mid);
+      if (room <= 0) return json(res, 403, { error: `بلغت حد العروض (${OFFER_CAP}) — احذف عروضًا قديمة أولًا` });
+      const seeded = await seedOffersFor(mid, mm.category, keys.slice(0, room), null);
+      if (!seeded.length) return json(res, 400, { error: 'لا عروض مطابقة لفئة هذا التاجر — حدّد الفئة أولًا' });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offers_seeded', entity: 'merchant_offers', entity_id: mid, merchant_id: mid, details: { count: seeded.length, category: mm.category, source: 'manual' } } }).catch(() => {});
+      return json(res, 201, { seeded: seeded.length, offers: seeded.map(r => decorateOffer(r, riyadhDateStr())) });
+    }
+    m = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/offers\/([0-9a-f-]{36})$/);
+    if (m && (method === 'PATCH' || method === 'DELETE')) {
+      guardCsrf(req); const mid = m[1]; await merchantOr404(mid);
+      const existing = await one(`merchant_offers?merchant_id=eq.${mid}&id=eq.${m[2]}&select=*`);
+      if (!existing.length) return json(res, 404, { error: 'العرض غير موجود' });
+      if (method === 'DELETE') {
+        await one(`merchant_offers?merchant_id=eq.${mid}&id=eq.${m[2]}`, { method: 'DELETE' });
+        await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offer_delete', entity: 'merchant_offers', entity_id: m[2], merchant_id: mid, details: { title: existing[0].title, by: 'provider' } } }).catch(() => {});
+        return json(res, 200, { ok: true });
+      }
+      const b = await readBody(req);
+      const f = buildOfferFields(b, existing[0]); if (f.error) return json(res, 400, { error: f.error });
+      const branchPatch = {};
+      if (b.branch_id !== undefined) { const rb = await resolveOfferBranch(mid, b.branch_id); if (rb.error) return json(res, 400, { error: rb.error }); branchPatch.branch_id = rb.value; }
+      const rows = await one(`merchant_offers?merchant_id=eq.${mid}&id=eq.${m[2]}`, { method: 'PATCH', prefer: 'return=representation', body: { ...f.fields, ...branchPatch, updated_at: new Date().toISOString() } });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offer_update', entity: 'merchant_offers', entity_id: m[2], merchant_id: mid, details: { fields: Object.keys(f.fields), by: 'provider' } } }).catch(() => {});
+      return json(res, 200, { offer: decorateOffer(rows[0], riyadhDateStr()) });
     }
     /* ----- سلطة المزوّد العليا: إدارة مصفوفة الباقات/المزايا + سجلّ تدقيق المنصّة ----- */
     /* ----- تحليلات الخصوصية للمزود: تجميعات فقط (لا بيانات شخصية) ----- */
@@ -2971,7 +3287,7 @@ async function api(req, res, u) {
         const x = br && br[0];
         if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng, radius_m: x.radius_m };
       }
-      const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url,card_image_updated_at`);
+      const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url,card_image_updated_at,category,category_label`);
       /* الدفعة 1: تسجيل «فتح» إن سبقه «دخول» بموافقة خلال 48 ساعة */
       try {
         const since = new Date(Date.now() - 48 * 3600000).toISOString();
@@ -2988,7 +3304,7 @@ async function api(req, res, u) {
         const g = bg && bg[0];
         if (g && g.status !== 'redeemed' && (!g.expires_at || new Date(g.expires_at) >= new Date())) birthday_gift = g;
       } catch {}
-      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, card_image_updated_at: (cm && cm[0] && cm[0].card_image_updated_at) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, card_image_updated_at: (cm && cm[0] && cm[0].card_image_updated_at) || null, category: (cm && cm[0] && cm[0].category) || null, category_label: (cm && cm[0] && cm[0].category_label) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     /* ===== الدفعة 2: النمو الفيروسي (تطبيق العميل) ===== */
     const custCard = async (cs, id) => { const r = await one(`customer_wallet?card_id=eq.${id}&${custFilter(cs)}&select=*`); return r && r[0]; };

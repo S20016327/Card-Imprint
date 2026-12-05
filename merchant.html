@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=48">
-<link rel="stylesheet" href="/assets/css/skin.css?v=48">
-<link rel="stylesheet" href="/assets/css/geo.css?v=48">
+<link rel="stylesheet" href="/assets/css/console.css?v=49">
+<link rel="stylesheet" href="/assets/css/skin.css?v=49">
+<link rel="stylesheet" href="/assets/css/geo.css?v=49">
+<link rel="stylesheet" href="/assets/css/offers.css?v=49">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=48"></script>
+<script src="/assets/js/skin.js?v=49"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -84,6 +85,7 @@
       <a href="#branches" data-page="branches"><span class="ic">🗺️</span> <span data-i18n="nav.branches">الفروع والمواقع</span></a>
       <a href="#circle" data-page="circle"><span class="ic">📍</span> <span data-i18n="nav.circle">الدائرة الذكية</span></a>
       <a href="#campaigns" data-page="campaigns"><span class="ic">🎉</span> <span data-i18n="nav.campaigns">المناسبات</span></a>
+      <a href="#offers" data-page="offers"><span class="ic">🏷️</span> <span data-i18n="nav.offers">العروض</span></a>
       <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
       <a href="#api" data-page="api"><span class="ic">🔌</span> <span data-i18n="nav.api">التكامل</span></a>
       <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
@@ -192,6 +194,21 @@
           </div></div>
           <div class="card"><div class="hd"><h3 data-i18n="prog.preview">معاينة الكرت</h3></div><div class="bd" id="programPreview"></div></div>
         </div>
+        <div class="card cat-card" style="margin-top:16px">
+          <div class="hd"><h3 data-i18n="cat.title">فئة النشاط والمقترحات</h3><span class="sub" data-i18n="cat.sub">تُضبط عند التسجيل — وتنعكس على الكرت والرسائل فورًا</span></div>
+          <div class="bd">
+            <div class="formgrid">
+              <div class="field"><label data-i18n="cat.label">فئة النشاط</label><select id="catSelect"></select></div>
+              <div class="field" id="catCustomWrap" style="display:none"><label data-i18n="cat.customLabel">اسم النشاط (مخصص)</label><input type="text" id="catCustomLabel" maxlength="40"></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap">
+              <span class="cat-now" id="catNow"></span>
+              <button class="btn sm" id="catSave" data-i18n="cat.save">حفظ الفئة</button>
+            </div>
+            <div class="field"><label data-i18n="cat.rewardSugg">مقترحات مكافأة الأختام (انقر للتعبئة)</label><div id="catRewardSugg" class="sugg-chips"></div></div>
+            <span class="hint" data-i18n="cat.hint">تغيير الفئة يحدّث أيقونة الختم ولون الكرت ورسائل الدائرة والمشاركة — ويسري على كل الروابط السابقة. مقترحات هدية الميلاد تظهر في صفحة المناسبات.</span>
+          </div>
+        </div>
       </section>
 
       <!-- CIRCLE -->
@@ -234,6 +251,29 @@
             <button class="btn gold" id="bgRedeem" data-i18n="bg.redeemBtn">استبدال</button>
           </div>
           <div id="bgList"></div>
+        </div>
+      </section>
+
+      <!-- OFFERS (v49) -->
+      <section class="page" id="page-offers">
+        <div class="alert" style="margin-bottom:16px" data-i18n="offers.intro">🏷️ أدر عروضك الترويجية هنا: أنشئ، عدّل، أوقف، وانسخ. هذه إدارة داخلية — ظهور العروض للعميل على الكرت والتطبيق يأتي في مرحلة لاحقة منفصلة.</div>
+        <div id="offerStats" class="statgrid" style="margin-bottom:16px"></div>
+        <div class="card">
+          <div class="hd">
+            <h3 data-i18n="offers.title">عروض المتجر</h3>
+            <span class="sub" id="offerCatChip"></span>
+            <div class="spacer" style="flex:1"></div>
+            <select id="offerFilter" class="input" style="width:auto">
+              <option value="" data-i18n="offers.all">كل العروض</option>
+              <option value="active" data-i18n="offers.stActive">نشطة</option>
+              <option value="scheduled" data-i18n="offers.stScheduled">مجدولة</option>
+              <option value="ended" data-i18n="offers.stEnded">منتهية</option>
+              <option value="paused" data-i18n="offers.stPaused">موقوفة</option>
+            </select>
+            <button class="btn ghost sm" id="offerRefresh" data-i18n="action.refresh">تحديث</button>
+            <button class="btn" id="offerNew" data-i18n="offers.new">＋ عرض جديد</button>
+          </div>
+          <div class="bd"><div id="offerList" class="offer-grid"></div></div>
         </div>
       </section>
 
@@ -407,10 +447,34 @@
   </div>
   <div class="ft"><button class="btn" id="mtTicketDSend" data-i18n="tickets.sendReply">إرسال الرد</button><button class="btn ghost" id="mtTicketDCloseTicket" data-i18n="tickets.closeTicket">إغلاق التذكرة</button><button class="btn ghost" id="mtTicketDCloseFt" data-i18n="action.close">إغلاق</button></div>
 </aside>
+<div class="modal" id="offerModal"><div class="box" style="max-width:660px">
+  <div class="hd"><h3 id="offerModalTitle" data-i18n="offers.new">عرض جديد</h3><button class="iconbtn" data-close="offerModal">✕</button></div>
+  <div class="bd">
+    <div class="field"><label data-i18n="offers.sugg">مقترحات حسب نشاطك (انقر للتعبئة)</label><div id="offerSugg" class="sugg-chips"></div></div>
+    <div class="formgrid">
+      <div class="field"><label data-i18n="offers.type">نوع العرض</label><select id="ofType"></select></div>
+      <div class="field"><label id="ofValueLabel">القيمة</label><input type="text" id="ofValue" maxlength="60"></div>
+    </div>
+    <div class="field"><label data-i18n="offers.titleF">عنوان العرض *</label><input type="text" id="ofTitle" maxlength="120"></div>
+    <div class="field"><label data-i18n="offers.desc">الوصف</label><textarea id="ofDesc" maxlength="300"></textarea></div>
+    <div class="formgrid">
+      <div class="field"><label data-i18n="offers.start">تاريخ البدء</label><input type="date" id="ofStart" dir="ltr"></div>
+      <div class="field"><label data-i18n="offers.end">تاريخ الانتهاء (اختياري)</label><input type="date" id="ofEnd" dir="ltr"></div>
+    </div>
+    <div class="formgrid">
+      <div class="field"><label data-i18n="offers.branch">النطاق</label><select id="ofBranch"></select></div>
+      <div class="field"><label data-i18n="offers.activeF">التفعيل</label><label class="check" style="margin-top:8px"><input type="checkbox" id="ofActive" checked><span data-i18n="offers.activeOn">مفعّل الآن</span></label></div>
+    </div>
+    <div class="field"><label data-i18n="offers.preview">معاينة (كما ستظهر للعميل لاحقًا)</label><div id="ofPreview"></div></div>
+    <div id="ofError"></div>
+  </div>
+  <div class="ft"><button class="btn ghost" data-close="offerModal" data-i18n="action.cancel">إلغاء</button><button class="btn" id="ofSave" data-i18n="action.save">حفظ</button></div>
+</div></div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=48"></script>
-<script src="/assets/js/geo.js?v=48"></script>
-<script src="/assets/js/merchant.js?v=48"></script>
-<script src="/assets/js/monitor.js?v=48"></script>
+<script src="/assets/js/categories.js?v=49"></script>
+<script src="/assets/js/console.js?v=49"></script>
+<script src="/assets/js/geo.js?v=49"></script>
+<script src="/assets/js/merchant.js?v=49"></script>
+<script src="/assets/js/monitor.js?v=49"></script>
 </body>
 </html>
