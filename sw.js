@@ -1,9 +1,9 @@
 /* بصمة إبداع · عامل خدمة بسيط: يخزّن هيكل التطبيق فقط.
    لا يخزّن أي نداء API ولا أي بيانات عميل — الكرت يُجلب حيًّا من الخادم دائمًا. */
-const CACHE = 'basma-shell-v45';
+const CACHE = 'basma-shell-v46';
 const SHELL = [
-  '/assets/css/portal.css', '/assets/css/skin.css', '/assets/css/app.css', '/assets/css/geo.css', '/assets/css/wallet.css',
-  '/assets/js/shared.js', '/assets/js/skin.js', '/assets/js/app.js', '/assets/js/wallet.js', '/assets/js/geo.js',
+  '/assets/css/portal.css', '/assets/css/skin.css', '/assets/css/app.css', '/assets/css/geo.css', '/assets/css/wallet.css', '/assets/css/cardface.css',
+  '/assets/js/shared.js', '/assets/js/skin.js', '/assets/js/app.js', '/assets/js/wallet.js', '/assets/js/geo.js', '/assets/js/cardface.js',
   '/assets/js/monitor.js', '/assets/vendor/qrcode/qrcode.js', '/assets/vendor/leaflet/leaflet.js', '/assets/vendor/leaflet/leaflet.css',
   '/pwa-icon-192.png', '/pwa-icon-512.png', '/logo-mark-light.png', '/logo-icon.png'
 ];

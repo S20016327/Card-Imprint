@@ -128,12 +128,14 @@ async function compressImage(file) {
   while (out.length > ART_MAX * 1.34 && q > 0.4) { q -= 0.1; out = cv.toDataURL('image/jpeg', q); }
   return out;
 }
+let ART_FACE = null; /* معاينة حية لبطاقة الوجهين داخل محرر الكرت */
 async function loadCardArt() {
   const box = $('#mdArt'); if (!box || !CURRENT) return;
   const allowed = CURRENT.plan !== 'seed';
   if (!allowed) { box.innerHTML = `<div class="alert warn">${t('md.artGate')}</div>`; return; }
   let m = CURRENT;
   try { const r = await api('/api/provider/card-art'); const f = (r.rows || []).find(x => x.id === CURRENT.id); if (f) m = { ...CURRENT, ...f }; } catch {}
+  if (ART_FACE) { ART_FACE.destroy(); ART_FACE = null; }
   box.innerHTML = `${m.card_image_url
       ? `<div class="art-preview"><img src="${esc(m.card_image_url)}" alt=""><div class="ov">${esc(m.name)}</div></div>`
       : `<div class="art-empty">${t('md.artNone')}</div>`}
@@ -141,7 +143,11 @@ async function loadCardArt() {
       <button class="btn" id="artPick">${m.card_image_url ? t('md.artReplace') : t('md.artUpload')}</button>
       ${m.card_image_url ? `<button class="btn danger" id="artDel">${t('md.artDelete')}</button>` : ''}
     </div>
-    <div class="mini" style="margin-top:8px">${t('md.artHint')}</div>`;
+    <div class="mini" style="margin-top:8px">${t('md.artHint')}</div>
+    <div class="mini" style="margin-top:10px;font-weight:700">${t('md.artLivePreview')}</div>
+    <div id="artFace" style="margin-top:6px"></div>`;
+  /* المعاينة الحية: صورة التاجر على الوجه + الشعار كعلامة مائية + طبقة تباين تلقائية؛ الظهر للأختام. */
+  ART_FACE = BasmaCardFace.mount($('#artFace'), { merchant: m.name, customer: t('md.artSampleHolder'), tier: 'ذهبية', branch: '', code: 'PREVIEW', count: 5, required: 8, reward: '', art: m.card_image_url || '', artVersion: m.card_image_updated_at || '', mini: true });
   $('#artPick').addEventListener('click', async ev => {
     const btn = ev.currentTarget; const file = await pickImage(); if (!file) return;
     btn.disabled = true;

@@ -1,6 +1,7 @@
 'use strict';
 /* تطبيق العميل المعزول — جوال + OTP، محفظة كروت عبر المتاجر. عربي افتراضيًا / إنجليزي بزر، أرقام لاتينية دائمًا */
 let PHONE = null, EMAIL = null, CHANNEL = 'email', CARDS = [], CUR = null, WNAME = null, SCREEN = 'login';
+let CARD_FACE = null; /* بطاقة الوجهين — تُهدم وتُركّب من جديد عند كل فتح كرت */
 function show(s) { SCREEN = s; $$('.app-screen').forEach(x => x.classList.remove('active')); $('#screen-' + s).classList.add('active'); $('#appLogout').classList.toggle('hidden', s === 'login'); window.scrollTo(0, 0); }
 function onLangChange() { if (SCREEN === 'wallet') renderWallet(WNAME); else if (SCREEN === 'card' && CUR) renderCard(CUR); }
 async function boot() {
@@ -71,10 +72,8 @@ function renderWallet(name) {
 async function openCard(id) { try { const r = await api('/api/customer/card/' + id); CUR = r; renderCard(r); show('card'); } catch (err) { toast(err.message, 'bad'); } }
 function renderCard(r) {
   const c = r.card, req = c.stamps_required || 8, cnt = c.stamps_count || 0;
-  const dots = [...Array(req)].map((_, i) => '<div class="stampdot ' + (i < cnt ? 'full' : '') + '">' + (i < cnt ? '✓' : '') + '</div>').join('');
   const invited = c.customer_status === 'invited';
   const tl = (r.timeline || []).map(x => '<li><span class="ic">' + (x.kind === 'stamp' ? '☕' : '🎁') + '</span><span>' + (x.kind === 'stamp' ? t('a.visitStamp') : t('a.redeem') + ' ' + esc(x.text || '')) + '</span><span class="at">' + rel(x.at) + '</span></li>').join('') || '<li class="muted">' + t('a.noActivity') + '</li>';
-  const artStyle = r.card_image_url ? ' style="background-image:linear-gradient(to bottom,rgba(19,86,67,.55),rgba(19,86,67,.82)),url(&quot;' + esc(r.card_image_url) + '&quot;);background-size:cover;background-position:center"' : '';
   const streak = Number(c.streak_weeks || 0);
   const streakHtml = streak > 0 ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#FFF6E5,#F7ECD6);border:1px solid #E6DCC6"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🔥</div><div style="flex:1"><div style="font-weight:800;color:var(--green,#135643)">' + t('a.streak') + ' · <span class="mono">' + streak + '</span> ' + t('a.week') + '</div><div class="small muted">' + t('a.streakWeeks', { n: streak }) + ' · ' + t('a.longest') + ': <span class="mono">' + Number(c.longest_streak || 0) + '</span></div></div></div><div class="small" style="margin-top:8px;color:#8A6D1F">' + t('a.keepStreak') + '</div></div>' : '';
   const surpriseHtml = c.surprise_text ? '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#135643,#1A6B54);color:#fff"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:30px">🎁</div><div style="flex:1"><div style="font-weight:800">' + t('a.surprise') + '</div><div class="small" style="opacity:.92">' + esc(c.surprise_text) + '</div></div></div></div>' : '';
@@ -84,7 +83,7 @@ function renderCard(r) {
   } else if (bg && bg.code) {
     giftHtml = '<div class="app-panel" style="margin-top:14px;background:linear-gradient(120deg,#135643,#1A6B54);color:#fff"><div style="font-weight:800;margin-bottom:6px">🎂 ' + t('a.birthdayGift') + '</div><div class="small" style="opacity:.92">' + esc(bg.gift_label || '') + '</div><div style="margin:10px 0;padding:10px;background:rgba(255,255,255,.15);border-radius:8px;text-align:center"><div class="small" style="opacity:.8">' + t('a.giftCode') + '</div><div class="mono" style="font-size:22px;font-weight:800;letter-spacing:2px">' + esc(bg.code) + '</div></div><div class="small" style="opacity:.9">' + t('a.giftShow') + (bg.expires_at ? ' · ' + t('a.giftValidUntil') + ' ' + String(bg.expires_at).slice(0, 10) : '') + '</div></div>';
   }
-  $('#cardDetail').innerHTML = '<div class="bigcard"' + artStyle + '><div class="top"><img src="/logo-mark-light.png" alt=""><div><div class="merchant">' + esc(c.merchant_name) + '</div><div class="sub">' + t('a.basmaCard') + ' ' + esc(c.first_name) + '</div></div></div><div class="stampgrid">' + dots + '</div><div class="msg">' + esc(c.reward_text || '') + '</div><div class="foot"><span>' + tierBadge(c.tier) + '</span><span class="mono">' + cnt + '/' + req + '</span></div></div>'
+  $('#cardDetail').innerHTML = '<div id="cardFace"></div>'
     + streakHtml + surpriseHtml + giftHtml
     + (r.branch ? '<div style="margin-top:14px">' + BasmaGeo.staticCard({ name: r.branch.name, city: r.branch.city, address: r.branch.address, lat: r.branch.lat, lng: r.branch.lng, askDistance: true }) + '</div>' : '')
     + '<div id="cWallet"></div>'
@@ -92,6 +91,9 @@ function renderCard(r) {
     + (invited ? '<div class="app-panel" style="text-align:center"><p class="muted small">' + t('a.activateHint') + '</p><button class="btn block" id="cActivate">' + t('a.activate') + '</button></div>' : '<div class="alert ok" style="margin-top:14px">' + t('a.cardActive') + '</div>')
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:10px">' + t('a.privacy') + '</div><div class="field" style="margin-bottom:12px"><label style="font-size:13px">' + t('a.birthday') + '</label><input type="date" id="cBirthday" dir="ltr" value="' + esc(String(c.birthday || '').slice(0, 10)) + '" max="' + new Date().toISOString().slice(0, 10) + '"><span class="hint">' + t('a.birthdayHint') + '</span></div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="cLoc" ' + (c.location_consent ? 'checked' : '') + '><span>' + t('a.locConsent') + '</span></label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cContact" ' + (c.contact_consent ? 'checked' : '') + '><span>' + t('a.contactConsent') + '</span></label><button class="btn ghost sm" id="cConsent">' + t('a.savePrefs') + '</button></div>'
     + '<div class="app-panel"><div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px">' + t('a.activity') + '</div><ul class="timeline">' + tl + '</ul></div>';
+  /* الوجه: صورة التاجر أولًا (أو الافتراضي الفاخر) + شعار كعلامة مائية؛ الظهر: الأختام. الطابع الزمني يكسر الكاش على كل الأجهزة. */
+  if (CARD_FACE) { CARD_FACE.destroy(); CARD_FACE = null; }
+  CARD_FACE = BasmaCardFace.mount($('#cardFace'), { merchant: c.merchant_name, customer: c.first_name, tier: c.tier, branch: (r.branch && r.branch.name) || '', code: c.card_id, count: cnt, required: req, reward: c.reward_text || '', art: r.card_image_url || '', artVersion: r.card_image_updated_at || '' });
   $('#cActivate')?.addEventListener('click', async () => { try { await api('/api/customer/card/' + c.card_id + '/activate', { method: 'POST', body: {} }); toast(t('a.activated'), 'ok'); openCard(c.card_id); } catch (err) { toast(err.message, 'bad'); } });
   BasmaWallet.render($('#cWallet'), { cardCode: c.card_id, googleEnabled: !!(r.wallet && r.wallet.google_enabled), walletApi: '/api/customer/wallet/google/' + c.card_id, samsungEnabled: !!(r.wallet && r.wallet.samsung_enabled), samsungApi: '/api/customer/wallet/samsung/' + c.card_id });
   renderCustomerGrowth(c, r.viral_features || {});

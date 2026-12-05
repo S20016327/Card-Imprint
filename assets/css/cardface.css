@@ -1,0 +1,140 @@
+/* ===== بطاقة البصمة ذات الوجهين (v46) =====
+   الوجه: هوية البطاقة (صورة التاجر المرفوعة أو التصميم الافتراضي) + شعار كعلامة مائية.
+   الظهر: الأختام والتقدّم والمكافأة. الانقلاب بزر أو بالنقر أو بلوحة المفاتيح.
+   ملاحظة تباين: طبقة الحماية (Scrim) تُضبط تلقائيًا حسب سطوع صورة التاجر، مع ظل نص دائم. */
+
+.cf-wrap{margin:0 0 4px}
+.cf-scene{perspective:1700px}
+.cf-tilt{transform-style:preserve-3d;transition:transform .25s ease-out}
+.cf-card{position:relative;width:100%;aspect-ratio:1.44;transform-style:preserve-3d;
+  transition:transform .85s cubic-bezier(.22,.75,.2,1);cursor:pointer;outline:none}
+.cf-card.cf-flipped{transform:rotateY(180deg)}
+.cf-card:focus-visible{outline:3px solid var(--gold,#DAAD53);outline-offset:4px;border-radius:24px}
+
+.cf-face{position:absolute;inset:0;border-radius:22px;overflow:hidden;color:#fff;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;flex-direction:column;
+  box-shadow:0 22px 46px -18px rgba(11,61,46,.5),inset 0 0 0 1px rgba(255,255,255,.14)}
+.cf-face.cf-back{transform:rotateY(180deg)}
+
+/* --- الخلفيات: الافتراضي الفاخر، وصورة التاجر فوقه --- */
+.cf-front{background:
+  radial-gradient(420px 260px at 88% -12%,rgba(218,173,83,.30),transparent 58%),
+  radial-gradient(460px 300px at -8% 112%,rgba(52,168,131,.34),transparent 60%),
+  linear-gradient(133deg,#0E4436 0%,#135643 36%,#1A6B54 62%,#0B3D2E 100%)}
+.cf-back{background:
+  radial-gradient(400px 240px at 10% -10%,rgba(218,173,83,.20),transparent 58%),
+  linear-gradient(150deg,#0B3D2E,#10493A 55%,#0E4436)}
+.cf-art{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity .35s}
+.cf-has-art .cf-art{opacity:1}
+.cf-scrim{position:absolute;inset:0;pointer-events:none}
+/* تدرّج إضافي أسفل وأعلى الوجه حيث يجلس النص — يضمن التباين فوق أي صورة */
+.cf-has-art .cf-scrim{background:
+  linear-gradient(to bottom,rgba(8,26,20,.55) 0%,rgba(8,26,20,.12) 34%,rgba(8,26,20,.30) 66%,rgba(8,26,20,.72) 100%)}
+
+/* --- العلامة المائية للشعار --- */
+.cf-wm{position:absolute;pointer-events:none;color:#F2D89A;opacity:.15;
+  inset-inline-end:-52px;bottom:-58px;width:250px;height:250px;transition:opacity .3s}
+.cf-has-art .cf-wm{color:#fff;opacity:.20;mix-blend-mode:soft-light}
+.cf-wm2{position:absolute;pointer-events:none;color:#fff;opacity:.06;
+  inset-inline-start:-70px;top:-72px;width:230px;height:230px}
+.cf-has-art .cf-wm2{opacity:.10;mix-blend-mode:soft-light}
+.cf-grain{position:absolute;inset:0;pointer-events:none;opacity:.45;
+  background:repeating-linear-gradient(115deg,rgba(255,255,255,.028) 0 2px,transparent 2px 5px)}
+.cf-glare{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(340px 220px at var(--gx,74%) var(--gy,16%),rgba(255,255,255,.26),rgba(255,255,255,.06) 42%,transparent 68%)}
+.cf-sweep{position:absolute;top:-60%;bottom:-60%;width:55%;inset-inline-start:-70%;pointer-events:none;
+  transform:rotate(22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.26) 50%,transparent);
+  animation:cf-sweep 7s ease-in-out infinite}
+@keyframes cf-sweep{0%{transform:translateX(-40%) rotate(22deg)}48%{transform:translateX(340%) rotate(22deg)}100%{transform:translateX(340%) rotate(22deg)}}
+.cf-edge{position:absolute;inset:0;border-radius:22px;pointer-events:none;
+  box-shadow:inset 0 0 0 1.5px rgba(218,173,83,.55),inset 0 1px 0 rgba(255,255,255,.22)}
+
+/* --- محتوى الوجه --- */
+.cf-fc{position:relative;z-index:2;display:flex;flex-direction:column;height:100%;
+  padding:clamp(13px,3.4%,19px) clamp(15px,3.8%,21px)}
+.cf-top{display:flex;align-items:center;gap:10px}
+.cf-mark{width:34px;height:34px;color:#F2D89A;flex:none;
+  filter:drop-shadow(0 2px 6px rgba(0,0,0,.45))}
+.cf-mname{font-weight:800;font-size:clamp(15px,3.6vw,19px);line-height:1.25;
+  text-shadow:0 1px 8px rgba(0,0,0,.55)}
+.cf-msub{font-size:clamp(9.5px,2.2vw,11.5px);opacity:.92;margin-top:2px;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.cf-nfc{margin-inline-start:auto;width:21px;height:21px;opacity:.85;flex:none}
+.cf-mid{flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0}
+.cf-holder-lb{font-size:clamp(9px,2vw,10.5px);opacity:.85;letter-spacing:.2px;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.cf-holder{font-weight:800;font-size:clamp(18px,4.6vw,25px);line-height:1.2;
+  text-shadow:0 2px 12px rgba(0,0,0,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-tier{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;
+  background:linear-gradient(120deg,rgba(218,173,83,.34),rgba(218,173,83,.16));
+  border:1px solid rgba(218,173,83,.75);color:#F7E3AE;border-radius:999px;
+  padding:4px 12px;font-size:clamp(9.5px,2.2vw,11.5px);font-weight:800;
+  backdrop-filter:blur(3px);text-shadow:0 1px 4px rgba(0,0,0,.45)}
+.cf-tier svg{width:12px;height:12px;flex:none}
+.cf-bot{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.cf-code{font-size:clamp(11px,2.6vw,13.5px);letter-spacing:2.2px;opacity:.96;direction:ltr;
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,0,0,.55)}
+.cf-branch{font-size:clamp(9px,2.1vw,11px);opacity:.88;margin-top:3px;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.cf-hint{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;
+  background:rgba(6,22,17,.42);border:1px solid rgba(255,255,255,.32);backdrop-filter:blur(4px);
+  border-radius:999px;padding:5px 11px;font-size:clamp(9px,2.1vw,10.5px);font-weight:700}
+.cf-hint svg{width:12px;height:12px;flex:none}
+
+/* --- محتوى الظهر --- */
+.cf-bc{position:relative;z-index:2;display:flex;flex-direction:column;height:100%;
+  padding:clamp(11px,3%,16px) clamp(13px,3.4%,18px)}
+.cf-bhead{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex:none}
+.cf-bmark{width:20px;height:20px;color:#F2D89A;flex:none}
+.cf-btitle{font-size:clamp(12px,2.9vw,14.5px);font-weight:800;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.cf-count{margin-inline-start:auto;flex:none;background:linear-gradient(120deg,#DAAD53,#C89B3C);
+  color:#3D2F0E;border-radius:999px;padding:3px 12px;font-weight:800;direction:ltr;
+  font-size:clamp(10.5px,2.5vw,12.5px);font-variant-numeric:tabular-nums;
+  box-shadow:0 4px 12px -4px rgba(218,173,83,.7)}
+.cf-count.cf-done{animation:cf-glow 1.5s ease-in-out infinite}
+@keyframes cf-glow{0%,100%{box-shadow:0 4px 12px -4px rgba(218,173,83,.7)}50%{box-shadow:0 4px 22px 2px rgba(218,173,83,.95)}}
+.cf-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--cf-cols,4),var(--cf-dot,44px));
+  gap:var(--cf-gap,8px);justify-content:center;align-content:center}
+.cf-dot{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  position:relative;font-size:calc(var(--cf-dot,44px) * .42);line-height:1}
+.cf-dot.cf-empty{border:2px dashed rgba(255,255,255,.42);color:rgba(255,255,255,.5);
+  background:rgba(255,255,255,.06);font-size:calc(var(--cf-dot,44px) * .26);font-weight:700}
+.cf-dot.cf-next{border-color:#DAAD53;color:#F2D89A;animation:cf-next 1.9s ease-in-out infinite}
+@keyframes cf-next{0%,100%{box-shadow:0 0 0 0 rgba(218,173,83,0)}50%{box-shadow:0 0 0 5px rgba(218,173,83,.22)}}
+.cf-dot.cf-full{background:radial-gradient(circle at 32% 28%,#F7E3AE,#DAAD53 58%,#B98A2F);
+  border:2px solid #F2D89A;color:#3D2F0E;
+  box-shadow:0 5px 14px -4px rgba(218,173,83,.75),inset 0 -3px 6px rgba(122,84,15,.35),inset 0 2px 3px rgba(255,255,255,.6)}
+.cf-prog{margin-top:7px;flex:none}
+.cf-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.25)}
+.cf-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#B98A2F,#DAAD53,#F2D89A);
+  transition:width .6s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 10px rgba(218,173,83,.55)}
+.cf-plbl{display:flex;justify-content:space-between;gap:8px;font-size:clamp(9px,2.1vw,10.5px);
+  margin-top:4px;opacity:.94;text-shadow:0 1px 5px rgba(0,0,0,.5)}
+.cf-reward{margin-top:6px;flex:none;background:linear-gradient(120deg,rgba(218,173,83,.24),rgba(218,173,83,.10));
+  border:1px solid rgba(218,173,83,.65);color:#F7E3AE;border-radius:11px;padding:6px 10px;
+  font-size:clamp(10px,2.4vw,12px);font-weight:700;text-align:center;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 5px rgba(0,0,0,.45)}
+.cf-reward.cf-done{background:linear-gradient(120deg,rgba(218,173,83,.5),rgba(218,173,83,.24));
+  color:#FFF6E0;animation:cf-glow 1.5s infinite}
+.cf-bfoot{display:flex;justify-content:space-between;gap:8px;margin-top:5px;flex:none;
+  font-size:clamp(8.5px,2vw,10px);opacity:.8;text-shadow:0 1px 5px rgba(0,0,0,.5)}
+
+/* --- زر الانقلاب --- */
+.cf-flipbtn{width:100%;margin-top:11px;border:none;border-radius:15px;padding:12px;cursor:pointer;
+  font-family:inherit;color:#fff;font-weight:800;font-size:clamp(12.5px,3vw,14.5px);
+  background:linear-gradient(120deg,#135643,#1A6B54);
+  box-shadow:0 12px 26px -10px rgba(19,86,67,.55),inset 0 1px 0 rgba(255,255,255,.18);
+  display:flex;align-items:center;justify-content:center;gap:9px;transition:.18s}
+.cf-flipbtn:hover{transform:translateY(-1px)}
+.cf-flipbtn:active{transform:scale(.99)}
+.cf-flipbtn svg{width:18px;height:18px;flex:none;transition:transform .5s}
+.cf-flipbtn:hover svg{transform:rotate(180deg)}
+
+/* معاينة المحرر: بطاقة مصغّرة بلا زر */
+.cf-mini .cf-flipbtn{display:none}
+.cf-mini .cf-card{cursor:pointer}
+
+@media (prefers-reduced-motion:reduce){
+  .cf-sweep{animation:none}
+  .cf-card{transition-duration:.01s}
+  .cf-dot.cf-next,.cf-count.cf-done,.cf-reward.cf-done{animation:none}
+  .cf-tilt{transition:none}
+}

@@ -55,7 +55,7 @@ const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes:
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -455,7 +455,7 @@ function searchOr(q) {
   if (digits.length >= 7) { let local = digits; if (local.startsWith('966')) local = local.slice(3); if (local.startsWith('0')) local = local.slice(1); if (local !== digits) conds.push(`phone.ilike.*${local}*`); }
   return `(${conds.join(',')})`;
 }
-function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, card_image_url: m.card_image_url || null }; }
+function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, card_image_url: m.card_image_url || null, card_image_updated_at: m.card_image_updated_at || null }; }
 async function featuresFor(plan, merchantId) {
   const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
   const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled;
@@ -2896,9 +2896,9 @@ async function api(req, res, u) {
       const s = requireCustomer(req);
       const cards = await one(`customer_wallet?${custFilter(s)}&select=*&order=card_updated_at.desc`);
       const mids = [...new Set((cards || []).map(c => c.merchant_id))];
-      const arts = mids.length ? await one(`merchants?id=in.(${mids.join(',')})&select=id,card_image_url`) : [];
-      const artMap = {}; for (const a of arts || []) artMap[a.id] = a.card_image_url || null;
-      const withArt = (cards || []).map(c => ({ ...c, card_image_url: artMap[c.merchant_id] || null }));
+      const arts = mids.length ? await one(`merchants?id=in.(${mids.join(',')})&select=id,card_image_url,card_image_updated_at`) : [];
+      const artMap = {}; for (const a of arts || []) artMap[a.id] = a;
+      const withArt = (cards || []).map(c => ({ ...c, card_image_url: (artMap[c.merchant_id] && artMap[c.merchant_id].card_image_url) || null, card_image_updated_at: (artMap[c.merchant_id] && artMap[c.merchant_id].card_image_updated_at) || null }));
       return json(res, 200, { phone: s.channel === 'email' ? null : s.sub, email: s.channel === 'email' ? s.sub : null, channel: s.channel || 'phone', identifier: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
     let m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/(consent|activate)$/);
@@ -2956,7 +2956,7 @@ async function api(req, res, u) {
         const x = br && br[0];
         if (x && x.active) branch = { id: x.id, name: x.name, city: x.city, address: x.address || null, lat: x.lat, lng: x.lng, radius_m: x.radius_m };
       }
-      const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url`);
+      const cm = await one(`merchants?id=eq.${card.merchant_id}&select=card_image_url,card_image_updated_at`);
       /* الدفعة 1: تسجيل «فتح» إن سبقه «دخول» بموافقة خلال 48 ساعة */
       try {
         const since = new Date(Date.now() - 48 * 3600000).toISOString();
@@ -2973,7 +2973,7 @@ async function api(req, res, u) {
         const g = bg && bg[0];
         if (g && g.status !== 'redeemed' && (!g.expires_at || new Date(g.expires_at) >= new Date())) birthday_gift = g;
       } catch {}
-      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
+      return json(res, 200, { card: { ...card, circle_message: extras.circle_message }, timeline, branch, card_image_url: (cm && cm[0] && cm[0].card_image_url) || null, card_image_updated_at: (cm && cm[0] && cm[0].card_image_updated_at) || null, viral_features: viral, birthday_gift, wallet: { google_enabled: wallet.config().enabled, samsung_enabled: samsung.config().enabled } });
     }
     /* ===== الدفعة 2: النمو الفيروسي (تطبيق العميل) ===== */
     const custCard = async (cs, id) => { const r = await one(`customer_wallet?card_id=eq.${id}&${custFilter(cs)}&select=*`); return r && r[0]; };
