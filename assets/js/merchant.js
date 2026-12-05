@@ -4,6 +4,8 @@ let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CA
 let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
 const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️', weekly_reports: '📊' };
 const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
+/* أيقونة الختم تتبع فئة النشاط (v49) — لا نفترض القهوة لغير المقاهي */
+const mCatIcon = () => (window.BasmaCategories && MERCHANT && window.BasmaCategories.icon(MERCHANT.category)) || '☕';
 
 async function init() {
   ME = await requireAuth('merchant');
@@ -212,7 +214,7 @@ async function loadOverview() {
   $('#ovStats').innerHTML =
     statCard(t('ov.customers'), st.customers_total, `${num(st.customers_active)} ${t('ov.active')}`, '👥') +
     statCard(t('ov.activeCards'), st.cards_active, `${num(st.branches_total)} ${t('ov.branches')}`, '💳') +
-    statCard(t('ov.stampsToday'), st.stamps_today, `${num(st.stamps_total)} ${t('ov.total')}`, '☕', spark) +
+    statCard(t('ov.stampsToday'), st.stamps_today, `${num(st.stamps_total)} ${t('ov.total')}`, mCatIcon(), spark) +
     statCard(t('ov.redeemedToday'), st.redemptions_today, t('ov.rewardsGiven'), '🎁') +
     statCard(t('ov.linksActivated'), st.links_activated, `${num(st.links_sent)} ${t('ov.sent')}`, '🔗');
   $('#ovChart').innerHTML = barsChart(an.days);
@@ -221,7 +223,7 @@ async function loadOverview() {
   $('#ovStatuses').innerHTML = hbars(an.statuses, Object.fromEntries(Object.keys(an.statuses || {}).map(k => [k, t('status.' + k)])));
   const advOn = !!((ov.features && ov.features.advanced_reports) || FEATURES.advanced_reports); const advCard = $('#advCard'); if (advCard) advCard.hidden = !advOn;
   if (advOn) { try { const adv = await api('/api/merchant/analytics/advanced'); $('#ovAdvanced').innerHTML = renderAdvanced(adv); } catch (e) { $('#ovAdvanced').innerHTML = `<div class="mini">${esc(e.message)}</div>`; } }
-  const icons = { stamp: '☕', redeem: '🎁', link: '🔗', circle: '📍' };
+  const icons = { stamp: mCatIcon(), redeem: '🎁', link: '🔗', circle: '📍' };
   $('#ovActivity').innerHTML = (ov.activity || []).length ? ov.activity.map(a => `<li><span class="ic">${icons[a.kind] || '•'}</span><span class="t">${esc(a.text)}</span><span class="at">${rel(a.at)}</span></li>`).join('') : `<li class="mini">${t('ov.noActivity')}</li>`;
   $('#ovBranchLinks').innerHTML = BRANCHES.map(b => `<div class="copybox" style="margin-bottom:8px"><code>${location.origin}/join/${b.join_slug}</code><button class="btn xs ghost" onclick="copyText('${location.origin}/join/${b.join_slug}')">${t('action.copy')}</button></div>`).join('') || `<div class="mini">${t('ov.noBranches')}</div>`;
 }
@@ -368,7 +370,7 @@ async function loadStampLog(cid) {
     const rows = r.rows || [];
     if (!rows.length) { box.innerHTML = `<div class="st-empty">${t('pf.noStamps')}</div>`; return; }
     box.innerHTML = rows.map(x => `<div class="st-row ${x.voided_at ? 'voided' : ''}">
-      <span class="ic">${x.voided_at ? '🚫' : '☕'}</span>
+      <span class="ic">${x.voided_at ? '🚫' : mCatIcon()}</span>
       <span class="tx"><b>${t('pf.stampAt')}</b> <small>${fmtDateTime(x.created_at)} · ${esc(sourceLabel(x.source))}${x.voided_at ? ' · ' + t('pf.voided') : ''}${x.void_reason ? ' · ' + esc(x.void_reason) : ''}</small></span>
       ${x.voided_at ? '' : `<button class="btn xs danger" data-void="${x.id}">${t('pf.voidStamp')}</button>`}
     </div>`).join('');
@@ -400,7 +402,7 @@ function idemKey() { return (window.crypto && crypto.randomUUID) ? crypto.random
 async function addStamp() {
   if (stampBusy || !current) return; stampBusy = true;
   if (!pendingStamp || pendingStamp.cid !== current.id) pendingStamp = { cid: current.id, key: idemKey() };
-  try { const r = await api('/api/merchant/stamps', { method: 'POST', body: { customer_id: current.id, source: 'manual', idempotency_key: pendingStamp.key } }); pendingStamp = null; current = r.customer; renderDrawer(); toast(t('toast.stamp'), 'ok'); loadCustomers(); }
+  try { const r = await api('/api/merchant/stamps', { method: 'POST', body: { customer_id: current.id, source: 'manual', idempotency_key: pendingStamp.key } }); pendingStamp = null; current = r.customer; renderDrawer(); toast(t('toast.stamp').replace('☕', mCatIcon()), 'ok'); loadCustomers(); }
   catch (e) { toast(e.message, 'bad'); } finally { stampBusy = false; }
 }
 async function redeem() {
@@ -532,7 +534,7 @@ async function loadConversion() {
   try {
     const r = await api('/api/merchant/circle/conversion?days=' + days);
     const f = r.funnel, rt = r.rates;
-    $('#convStats').innerHTML = statCard(t('conv.entered'), f.entered, t('conv.sub'), '📍') + statCard(t('conv.opened'), f.opened, t('conv.openRate') + ' ' + rt.open_rate + '%', '📂') + statCard(t('conv.stamped'), f.stamped, t('conv.overall') + ' ' + rt.overall + '%', '☕');
+    $('#convStats').innerHTML = statCard(t('conv.entered'), f.entered, t('conv.sub'), '📍') + statCard(t('conv.opened'), f.opened, t('conv.openRate') + ' ' + rt.open_rate + '%', '📂') + statCard(t('conv.stamped'), f.stamped, t('conv.overall') + ' ' + rt.overall + '%', mCatIcon());
     const max = Math.max(1, f.entered);
     const step = (label, val, pct, color) => `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>${label}</span><b class="mono">${num(val)}${pct != null ? ' · ' + pct + '%' : ''}</b></div><div style="height:14px;border-radius:7px;background:var(--line,#E6DCC6);overflow:hidden"><div style="height:100%;width:${Math.round(val / max * 100)}%;background:${color};border-radius:7px"></div></div></div>`;
     $('#convFunnel').innerHTML = step(t('conv.entered'), f.entered, null, '#135643') + step(t('conv.opened'), f.opened, rt.open_rate, '#1A6B54') + step(t('conv.stamped'), f.stamped, rt.stamp_rate, '#DAAD53');

@@ -1,6 +1,8 @@
 'use strict';
 /* شاشة الكاشير — تشغيلية فقط: بحث + ختم + استبدال. لا إعدادات ولا تصدير ولا إدارة. */
 let STAFF = null, SEL = null;
+/* أيقونة الختم تتبع فئة نشاط المتجر (v49) — ☕ افتراضًا عند غياب الفئة */
+const stIcon = () => (window.BasmaCategories && STAFF && STAFF.merchant && window.BasmaCategories.icon(STAFF.merchant.category)) || '☕';
 async function init() {
   await requireAuth('staff');
   STAFF = await api('/api/staff/me'); /* يجلب اسم المتجر + تسمية الموظف (auth/me لا يعيد المتجر للكاشير) */
@@ -42,7 +44,7 @@ function renderSel() {
       <div class="staff-progress">${progress(x)}</div>
       <div class="reward">${esc(x.reward_text || '')}</div>
       <div class="staff-actions">
-        <button class="btn staff-big" id="stStamp">${t('staff.stamp')}</button>
+        <button class="btn staff-big" id="stStamp">${t('staff.stamp').replace('☕', stIcon())}</button>
         <button class="btn gold staff-big" id="stRedeem" ${can ? '' : 'disabled'}>${t('staff.redeem')}</button>
       </div>
       <div class="st-log" id="stStampLog" style="margin-top:14px"><h4>🧾 ${t('staff.todayLog')}</h4><div id="stLogBody"><div class="st-empty">…</div></div></div>
@@ -61,7 +63,7 @@ async function loadStaffStamps(cid) {
     const rows = (r.rows || []).filter(x => !x.voided_at && new Date(x.created_at).toDateString() === today);
     if (!rows.length) { box.innerHTML = `<div class="st-empty">${t('staff.noToday')}</div>`; return; }
     box.innerHTML = rows.map(x => `<div class="st-row">
-      <span class="ic">☕</span>
+      <span class="ic">${stIcon()}</span>
       <span class="tx"><b>${t('pf.stampAt')}</b> <small>${fmtDateTime(x.created_at)} · ${esc(sourceLabel(x.source))}</small></span>
       <button class="btn xs danger" data-svoid="${x.id}">${t('staff.undo')}</button>
     </div>`).join('');
@@ -87,7 +89,7 @@ async function act(kind) {
   const btn = kind === 'stamps' ? $('#stStamp') : $('#stRedeem'); btn.disabled = true;
   try {
     const r = await api('/api/staff/' + kind, { method: 'POST', body: { customer_id: SEL.id, idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) ) } });
-    SEL = r.customer; renderSel(); toast(kind === 'stamps' ? t('toast.stamp') : t('toast.redeem'), 'ok'); loadToday();
+    SEL = r.customer; renderSel(); toast(kind === 'stamps' ? t('toast.stamp').replace('☕', stIcon()) : t('toast.redeem'), 'ok'); loadToday();
   } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
 }
 init().catch(e => { if (e.status !== 401 && e.message !== 'role_mismatch') toast(e.message || t('toast.loadFail'), 'bad'); });

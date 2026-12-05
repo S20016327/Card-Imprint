@@ -113,7 +113,7 @@ function maybeCircleEnter(url, card, branch) {
       const radius = Number(branch.radius_m || 120);
       if (d <= radius) {
         sessionStorage.setItem(key, String(Date.now()));
-        try { const r = await api(url, { method: 'POST', body: { branch_id: branch.id } }); if (r && r.logged) toast(t('a.circleNear'), 'ok'); } catch {}
+        try { const r = await api(url, { method: 'POST', body: { branch_id: branch.id } }); if (r && r.logged) toast(t('a.circleNear').replace('☕', (window.BasmaCategories && CUR && window.BasmaCategories.icon(CUR.category)) || '☕'), 'ok'); } catch {}
       }
     }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
   } catch {}
