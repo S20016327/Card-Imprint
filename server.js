@@ -375,10 +375,10 @@ function reminderTemplates() {
   const cta = (url) => `<p style="margin:20px 0 0"><a href="${url}" style="background:#0f3d2e;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;font-weight:700">تجديد الباقة</a></p>`;
   return {
     trial_7: {
-      subject: (m) => `باقتك التجريبية تنتهي بعد 7 أيام — كل شيء تحت السيطرة`,
-      body: (m, s, u) => `أهلًا ${m.name} 👋\nبقيت 7 أيام في تجربتك. عملاؤك وأختامهم وكروتهم بخير ولا شيء يضيع.\nللاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
-      whatsapp: (m, s, u) => `أهلًا ${m.name} 👋 باقتك التجريبية في بصمة إبداع تنتهي بعد 7 أيام. عملاؤك وأختامهم محفوظة كما هي. للاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
-      html: (m, s, u) => wrap('بقيت 7 أيام — ولا شيء يضيع', `<p>أهلًا <b>${m.name}</b> 👋</p><p>باقتك التجريبية تنتهي بعد <b>7 أيام</b>. عملاؤك وأختامهم وكروتهم محفوظة كما هي — لن تفقد أحدًا.</p><p>للاستمرار بلا انقطاع: <b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا (أو سنويًا بشهرين مجانًا).</p>${cta(u + '/merchant.html#plan')}`)
+      subject: (m, s) => `باقتك تنتهي بعد ${(s && s.days_left) || 7} أيام — وكل شيء تحت السيطرة`,
+      body: (m, s, u) => `أهلًا ${m.name} 👋\nبقي ${(s && s.days_left) || 7} أيام في تجربتك. عملاؤك وأختامهم وكروتهم بخير ولا شيء يضيع.\nللاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name} 👋 بقي ${(s && s.days_left) || 7} أيام في باقتك في بصمة إبداع. عملاؤك وأختامهم محفوظة كما هي. للاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap(`بقي ${(s && s.days_left) || 7} أيام — ولا شيء يضيع`, `<p>أهلًا <b>${m.name}</b> 👋</p><p>باقتك تنتهي بعد <b>${(s && s.days_left) || 7} أيام</b>. عملاؤك وأختامهم وكروتهم محفوظة كما هي — لن تفقد أحدًا.</p><p>للاستمرار بلا انقطاع: <b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا (أو سنويًا بشهرين مجانًا).</p>${cta(u + '/merchant.html#plan')}`)
     },
     trial_1: {
       subject: () => 'غدًا تنتهي تجربتك — دقيقة واحدة تكفي للتجديد',
@@ -2827,7 +2827,7 @@ async function api(req, res, u) {
       guardCsrf(req); const b = await readBody(req);
       const mm = await merchantOr404(String(b.merchant_id || '')); const sub = subs.computeSubscription(mm);
       const tpl = pickTemplate(mm, sub, String(b.stage || 'expired'));
-      return json(res, 200, { subject: tpl.subject(mm, sub), body: tpl.body(mm, sub, baseUrl(req)), whatsapp: tpl.whatsapp(mm, sub, baseUrl(req)), phone: mm.phone || null, state: sub.state });
+      return json(res, 200, { subject: tpl.subject(mm, sub), body: tpl.body(mm, sub, baseUrl(req)), whatsapp: tpl.whatsapp(mm, sub, baseUrl(req)), phone: mm.phone || null, state: sub.state, days_left: sub.days_left ?? null, days_since: sub.days_since ?? null, plan_name: PLANS[mm.plan] ? PLANS[mm.plan].ar : mm.plan, amount: planAmount(mm.plan, mm.subscription_cycle || 'monthly') });
     }
     if (p === '/api/provider/reminders/send' && method === 'POST') {
       guardCsrf(req); const b = await readBody(req);

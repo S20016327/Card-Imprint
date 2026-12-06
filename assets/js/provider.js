@@ -1008,7 +1008,7 @@ async function openReminder(id, stage) {
     const box = document.getElementById('reminderModal');
     box.querySelector('#remText').value = p.whatsapp;
     box.querySelector('#remMail').textContent = p.body;
-    box.querySelector('#remStage').textContent = STAGE_AR[stage] || stage;
+    box.querySelector('#remStage').textContent = (STAGE_AR[stage] || stage) + ` · الباقة: ${p.plan_name || ''}` + (p.amount ? ` · المستحق: ${SARv(p.amount)}` : '') + (p.days_left !== null && p.days_left !== undefined ? ` · متبقٍ ${p.days_left} يوم` : (p.days_since !== null && p.days_since !== undefined ? ` · انتهى قبل ${p.days_since} يوم` : ''));
     box.querySelector('#remWa').onclick = wa ? () => window.open(wa, '_blank') : () => toast('لا يوجد رقم جوال مسجّل', 'bad');
     box.querySelector('#remSend').onclick = async () => {
       try {
