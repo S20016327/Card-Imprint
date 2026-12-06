@@ -340,7 +340,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v57.1';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -486,6 +486,15 @@ const push = (() => {
 /* حالة الميزة للعميل — تُستخدم لإخفاء زر التنبيهات عند عدم التهيئة. */
 function pushConfig() {
   return { enabled: push.enabled, public_key: push.enabled ? push.publicKey : null };
+}
+/* تشخيص آمن (بلا أسرار) — يكشف سبب تعطّل الإشعارات على أي بيئة. */
+function pushDiag() {
+  return {
+    has_pub: !!process.env.VAPID_PUBLIC_KEY, pub_len: String(process.env.VAPID_PUBLIC_KEY || '').length,
+    has_priv: !!process.env.VAPID_PRIVATE_KEY, priv_len: String(process.env.VAPID_PRIVATE_KEY || '').length,
+    node_env: process.env.NODE_ENV || null, lib: !!push.lib, enabled: push.enabled,
+    subject: String(process.env.VAPID_SUBJECT || '').slice(0, 40)
+  };
 }
 /* إرسال لاشتراك واحد + تتبّع الفشل (410/404 = اشتراك منتهٍ → يُعطَّل نهائيًا) */
 async function pushSend(sub, payload) {
@@ -3433,6 +3442,9 @@ async function api(req, res, u) {
       return json(res, 200, { phone: s.channel === 'email' ? null : s.sub, email: s.channel === 'email' ? s.sub : null, channel: s.channel || 'phone', identifier: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
     /* ----- v57: اشتراكات إشعارات الويب ----- */
+    if (p === '/api/health/push' && method === 'GET') {
+      return json(res, 200, { version: APP_VERSION, ...pushDiag() });
+    }
     if (p === '/api/customer/push/config' && method === 'GET') {
       const s = requireCustomer(req);
       const cards = await one(`customer_wallet?${custFilter(s)}&select=card_id&limit=50`);
