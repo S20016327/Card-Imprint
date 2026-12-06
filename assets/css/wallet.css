@@ -41,3 +41,36 @@
 .wal-kv b{color:var(--text,#24352E);font-weight:600}
 .wal-pre{background:#F6F2E6;border:1px solid var(--line,#E6DCC6);border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;
   font-size:12px;direction:ltr;text-align:left;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#24352E}
+
+/* ===== v58: تبويب «أضف الكرت إلى محفظة جوالك» — مطويّ افتراضيًا، يُفتح بالضغط ===== */
+.wal-add{margin-top:14px;border:1px solid var(--line,#E6DCC6);border-radius:16px;overflow:hidden;
+  background:linear-gradient(180deg,#fff,#FBFAF6);transition:box-shadow .25s}
+.wal-add.open{box-shadow:0 8px 24px rgba(19,86,67,.10)}
+.wal-add-btn{display:flex;align-items:center;gap:12px;width:100%;padding:14px 15px;background:none;border:0;
+  cursor:pointer;font:inherit;text-align:start;color:inherit}
+.wal-add-btn .ic{width:38px;height:38px;flex:0 0 38px;border-radius:11px;display:grid;place-items:center;font-size:19px;
+  background:linear-gradient(135deg,#135643,#1B6F57);color:#fff}
+.wal-add-btn .tx{flex:1;min-width:0}
+.wal-add-btn .tx b{display:block;font-size:14px;font-weight:800;color:#135643;line-height:1.4}
+.wal-add-btn .tx span{display:block;font-size:11.5px;color:#64766D;margin-top:2px;line-height:1.6}
+.wal-add-btn .chev{flex:0 0 auto;font-size:13px;color:#8A9691;transition:transform .3s}
+.wal-add.open .wal-add-btn .chev{transform:rotate(180deg)}
+.wal-add-body{display:none;padding:0 15px 15px}
+.wal-add.open .wal-add-body{display:block;animation:walDrop .28s ease}
+@keyframes walDrop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.wal-steps-flow{display:grid;gap:9px;margin:0 0 4px}
+.wal-step{display:flex;gap:11px;align-items:flex-start;opacity:.35;transition:opacity .3s}
+.wal-step.on{opacity:1}
+.wal-step .n{width:23px;height:23px;flex:0 0 23px;border-radius:50%;background:#EEF2F0;color:#8FA39D;
+  font-size:11px;font-weight:800;display:grid;place-items:center;transition:.3s}
+.wal-step.on .n{background:#135643;color:#fff}
+.wal-step .t{font-size:12.5px;line-height:1.7;color:#3C4E48}
+.wal-step .t b{font-weight:800;color:#135643}
+.wal-step .t small{display:block;font-size:11px;color:#8A9691;margin-top:2px}
+.wal-devices{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 12px;
+  padding:9px 11px;border-radius:11px;background:#F3F8F5;border:1px solid #DDEBE3}
+.wal-devices .lbl{font-size:10.5px;color:#7B8A84}
+.wal-chip{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#fff;
+  border:1px solid #DDEBE3;color:#64766D}
+.wal-chip.me{background:#135643;color:#fff;border-color:#135643}
+.wal-sec-note{font-size:11px;color:#8A9691;line-height:1.8;margin-top:10px;padding-top:10px;border-top:1px dashed #E6DCC6}

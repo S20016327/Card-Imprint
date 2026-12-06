@@ -53,18 +53,57 @@
       ${code ? `<div class="wal-qr"><div class="qr" data-el="qr">${qrSvg(code, 190)}</div>
         <div class="wal-code">${escH(code)}</div>
         <div class="wal-hint">${gt('أظهر هذا الرمز للكاشير ليضيف ختمك — يعمل حتى بلا إنترنت بعد أول فتح.', 'Show this code to the cashier to add your stamp — works offline after the first open.')}</div></div>` : ''}
-      <div class="wal-actions">
-        ${googleEnabled
-          ? `<button type="button" class="wal-btn google" data-el="gw"><span class="ic">🟢</span><span class="tx">${gt('أضف إلى Google Wallet', 'Add to Google Wallet')}<small>${gt('يعمل على أندرويد وسامسونج — ويظهر في تطبيق المحفظة', 'Android & Samsung — lives in the Wallet app')}</small></span></button>`
-          : `<div class="wal-btn soon"><span class="ic">🟢</span><span class="tx">Google Wallet<small>${gt('يُفعّل بعد ربط حساب المُصدِر من لوحة المزود', 'Enabled once the issuer account is linked in the provider console')}</small></span></div>`}
-        ${pf.standalone ? '' : `<button type="button" class="wal-btn install" data-el="install"><span class="ic">📲</span><span class="tx">${gt('أضف إلى الشاشة الرئيسية', 'Add to Home Screen')}<small>${gt('أيقونة كرتك مثل التطبيقات — آيفون وسامسونج وأندرويد', 'An app-like card icon — iPhone, Samsung & Android')}</small></span></button>`}
-        <div class="wal-btn soon"><span class="ic">💳</span><span class="tx">Apple Wallet<small>${gt('يتطلب حساب Apple Developer وشهادة Pass Type ID', 'Requires an Apple Developer account and a Pass Type ID certificate')}</small></span></div>
-        ${samsungEnabled
-          ? `<button type="button" class="wal-btn samsung" data-el="sw"><span class="ic">🔵</span><span class="tx">${gt('أضف إلى Samsung Wallet', 'Add to Samsung Wallet')}<small>${gt('يعمل على أجهزة سامسونج — يظهر في تطبيق المحفظة', 'Galaxy devices — lives in the Wallet app')}</small></span></button>`
-          : `<div class="wal-btn soon"><span class="ic">🔵</span><span class="tx">Samsung Wallet<small>${gt('يُفعّل بعد ربط حساب الشريك من لوحة المزود', 'Enabled once the partner account is linked in the provider console')}</small></span></div>`}
+      <!-- v58: تبويب قابل للفتح — التسلسل يظهر فقط عند الضغط -->
+      <div class="wal-add" data-el="addWrap">
+        <button type="button" class="wal-add-btn" data-el="addToggle" aria-expanded="false" aria-controls="walAddBody">
+          <span class="ic">📲</span>
+          <span class="tx">
+            <b>${gt('أضف الكرت إلى محفظة جوالك', 'Add the card to your phone wallet')}</b>
+            <span>${gt('Google Wallet · Samsung Wallet · الشاشة الرئيسية — يظهر الكرت في تطبيق المحفظة', 'Google Wallet · Samsung Wallet · Home screen — the card lives in your wallet app')}</span>
+          </span>
+          <span class="chev" data-el="chev">▾</span>
+        </button>
+        <div class="wal-add-body" id="walAddBody">
+          <div class="wal-steps-flow">
+            <div class="wal-step" data-s="1"><span class="n">1</span><span class="t"><b>${gt('اختر محفظة جوالك', 'Choose your wallet')}</b><small>${gt('بضغطة واحدة تُضاف البطاقة داخل تطبيق المحفظة.', 'One tap adds the card inside the wallet app.')}</small></span></div>
+            <div class="wal-step" data-s="2"><span class="n">2</span><span class="t"><b>${gt('تأكيد الإضافة', 'Confirm the addition')}</b><small>${gt('يُفتح تطبيق المحفظة — اضغط «إضافة» أو «Save».', 'The wallet app opens — tap “Add” or “Save”.')}</small></span></div>
+            <div class="wal-step" data-s="3"><span class="n">3</span><span class="t"><b>${gt('جاهزة للاستخدام', 'Ready to use')}</b><small>${gt('تفتحها من المحفظة أو شاشة القفل، ويتحدث رصيد الأختام تلقائيًا.', 'Open it from the wallet or lock screen — stamps update automatically.')}</small></span></div>
+          </div>
+          <div class="wal-devices">
+            <span class="lbl">${gt('جهازك:', 'Your device:')}</span>
+            <span class="wal-chip ${pf.iOS ? 'me' : ''}">iPhone</span>
+            <span class="wal-chip ${pf.samsung ? 'me' : ''}">Samsung</span>
+            <span class="wal-chip ${!pf.iOS && !pf.samsung ? 'me' : ''}">Android</span>
+            ${pf.standalone ? `<span class="wal-chip">${gt('مثبّت', 'Installed')}</span>` : ''}
+          </div>
+          <div class="wal-actions">
+            ${googleEnabled
+              ? `<button type="button" class="wal-btn google" data-el="gw"><span class="ic">🟢</span><span class="tx">${gt('أضف إلى Google Wallet', 'Add to Google Wallet')}<small>${gt('أندرويد وسامسونج — تظهر في تطبيق المحفظة', 'Android & Samsung — lives in the Wallet app')}</small></span></button>`
+              : `<div class="wal-btn soon"><span class="ic">🟢</span><span class="tx">Google Wallet<small>${gt('يُفعّل بعد ربط حساب المُصدِر', 'Enabled once the issuer account is linked')}</small></span></div>`}
+            ${samsungEnabled
+              ? `<button type="button" class="wal-btn samsung" data-el="sw"><span class="ic">🔵</span><span class="tx">${gt('أضف إلى Samsung Wallet', 'Add to Samsung Wallet')}<small>${gt('أجهزة Galaxy — تظهر في تطبيق المحفظة', 'Galaxy devices — lives in the Wallet app')}</small></span></button>`
+              : `<div class="wal-btn soon"><span class="ic">🔵</span><span class="tx">Samsung Wallet<small>${gt('يُفعّل بعد ربط حساب الشريك', 'Enabled once the partner account is linked')}</small></span></div>`}
+            <div class="wal-btn soon"><span class="ic">🍎</span><span class="tx">Apple Wallet<small>${gt('يتطلب حساب Apple Developer وشهادة Pass Type ID — قيد التفعيل', 'Requires an Apple Developer account and a Pass Type ID certificate — pending')}</small></span></div>
+            ${pf.standalone ? '' : `<button type="button" class="wal-btn install" data-el="install"><span class="ic">🏠</span><span class="tx">${gt('أضف إلى الشاشة الرئيسية', 'Add to Home Screen')}<small>${gt('يعمل الآن على كل الأجهزة — آيفون وسامسونج وأندرويد', 'Works right now on any device — iPhone, Samsung & Android')}</small></span></button>`}
+          </div>
+          <div class="wal-sec-note">${gt('🔒 الإضافة آمنة: تُنشأ بطاقة مشفّرة باسمك ورقم كرتك فقط، ولا تُشارَك أي بيانات دفع أو رقم جوال.', '🔒 Safe: a signed card containing only your name and card code is created — no payment details or phone number are shared.')}</div>
+        </div>
       </div>
       <div data-el="msg"></div>
     </div>`;
+
+    /* v58: فتح/إغلاق التبويب + إبراز التسلسل بالتدريج */
+    const addWrap = el.querySelector('[data-el=addWrap]');
+    const addToggle = el.querySelector('[data-el=addToggle]');
+    if (addToggle) addToggle.addEventListener('click', () => {
+      const open = addWrap.classList.toggle('open');
+      addToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        el.querySelectorAll('.wal-step').forEach((st, i) => setTimeout(() => st.classList.add('on'), 120 + i * 260));
+      } else {
+        el.querySelectorAll('.wal-step').forEach(st => st.classList.remove('on'));
+      }
+    });
 
     const msg = el.querySelector('[data-el=msg]');
     const gw = el.querySelector('[data-el=gw]');
