@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="login.merchantH1">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=56">
+<link rel="stylesheet" href="/assets/css/console.css?v=57">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 </head>
 <body>
@@ -35,7 +35,7 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=56"></script>
+<script src="/assets/js/console.js?v=57"></script>
 <script>
 applyLang(); bindLang();
 if(new URLSearchParams(location.search).get('expired')){var _al=$('#loginAlert');if(_al){_al.className='alert warn';_al.textContent=t('login.expiredNotice');}}
@@ -59,6 +59,6 @@ $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'merchant'},$('#loginBtn'));});
 api('/api/auth/me').then(r => { if (r.role === 'merchant') location.href = '/merchant.html'; }).catch(() => {});
 </script>
-<script src="/assets/js/monitor.js?v=56"></script>
+<script src="/assets/js/monitor.js?v=57"></script>
 </body>
 </html>

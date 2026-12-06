@@ -11,7 +11,7 @@ async function boot() {
     try { await api('/api/customer/magic/verify', { method: 'POST', body: { token: qs.get('magic'), email: qs.get('email') } }); history.replaceState(null, '', '/app.html'); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); return; }
     catch (e) { toast(e.message, 'bad'); }
   }
-  try { const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); } catch { show('login'); }
+  try { const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); if (window.BasmaPush) BasmaPush.refresh(); } catch { show('login'); }
 }
 $('#phoneForm').addEventListener('submit', async e => {
   e.preventDefault(); $('#phoneAlert').innerHTML = ''; $('#phoneBtn').disabled = true;
@@ -53,7 +53,7 @@ $('#otpForm').addEventListener('submit', async e => {
   e.preventDefault(); const code = $$('.otp').map(x => x.value).join(''); $('#otpAlert').innerHTML = '';
   if (code.length < 6) { $('#otpAlert').innerHTML = '<div class="alert bad">' + t('a.sixDigits') + '</div>'; return; }
   $('#otpBtn').disabled = true;
-  try { await api('/api/customer/otp/verify', { method: 'POST', body: CHANNEL === 'email' ? { email: EMAIL, code } : { phone: PHONE, code } }); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); }
+  try { await api('/api/customer/otp/verify', { method: 'POST', body: CHANNEL === 'email' ? { email: EMAIL, code } : { phone: PHONE, code } }); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); if (window.BasmaPush) BasmaPush.refresh(); }
   catch (err) { $('#otpAlert').innerHTML = '<div class="alert bad">' + esc(err.message) + '</div>'; }
   $('#otpBtn').disabled = false;
 });
@@ -61,7 +61,7 @@ $('#resendBtn').addEventListener('click', async () => { try { const r = await ap
 function resetLogin() { $('#otpForm').classList.add('hidden'); $('#devHint').classList.add('hidden'); $('#magicHint').classList.add('hidden'); $('#phoneAlert').innerHTML = ''; $('#otpAlert').innerHTML = ''; $$('.otp').forEach(x => x.value = ''); $('#phone').value = ''; $('#email').value = ''; PHONE = null; EMAIL = null; setChannel('email'); }
 $('#changePhone').addEventListener('click', resetLogin);
 $('#appLogout').addEventListener('click', async () => { await api('/api/customer/logout', { method: 'POST', body: {} }); resetLogin(); show('login'); });
-$('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); });
+$('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); if (window.BasmaPush) BasmaPush.refresh(); });
 function renderWallet(name) {
   WNAME = name;
   $('#wGreet').textContent = t('a.hi') + ' ' + (name || '👋');

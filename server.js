@@ -320,6 +320,8 @@ async function maybeClaimFlash(mid, cardId, branchId) {
         const exp = new Date(now.getTime() + o.flash_minutes * 60000).toISOString();
         claim = (await one('flash_claims', { method: 'POST', prefer: 'return=representation', body: { merchant_id: mid, card_id: cardId, offer_id: o.id, branch_id: branchId || null, expires_at: exp } }))[0];
         try { await one('audit_log', { method: 'POST', body: { merchant_id: mid, actor: 'customer', action: 'flash_claim', entity: 'flash_claims', entity_id: claim.id, details: { offer_id: o.id, minutes: o.flash_minutes } } }); } catch {}
+        /* v57: تنبيه العرض الخاطف لحظة المطالبة (مرة لكل عرض في 30 دقيقة). */
+        await soft('push.flash_offer', () => pushFlashOffer(mid, cardId, o));
       }
       claimed.push({ ...publicOffer(o), expires_at: claim.expires_at, claim_id: claim.id });
     }
@@ -338,7 +340,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -468,6 +470,86 @@ async function sb(pathname, { method = 'GET', body, prefer, headers = {} } = {})
 const one = async (pathname, opts) => (await sb(pathname, opts)).data;
 /* B7: غلاف الفشل الناعم — يسجّل الأثر بدل الابتلاع الصامت (catch {}). */
 const soft = async (label, fn) => { try { return await fn(); } catch (e) { console.error('[soft]', label, e && e.message); try { await one('audit_log', { method: 'POST', body: { actor: 'system', action: 'soft_fail', entity: 'op', entity_id: label, details: { message: String(e && e.message).slice(0, 300) } } }); } catch {} } };
+/* ----- v57: إشعارات الويب (Web Push) — مجانية بالكامل، بلا أي مزوّد مدفوع.
+   المفاتيح: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT (بريد تواصل).
+   بلا مفاتيح: الميزة تبقى صامتة تمامًا ولا تؤثر على أي مسار آخر. */
+const push = (() => {
+  const pub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+  const priv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = String(process.env.VAPID_SUBJECT || 'mailto:hello@basmat-ibdaa.sa').trim();
+  let lib = null;
+  try { lib = require('web-push'); } catch { lib = null; }
+  const enabled = !!(lib && pub && priv);
+  if (enabled) { try { lib.setVapidDetails(subject, pub, priv); } catch (e) { console.error('[push] vapid', e && e.message); } }
+  return { lib, enabled, publicKey: pub };
+})();
+/* حالة الميزة للعميل — تُستخدم لإخفاء زر التنبيهات عند عدم التهيئة. */
+function pushConfig() {
+  return { enabled: push.enabled, public_key: push.enabled ? push.publicKey : null };
+}
+/* إرسال لاشتراك واحد + تتبّع الفشل (410/404 = اشتراك منتهٍ → يُعطَّل نهائيًا) */
+async function pushSend(sub, payload) {
+  if (!push.enabled || !sub || !sub.endpoint) return { ok: false, error: 'push_disabled' };
+  try {
+    await push.lib.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: 'normal' });
+    await sb(`push_subscriptions?id=eq.${sub.id}`, { method: 'PATCH', body: { last_ok_at: new Date().toISOString(), fail_count: 0, last_error: null } }).catch(() => {});
+    await one('push_log', { method: 'POST', body: { merchant_id: sub.merchant_id, customer_id: sub.customer_id, subscription_id: sub.id, kind: payload.kind || 'generic', ref_id: payload.ref_id || null, status: 'sent' } }).catch(() => {});
+    return { ok: true };
+  } catch (e) {
+    const code = (e && (e.statusCode || e.code)) || 0;
+    const gone = code === 404 || code === 410;
+    await sb(`push_subscriptions?id=eq.${sub.id}`, { method: 'PATCH', body: { fail_count: Number(sub.fail_count || 0) + 1, last_error: String(e && e.message).slice(0, 200), active: gone ? false : sub.active !== false } }).catch(() => {});
+    await one('push_log', { method: 'POST', body: { merchant_id: sub.merchant_id, customer_id: sub.customer_id, subscription_id: sub.id, kind: payload.kind || 'generic', ref_id: payload.ref_id || null, status: gone ? 'gone' : 'failed', error: String(e && e.message).slice(0, 200) } }).catch(() => {});
+    return { ok: false, error: String(e && e.message).slice(0, 200), gone };
+  }
+}
+/* إرسال لكل أجهزة عميل واحد — بلا انتظار طويل ولا كسر لأي مسار (best-effort). */
+async function pushToCustomer(mid, cid, payload) {
+  if (!push.enabled || !mid || !cid) return { sent: 0 };
+  try {
+    const subs = await one(`push_subscriptions?merchant_id=eq.${mid}&customer_id=eq.${cid}&active=is.true&select=*`);
+    if (!subs || !subs.length) return { sent: 0 };
+    const rs = await Promise.all(subs.map(s => pushSend(s, payload)));
+    return { sent: rs.filter(r => r.ok).length, total: subs.length };
+  } catch (e) { console.error('[push] customer', e && e.message); return { sent: 0 }; }
+}
+/* تكرار الإرسال: لا نُرسل نفس التنبيه لنفس العميل أكثر من مرة في النافذة المحددة. */
+async function pushRecentlySent(cid, kind, refId, windowMin) {
+  try {
+    const since = new Date(Date.now() - windowMin * 60000).toISOString();
+    const rows = await one(`push_log?customer_id=eq.${cid}&kind=eq.${encodeURIComponent(kind)}${refId ? '&ref_id=eq.' + refId : ''}&status=eq.sent&created_at=gte.${since}&select=id&limit=1`);
+    return !!(rows && rows.length);
+  } catch { return false; }
+}
+/* تنبيه «اقتربت من المكافأة» — يُستدعى بعد كل ختم. يُرسل مرة واحدة لكل كرت في اليوم. */
+async function pushNearReward(mid, row) {
+  if (!push.enabled || !row) return;
+  const cnt = Number(row.stamps_count || 0), need = Number(row.stamps_required || 0);
+  if (!need || cnt < need - 1 || cnt >= need) return;
+  const left = need - cnt;
+  if (await pushRecentlySent(row.id, 'near_reward', row.card_id, 20 * 60)) return;
+  const title = left === 1 ? 'ختم واحد وتكتمل مكافأتك 🎉' : `بقيت ${left} أختام على مكافأتك ☕`;
+  await pushToCustomer(mid, row.id, {
+    kind: 'near_reward', ref_id: row.card_id, url: '/app.html',
+    title, body: `${row.first_name ? row.first_name + '، ' : ''}زُرنا اليوم وأكمل ختمك القادم. ${need - cnt}/${need} — مكافأتك: ${row.reward_text || 'هدية'}`,
+    tag: 'near-reward-' + row.card_id
+  });
+}
+/* تنبيه العرض الخاطف — يُرسل لحظة فتح المطالبة (دخول العميل الفرع). */
+async function pushFlashOffer(mid, cardId, offer) {
+  if (!push.enabled || !offer) return { sent: 0 };
+  const rows = await one(`wallet_cards?id=eq.${cardId}&select=customer_id`);
+  const cid = rows && rows[0] && rows[0].customer_id;
+  if (!cid) return { sent: 0 };
+  if (await pushRecentlySent(cid, 'flash_offer', offer.id, 30)) return { sent: 0 };
+  return pushToCustomer(mid, cid, {
+    kind: 'flash_offer', ref_id: offer.id, url: '/app.html',
+    title: '⚡ عرض خاطف عند الباب',
+    body: `${offer.title}${offer.value ? ' — ' + offer.value : ''}. سارع، العرض لفترة محدودة.`,
+    tag: 'flash-' + offer.id
+  });
+}
+
 /* Lightweight DB reachability probe (short timeout) for /api/health and polite maintenance errors. */
 async function dbPing() {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 4000);
@@ -833,6 +915,8 @@ async function applyStamp(mid, b, req) {
   }
   const after = await customerRow(mid, row.id);
   await syncWalletPass(mid, after);
+  /* v57: تنبيه «اقتربت من المكافأة» — مرة واحدة لكل كرت، ولا يكسر الختم إن فشل. */
+  if (!r.duplicate && after) await soft('push.near_reward', () => pushNearReward(mid, after));
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
 }
 async function applyRedemption(mid, b, req) {
@@ -3348,6 +3432,57 @@ async function api(req, res, u) {
       const withArt = (cards || []).map(c => ({ ...c, card_image_url: (artMap[c.merchant_id] && artMap[c.merchant_id].card_image_url) || null, card_image_updated_at: (artMap[c.merchant_id] && artMap[c.merchant_id].card_image_updated_at) || null }));
       return json(res, 200, { phone: s.channel === 'email' ? null : s.sub, email: s.channel === 'email' ? s.sub : null, channel: s.channel || 'phone', identifier: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
+    /* ----- v57: اشتراكات إشعارات الويب ----- */
+    if (p === '/api/customer/push/config' && method === 'GET') {
+      const s = requireCustomer(req);
+      const cards = await one(`customer_wallet?${custFilter(s)}&select=card_id&limit=50`);
+      const n = (cards || []).length;
+      return json(res, 200, { ...pushConfig(), cards: n });
+    }
+    if (p === '/api/customer/push/subscribe' && method === 'POST') {
+      guardCsrf(req); const s = requireCustomer(req);
+      if (!push.enabled) return json(res, 503, { error: 'الإشعارات غير مُهيّأة بعد' });
+      const b = await readBody(req);
+      const sub = b && b.subscription ? b.subscription : null;
+      const ep = sub && String(sub.endpoint || '').trim();
+      const keys = (sub && sub.keys) || {};
+      if (!ep || !keys.p256dh || !keys.auth) return json(res, 400, { error: 'بيانات الاشتراك ناقصة' });
+      if (!/^https:\/\//.test(ep)) return json(res, 400, { error: 'نقطة اشتراك غير صالحة' });
+      /* نربط الاشتراك بأول كرت لهذا العميل (أو بالكرت المحدد) */
+      const cards = await one(`customer_wallet?${custFilter(s)}&select=customer_id,merchant_id,card_id,first_name`);
+      const wanted = b.card_id ? (cards || []).find(c => c.card_id === b.card_id) : (cards || [])[0];
+      if (!wanted) return json(res, 404, { error: 'لا كرت لهذا الحساب' });
+      const row = {
+        merchant_id: wanted.merchant_id, customer_id: wanted.customer_id, card_id: wanted.card_id,
+        endpoint: ep, p256dh: String(keys.p256dh), auth: String(keys.auth),
+        ua: String(req.headers['user-agent'] || '').slice(0, 200), lang: (b.lang === 'en' ? 'en' : 'ar'),
+        active: true, fail_count: 0
+      };
+      const saved = await one('push_subscriptions?on_conflict=endpoint', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation', body: row });
+      return json(res, 201, { ok: true, id: (saved && saved[0] && saved[0].id) || null });
+    }
+    if (p === '/api/customer/push/unsubscribe' && method === 'POST') {
+      guardCsrf(req); const s = requireCustomer(req);
+      const b = await readBody(req);
+      const ep = String((b && b.endpoint) || '').trim();
+      if (!ep) return json(res, 400, { error: 'نقطة الاشتراك مطلوبة' });
+      /* نُعطّل الاشتراك فقط إن كان يخصّ هذا العميل — لا يستطيع أحد تعطيل اشتراك غيره. */
+      const mine = await one(`push_subscriptions?endpoint=eq.${encodeURIComponent(ep)}&select=id,customer_id,merchant_id`);
+      if (!mine || !mine.length) return json(res, 200, { ok: true, removed: 0 });
+      const cards = await one(`customer_wallet?${custFilter(s)}&select=customer_id,merchant_id`);
+      const ok = (cards || []).some(c => c.customer_id === mine[0].customer_id && c.merchant_id === mine[0].merchant_id);
+      if (!ok) return json(res, 403, { error: 'غير مسموح' });
+      await sb(`push_subscriptions?id=eq.${mine[0].id}`, { method: 'PATCH', body: { active: false } });
+      return json(res, 200, { ok: true, removed: 1 });
+    }
+    if (p === '/api/customer/push/test' && method === 'POST') {
+      guardCsrf(req); const s = requireCustomer(req);
+      if (!push.enabled) return json(res, 503, { error: 'الإشعارات غير مُهيّأة بعد' });
+      const cards = await one(`customer_wallet?${custFilter(s)}&select=customer_id,merchant_id`);
+      if (!cards || !cards.length) return json(res, 404, { error: 'لا كرت' });
+      const r = await pushToCustomer(cards[0].merchant_id, cards[0].customer_id, { kind: 'test', title: 'إشعار تجريبي ✅', body: 'الإشعارات تعمل — سنخبرك عند اقتراب مكافأتك.', url: '/app.html' });
+      return json(res, 200, { ok: r.sent > 0, ...r });
+    }
     let m = p.match(/^\/api\/customer\/card\/([0-9a-f-]{36})\/(consent|activate)$/);
     if (m && method === 'POST') {
       guardCsrf(req); const s = requireCustomer(req);
@@ -3979,3 +4114,6 @@ if (require.main === module) {
 }
 /* وضع Vercel serverless: يُصدَّر المعالج كدالة (api/[...path].js). الملفات الثابتة تخدمها Vercel أصلًا. */
 module.exports = handler;
+/* v57: مُعالج التشخيص — للتأكد من أن الإشعارات مُهيّأة فعليًا على هذه النسخة (بلا أي أسرار). */
+handler.__selftest = function () { return { push_enabled: push.enabled, has_lib: !!push.lib, key_len: push.publicKey.length, env_has_priv: !!process.env.VAPID_PRIVATE_KEY }; };
+handler.__pushInternals = { pushNearReward, pushToCustomer, pushRecentlySent, pushConfig };
