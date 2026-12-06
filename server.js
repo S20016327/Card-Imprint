@@ -338,7 +338,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -3283,7 +3283,7 @@ async function api(req, res, u) {
       const cm = await merchantOr404(card.merchant_id);
       try {
         const payload = await walletPayload(card.merchant_id, card);
-        const out = wallet.saveUrl({ merchant: cm, origin: baseUrl(req), card: payload.card, branches: payload.branches });
+        const out = await wallet.saveUrl({ merchant: cm, origin: baseUrl(req), card: payload.card, branches: payload.branches });
         return json(res, 200, { enabled: true, ...out });
       } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
     }
@@ -3485,7 +3485,7 @@ async function api(req, res, u) {
     if (!row || !row.card_id) return json(res, 404, { error: 'لا يوجد كرت لهذا العميل' });
     try {
       const payload = await walletPayload(link.merchant_id, row);
-      const out = wallet.saveUrl({ merchant, origin: baseUrl(req), card: payload.card, branches: payload.branches });
+      const out = await wallet.saveUrl({ merchant, origin: baseUrl(req), card: payload.card, branches: payload.branches });
       return json(res, 200, { enabled: true, ...out });
     } catch (e) { return json(res, 200, { enabled: false, reason: String(e.code || e.message) }); }
   }

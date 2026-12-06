@@ -62,6 +62,16 @@ function origins(origin) {
   return origin ? [origin] : [];
 }
 
+/* نطاق HTTPS لروابط الصور والروابط داخل الكرت.
+   Google ترفض أي URI غير HTTPS داخل القالب، لذا في التطوير المحلي (http://localhost)
+   نستخدم أول نطاق HTTPS مضبوط في GOOGLE_WALLET_ORIGINS بدلًا من أصل الطلب. */
+function assetOrigin(origin) {
+  const https = origins(origin).filter(o => /^https:\/\//i.test(o));
+  if (origin && /^https:\/\//i.test(origin)) return origin;
+  if (https.length) return https[0];
+  return origin || '';
+}
+
 const b64u = buf => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function signRs256(payload, sa) {
   const header = { alg: 'RS256', typ: 'JWT' };
@@ -99,13 +109,14 @@ function extraModules(card) {
 
 function buildClass({ issuerId, merchant, origin, branches }) {
   const locs = merchantLocations(branches);
+  const aOrigin = assetOrigin(origin);
   const cls = {
     id: classId(issuerId, merchant.id),
     issuerName: 'بصمة إبداع',
     programName: merchant.name || 'كرت البصمة',
     reviewStatus: 'underReview',
     programLogo: {
-      sourceUri: { uri: `${origin}/wallet-logo.png` },
+      sourceUri: { uri: `${aOrigin}/wallet-logo.png` },
       contentDescription: { defaultValue: { language: 'ar', value: 'شعار المتجر' } }
     },
     hexBackgroundColor: BRAND.green,
@@ -120,6 +131,7 @@ function buildClass({ issuerId, merchant, origin, branches }) {
 
 function buildObject({ issuerId, merchant, card, origin, branches }) {
   const req = Number(card.stamps_required || 8), cnt = Number(card.stamps_count || 0);
+  const aOrigin = assetOrigin(origin);
   const code = String(card.card_code || card.card_id || '');
   const obj = {
     id: objectId(issuerId, card.card_id),
@@ -137,7 +149,7 @@ function buildObject({ issuerId, merchant, card, origin, branches }) {
       { id: 'reward', header: 'المكافأة', body: String(card.reward_text || 'مكافأتك عند اكتمال الأختام') },
       { id: 'progress', header: 'تقدّمك', body: cnt >= req ? 'اكتملت الأختام — اطلب مكافأتك 🎁' : `باقي ${Math.max(req - cnt, 0)} أختام على مكافأتك` }
     ],
-    linksModuleData: { uris: [{ uri: `${origin}/app`, description: 'محفظة بصمتي', id: 'wallet' }] }
+    linksModuleData: { uris: [{ uri: `${aOrigin}/app`, description: 'محفظة بصمتي', id: 'wallet' }] }
   };
   if (card.branch_name) obj.textModulesData.push({ id: 'branch', header: 'الفرع', body: String(card.branch_name) });
   obj.textModulesData.push(...extraModules(card));
@@ -146,22 +158,66 @@ function buildObject({ issuerId, merchant, card, origin, branches }) {
   return obj;
 }
 
-/* رابط «أضف إلى Google Wallet» — JWT نحيف يحمل القالب والكرت معًا. */
-function saveUrl({ merchant, card, origin, branches }) {
+/* رابط «أضف إلى Google Wallet» — JWT نحيف (skinny) يحمل مرجع الكرت فقط.
+   السبب: تضمين القالب+الكارت كاملين في الحمولة يُنتج روابط ~3.2 ألف حرف،
+   وحد Google الآمن 1800 حرف (بعده تُقتطع الروابط في المتصفحات/الرسائل ويفشل الحفظ).
+   لذلك نضمن وجود القالب والكارت عبر REST API ثم نوقّع JWT بالمعرّفات فقط (~500 حرف). */
+async function saveUrl({ merchant, card, origin, branches }) {
   const c = config();
   if (!c.enabled) { const e = new Error('google_wallet_not_configured'); e.code = 'not_configured'; throw e; }
+  const cid = classId(c.issuerId, merchant.id), oid = objectId(c.issuerId, card.card_id);
+
+  /* 1) ضمان وجود القالب: PATCH، وإن لم يوجد أنشئه. */
+  const cls = await apiCall('PATCH', `/loyaltyClass/${encodeURIComponent(cid)}`, { reviewStatus: 'underReview', ...(merchantLocations(branches).length ? { merchantLocations: merchantLocations(branches) } : {}) });
+  if (cls.status === 404) {
+    const mk = await apiCall('POST', '/loyaltyClass', buildClass({ issuerId: c.issuerId, merchant, origin, branches }));
+    if (!mk.ok && mk.status !== 409) return skinnyFallback(mk, { c, merchant, card, origin, branches });
+  } else if (cls.status === 403) {
+    return skinnyFallback(cls, { c, merchant, card, origin, branches });
+  }
+
+  /* 2) ضمان وجود الكارت: PATCH، وإن لم يوجد أنشئه. */
+  const obj = await apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(oid)}`, {
+    loyaltyPoints: {
+      localizedLabel: { defaultValue: { language: 'ar', value: 'الأختام' } },
+      balance: { string: `${Number(card.stamps_count || 0)}/${Number(card.stamps_required || 8)}` }
+    }
+  });
+  if (obj.status === 404) {
+    const mk = await apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin, branches }));
+    if (!mk.ok && mk.status !== 409) return skinnyFallback(mk, { c, merchant, card, origin, branches });
+  }
+
+  /* 3) توقيع JWT بالمعرّفات فقط — رابط قصير ومستقر. */
   const jwt = signRs256({
     iss: c.sa.client_email,
     aud: 'google',
     typ: 'savetowallet',
     origins: origins(origin),
     iat: Math.floor(Date.now() / 1000),
+    payload: { loyaltyObjects: [{ id: oid, classId: cid }] }
+  }, c.sa);
+  return { save_url: SAVE_BASE + jwt, object_id: oid, class_id: cid, skinny: true };
+}
+
+/* احتياط: إن تعذّر ضمان الكائن عبر REST (شبكة/صلاحية) نعود للحمولة الكاملة
+   حتى لا تتعطل الواجهة، مع وسم يوضّح السبب للوحات التشخيص. */
+function skinnyFallback(res, { c, merchant, card, origin, branches }) {
+  const jwt = signRs256({
+    iss: c.sa.client_email, aud: 'google', typ: 'savetowallet',
+    origins: origins(origin), iat: Math.floor(Date.now() / 1000),
     payload: {
       loyaltyClasses: [buildClass({ issuerId: c.issuerId, merchant, origin, branches })],
       loyaltyObjects: [buildObject({ issuerId: c.issuerId, merchant, card, origin, branches })]
     }
   }, c.sa);
-  return { save_url: SAVE_BASE + jwt, object_id: objectId(c.issuerId, card.card_id), class_id: classId(c.issuerId, merchant.id) };
+  return {
+    save_url: SAVE_BASE + jwt,
+    object_id: objectId(c.issuerId, card.card_id),
+    class_id: classId(c.issuerId, merchant.id),
+    skinny: false,
+    fallback_reason: `rest_${res.status}`
+  };
 }
 
 /* OAuth لتحديث الكرت بعد كل ختم/استبدال (لا يؤثر على نجاح العملية الأساسية). */
@@ -253,4 +309,4 @@ async function verify(origin, merchantId) {
   return out;
 }
 
-module.exports = { config, status, saveUrl, updateCard, syncClass, verify, classId, objectId, buildClass, buildObject, merchantLocations, signRs256, origins };
+module.exports = { config, status, saveUrl, assetOrigin, updateCard, syncClass, verify, classId, objectId, buildClass, buildObject, merchantLocations, signRs256, origins };
