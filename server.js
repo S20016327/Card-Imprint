@@ -832,7 +832,7 @@ async function applyStamp(mid, b, req) {
     await soft('referral.reward', async () => { const m = await merchantOr404(mid); const f = await featuresFor(m.plan, m.id); if (f.referrals) await maybeRewardReferral(mid, row.id, row.card_id); });
   }
   const after = await customerRow(mid, row.id);
-  syncWalletPass(mid, after);
+  await syncWalletPass(mid, after);
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
 }
 async function applyRedemption(mid, b, req) {
@@ -843,7 +843,7 @@ async function applyRedemption(mid, b, req) {
   if (row.stamps_count < row.stamps_required) return { status: 400, body: { error: 'الأختام غير مكتملة' } };
   const r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
   const after = await customerRow(mid, row.id);
-  syncWalletPass(mid, after);
+  await syncWalletPass(mid, after);
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
 }
 /* إلغاء ختم أُضيف بالخطأ — إلغاء منطقي يحفظ السجل، والمشغّل (trigger) يخصم العدّادات.
@@ -868,7 +868,7 @@ async function voidStamp(mid, stampId, actor, reason, { todayOnly = false } = {}
   const cardRows = await scoped(mid, `wallet_cards?merchant_id=eq.${mid}&id=eq.${st.card_id}&select=customer_id`);
   const cid = cardRows && cardRows[0] && cardRows[0].customer_id;
   const after = cid ? await customerRow(mid, cid) : null;
-  if (after) syncWalletPass(mid, after);
+  if (after) await syncWalletPass(mid, after);
   return { stamp: updated[0], customer: after };
 }
 /* ----- الدفعة 1: الدائرة الذكية + السلسلة/المفاجأة ----- */
@@ -902,10 +902,14 @@ async function walletPayload(mid, row) {
   return { branches, card: { card_id: row.card_id, card_code: row.card_id, first_name: row.first_name, stamps_count: row.stamps_count, stamps_required: row.stamps_required, reward_text: row.reward_text, tier: row.tier, branch_name: row.branch_name, ...extras } };
 }
 /* تحديث كرت Google Wallet بعد كل ختم/استبدال — لا يُفشل العملية الأساسية أبدًا. */
-function syncWalletPass(mid, row) {
+/* يُنتظر عمدًا: في Serverless (Vercel) تُقتل المهام المعلّقة بعد إرجاع الاستجابة،
+   فكان كارت المحفظة يبقى قديمًا (8/8) رغم تصفير العدّاد في قاعدة البيانات.
+   مهلة 6 ثوانٍ وسقف زمني يحفظ سرعة الاستجابة، وأي فشل يُسجَّل ولا يُفشل العملية. */
+const WALLET_SYNC_TIMEOUT_MS = 6000;
+async function syncWalletPass(mid, row) {
   try {
     if (!row || !row.card_id || !wallet.config().enabled) return;
-    (async () => {
+    const run = (async () => {
       const m = await merchantOr404(mid);
       const payload = await walletPayload(mid, row);
       const out = await wallet.updateCard({ merchant: m, card: payload.card, branches: payload.branches });
@@ -920,6 +924,7 @@ function syncWalletPass(mid, row) {
         console.warn('[wallet.sync]', mid, row.card_id, out.status, out.step || '');
       }
     })().catch(e => console.warn('[wallet.sync] exception', mid, row && row.card_id, e && e.message));
+    await Promise.race([run, new Promise(r => setTimeout(r, WALLET_SYNC_TIMEOUT_MS))]);
   } catch (e) { console.warn('[wallet.sync] outer', e && e.message); }
 }
 /* تحديث مواقع الدائرة على قالب Google بعد تغيير الفروع — best-effort. */
