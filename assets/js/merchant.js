@@ -15,7 +15,7 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'offers', 'team', 'api', 'growth', 'pos', 'reports', 'plan', 'tickets'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'offers', 'team', 'api', 'growth', 'pos', 'reports', 'brand', 'poster', 'plan', 'tickets'];
 function initialMerchantPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return MERCHANT_PAGES.includes(h) ? h : 'overview';
@@ -60,7 +60,7 @@ async function showPage(page) {
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $('#pageTitle').textContent = t('nav.' + page);
   try { history.replaceState(null, '', '#' + page); } catch {}
-  if (page === 'overview') await loadOverview();
+  if (page === 'overview') { await loadOverview(); mountSeedPromo(); }
   if (page === 'customers') { custPage = 1; await loadCustomers(); }
   if (page === 'links') await loadLinks();
   if (page === 'program') { renderProgram(); renderCategoryCard(); }
@@ -73,7 +73,9 @@ async function showPage(page) {
   if (page === 'growth') await renderGrowth();
   if (page === 'pos') await loadPos();
   if (page === 'reports') await loadReports();
-  if (page === 'plan') renderPlan();
+  if (page === 'brand') await renderBrand();
+  if (page === 'poster') await renderPoster();
+  if (page === 'plan') await renderPlan();
   if (page === 'tickets') await loadMerchantTickets();
 }
 /* ----- فريق المتجر (ميزة team_roles — باقة سلاسل) ----- */
@@ -947,10 +949,254 @@ async function repSend() {
   } catch (e) { $('#repSendResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
 }
 
-function renderPlan() {
-  $('#planCard').innerHTML = `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1"><div class="sectiontitle">${t('plan.current')}</div><div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${planName(MERCHANT.plan)} <span class="mono" style="font-size:16px;color:var(--gold-deep)">${PLAN_PRICE[MERCHANT.plan] || ''}${t('plan.perMo')}</span></div><div class="mini">${t('plan.status')} ${merchantStatus(MERCHANT.status)[0]}${MERCHANT.status === 'trial' ? ' · ' + t('plan.trial') : ''}</div></div><a class="btn gold" href="/pay${MERCHANT.id ? '?merchant=' + MERCHANT.id : ''}" style="text-decoration:none">${t('plan.upgrade')}</a></div>`;
+/* ================= v60: الباقة والفوترة (حالة الاشتراك + الترقية اللطيفة) ================= */
+const SUB_STATE_AR = {
+  free: ['مجانية', 'ok'], trial: ['تجريبي', 'info'], active: ['سارية', 'ok'],
+  grace: ['فترة سماح', 'warn'], expired: ['منتهية', 'bad'],
+  suspended: ['موقوفة', 'warn'], archived: ['مؤرشفة', 'neutral']
+};
+const FEAT_LABEL_AR = {
+  customers: 'عملاء غير محدودين', custom_links: 'روابط مخصصة', circle_notifications: 'الدائرة الذكية',
+  wallet_passes: 'كرت في محفظة الجوال', basic_reports: 'تقارير أساسية', campaigns: 'حملات المناسبات',
+  ai_taste: 'الذوق الذكي', pos_integrations: 'ربط الكاشير', advanced_reports: 'تقارير متقدمة',
+  api_access: 'وصول API', team_roles: 'فريق وأدوار', unlimited_branches: 'فروع غير محدودة',
+  custom_card_art: 'تصميم كرت خاص', gift_stamps: 'أختام الهدايا', group_challenges: 'تحديات جماعية',
+  referrals: 'الإحالات', rewards_market: 'سوق المكافآت', weekly_reports: 'تقارير أسبوعية'
+};
+const SAR = n => `SAR ${Number(n || 0).toLocaleString('en-US')}`;
+let BILL = null;
+
+function subBanner(b) {
+  const s = b.subscription || {};
+  if (s.state === 'grace') return `<div class="alert warn" style="margin-bottom:14px">🕊️ <b>فترة سماح لطيفة.</b> اشتراكك انتهى لكننا نمنحك <b>${s.grace_left} يوم</b> إضافية بكل الميزات — لا شيء توقف، وهذا مجرد تذكير ودي. عملاؤك وأختامهم بخير كما هم.</div>`;
+  if (s.state === 'expired') return `<div class="alert bad" style="margin-bottom:14px">🤍 <b>اشتراكك انتهى — وعملاؤك بخير.</b> لم يفقد أحد كرته، والأختام ما زالت تُسجَّل. المقفلة هي الميزات المدفوعة فقط. جدّد وقتما تحب وترجع كل الميزات فورًا.</div>`;
+  if (s.state === 'trial') return `<div class="alert info" style="margin-bottom:14px">☀️ تجربتك سارية، وبقي <b>${s.days_left} يوم</b>. كل الميزات مفتوحة — ولا شيء يضيع بعدها: بياناتك وعملاؤك يبقون دائمًا.</div>`;
+  return '';
+}
+
+/* عرض ترويجي لباقة بذرة داخل البوابة — يُقرأ من site_promos ولا يظهر لغير بذرة */
+let seedPromoDone = false;
+function mountSeedPromo() {
+  if (seedPromoDone || !window.BasmaPromo || (MERCHANT.plan || 'seed') !== 'seed') return;
+  seedPromoDone = true;
+  window.BasmaPromo.mount({ key: 'seed_upgrade', anchor: '#page-overview .stats', where: 'before' });
+}
+
+async function renderPlan() {
+  $('#planCard').innerHTML = '<div class="skeleton" style="height:90px"></div>';
+  try { BILL = await api('/api/merchant/billing'); } catch (e) { $('#planCard').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const b = BILL, s = b.subscription || {}, cur = b.current || {};
+  const [stLabel, stKind] = SUB_STATE_AR[s.state] || [s.state, 'neutral'];
+  const dueNow = (cur.cycle === 'yearly' ? cur.yearly : cur.monthly) || 0;
+  const per = cur.cycle === 'yearly' ? '/سنويًا' : '/شهريًا';
+  let timing = '';
+  if (s.ends_at) timing = `ينتهي في <b>${fmtDate(s.ends_at)}</b>` + (s.days_left !== null && s.days_left !== undefined ? ` · متبقٍ <b>${s.days_left} يوم</b>` : '');
+  if (s.state === 'expired' && s.days_since !== null && s.days_since !== undefined) timing = `انتهى قبل <b>${s.days_since} يوم</b>`;
+  if (s.state === 'free') timing = 'باقة مجانية دائمة — لا انتهاء ولا مطالبة مالية';
+
+  const wa = b.contact_whatsapp
+    ? `https://wa.me/${String(b.contact_whatsapp).replace(/\D/g, '')}?text=${encodeURIComponent(`مرحبًا، معك ${MERCHANT.name}. أرغب بتجديد/ترقية باقة ${cur.name} (${SAR(dueNow)}${per}).`)}`
+    : null;
+
+  $('#planCard').innerHTML = subBanner(b) + `
+    <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:220px">
+        <div class="sectiontitle">${t('plan.current')}</div>
+        <div style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--green)">${esc(cur.name || planName(MERCHANT.plan))} <span class="mono" style="font-size:15px;color:var(--gold-deep)">${SAR(dueNow)}${per}</span></div>
+        <div class="mini" style="margin-top:6px">${badge(stLabel, stKind)} ${timing}</div>
+        ${s.state === 'expired' || s.state === 'grace' ? `<div class="mini" style="margin-top:6px">المبلغ المستحق للتجديد: <b>${SAR(dueNow)}</b>${per}</div>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${wa ? `<a class="btn gold" href="${wa}" target="_blank" rel="noopener" style="text-decoration:none">💬 تجديد عبر واتساب</a>` : ''}
+        <a class="btn" href="/checkout.html?plan=${cur.plan}" style="text-decoration:none">💳 الدفع الأونلاين</a>
+      </div>
+    </div>
+    ${(b.pending_requests || []).length ? `<div class="alert info" style="margin-top:14px">⏳ لديك ${b.pending_requests.length} طلب دفع قيد المراجعة (${b.pending_requests.map(r => esc(r.ref) + ' · ' + SAR(r.amount)).join(' · ')}). سنؤكده قريبًا — لا تحتاج إعادة الإرسال.</div>` : ''}
+    ${b.last_payment ? `<div class="mini" style="margin-top:10px">آخر دفعة مؤكدة: ${esc(b.last_payment.ref || '')} · ${SAR(b.last_payment.amount)} · ${fmtDate(b.last_payment.confirmed_at)}</div>` : ''}
+    <p class="mini" style="margin-top:12px">مهلة السماح ${b.grace_days || 3} أيام بعد الانتهاء — خلالها لا يتوقف شيء إطلاقًا. وبعدها يبقى كل عميل وكل ختم محفوظًا.</p>`;
+
+  renderUpgradeCard();
   $('#featureGrid').innerHTML = Object.keys(FEAT_ICON).map(k => { const on = !!FEATURES[k]; return `<div class="feature ${on ? '' : 'locked'}"><span class="ic">${FEAT_ICON[k]}</span><div><div class="t">${t('feat.' + k)}</div><div class="d">${t('feat.' + k + 'D')}</div></div><span class="lock">${on ? '✅' : '🔒'}</span></div>`; }).join('');
 }
+
+function renderUpgradeCard() {
+  const b = BILL; if (!b) return;
+  const up = b.upgrade;
+  if (!up) { $('#upgradeCardWrap').classList.add('hidden'); return; }
+  $('#upgradeCardWrap').classList.remove('hidden');
+  const gains = (up.gains || []).map(k => `<span class="badge ok" style="margin:2px">${FEAT_ICON[k] || '✦'} ${FEAT_LABEL_AR[k] || k}</span>`).join('');
+  const promo = up.promo ? `<div class="alert ok" style="margin-bottom:10px">🎟️ كود <b>${esc(up.promo.code)}</b> فعّال: خصم ${up.promo.type === 'percent' ? Number(up.promo.value) + '٪' : SAR(up.promo.value)} → ${SAR(up.monthly_after_promo)} شهريًا بدل ${SAR(up.monthly)}.</div>` : '';
+  $('#upgradeCard').innerHTML = `
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:1;min-width:240px">
+        <div style="font-weight:800;font-size:17px;color:var(--green)">${esc(up.name)} — ${SAR(up.monthly)} /شهريًا</div>
+        <div class="mini" style="margin:6px 0 10px">أو ${SAR(up.yearly)} سنويًا (شهران مجانًا). هذه هي الميزات التي ستُفتح لك فعليًا:</div>
+        <div>${gains || '<span class="mini">لا ميزات إضافية في هذه الباقة</span>'}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;min-width:170px">
+        <button class="btn gold" id="upgradeReqBtn">✉ طلب ترقية</button>
+        <a class="btn ghost" href="${esc(up.url)}" style="text-decoration:none">صفحة الدفع</a>
+      </div>
+    </div>
+    ${promo}
+    <p class="mini" style="margin-top:6px">الترقية لا تمسّ عميلاً واحدًا: كل الكروت والأختام تنتقل معك كما هي. والرجوع للباقة الأدنى متاح لاحقًا دون فقدان بيانات.</p>
+    <div id="upgradeReqBox" style="display:none;margin-top:10px">
+      <div class="formgrid"><div class="field"><label>ملاحظة للمزوّد (اختياري)</label><input type="text" id="upgradeReqNote" maxlength="300" placeholder="مثال: أرغب بالترقية من الشهر القادم"></div></div>
+      <div style="margin-top:8px"><button class="btn" id="upgradeReqSend">تأكيد الطلب</button></div>
+    </div>
+    <div id="upgradeReqResult" style="margin-top:8px"></div>`;
+  $('#upgradeReqBtn').onclick = () => { $('#upgradeReqBox').style.display = 'block'; $('#upgradeReqBtn').style.display = 'none'; };
+  $('#upgradeReqSend').onclick = async () => {
+    const btn = $('#upgradeReqSend'); btn.disabled = true;
+    try {
+      const r = await api('/api/merchant/upgrade/request', { method: 'POST', body: { plan: up.plan, note: $('#upgradeReqNote').value } });
+      $('#upgradeReqResult').innerHTML = `<div class="alert ok">تم تسجيل طلب الترقية (${esc(r.ref)}) بمبلغ ${SAR(r.amount)}. ${esc(r.next)}</div>`;
+      btn.style.display = 'none';
+    } catch (e) { $('#upgradeReqResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; btn.disabled = false; }
+  };
+}
+
+/* ================= v60: شعار المتجر (قصّ + ضغط في المتصفح) ================= */
+let BRAND = null;
+/* يقصّ المربع الأوسط ويضغط إلى 512px WEBP/JPG — فيقلّ الحجم كثيرًا قبل الرفع */
+function shrinkLogo(file, maxSide = 512) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = () => reject(new Error('تعذّر قراءة الملف'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('الملف ليس صورة صالحة'));
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+        const out = Math.min(maxSide, side);
+        const cv = document.createElement('canvas'); cv.width = out; cv.height = out;
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+        let url = cv.toDataURL('image/webp', 0.88);
+        if (url.indexOf('image/webp') < 0 || url.length > 1_300_000) url = cv.toDataURL('image/jpeg', 0.85);
+        resolve({ dataUrl: url, w: out, h: out });
+      };
+      img.src = String(fr.result);
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+async function renderBrand() {
+  $('#brandBox').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  try { BRAND = await api('/api/merchant/brand'); } catch (e) { $('#brandBox').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const logo = BRAND.merchant_logo;
+  $('#brandBox').innerHTML = `
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+      <div id="brandPreview" style="width:96px;height:96px;border-radius:18px;border:1px solid var(--line);background:#f4f7f5;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:34px;color:var(--green);font-weight:800">
+        ${logo ? `<img src="${esc(logo)}" alt="logo" style="width:100%;height:100%;object-fit:cover">` : esc((MERCHANT.name || '؟').slice(0, 1))}
+      </div>
+      <div style="flex:1;min-width:200px">
+        <div style="font-weight:700">شعار ${esc(MERCHANT.name)}</div>
+        <div class="mini">${logo ? 'شعارك محفوظ ويظهر في صفحات الانضمام والبطاقات.' : 'لا يوجد شعار بعد — أضِفه ليظهر في صفحة الانضمام وبطاقة QR وكرت العميل.'}</div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn gold sm" id="brandPick">${logo ? 'استبدال الشعار' : '⬆ رفع شعار'}</button>
+          ${logo ? '<button class="btn ghost sm" id="brandDel">حذف الشعار</button>' : ''}
+        </div>
+        <div id="brandMsg" style="margin-top:8px"></div>
+      </div>
+    </div>`;
+  const inp = $('#brandFile');
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('صيغة غير مدعومة — PNG أو JPG أو WEBP', 'bad');
+    if (f.size > 8 * 1024 * 1024) return toast('الصورة كبيرة جدًا (الحد 8 ميجابايت قبل الضغط)', 'bad');
+    $('#brandMsg').innerHTML = '<span class="mini">جارٍ القصّ والضغط…</span>';
+    try {
+      const r = await shrinkLogo(f);
+      $('#brandMsg').innerHTML = '<span class="mini">جارٍ الرفع…</span>';
+      const up = await api('/api/merchant/logo', { method: 'POST', body: { image: r.dataUrl } });
+      toast('تم حفظ الشعار', 'ok');
+      MERCHANT.logo_url = up.logo_url;
+      await renderBrand();
+    } catch (e) { $('#brandMsg').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+    inp.value = '';
+  };
+  $('#brandPick').onclick = () => inp.click();
+  if ($('#brandDel')) $('#brandDel').onclick = async () => {
+    if (!confirm('حذف الشعار؟')) return;
+    try { await api('/api/merchant/logo', { method: 'DELETE', body: {} }); toast('تم حذف الشعار', 'ok'); MERCHANT.logo_url = null; await renderBrand(); } catch (e) { toast(e.message, 'bad'); }
+  };
+
+  const brs = BRAND.branches || [];
+  $('#brandBranchBox').innerHTML = brs.length > 1 ? `<div class="sectiontitle">شعارات الفروع (اختياري)</div>` + brs.map(bb => `
+    <div style="display:flex;gap:12px;align-items:center;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px">
+      <div style="width:52px;height:52px;border-radius:12px;overflow:hidden;background:#f4f7f5;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--green)">${bb.logo_url ? `<img src="${esc(bb.logo_url)}" style="width:100%;height:100%;object-fit:cover">` : esc((bb.name || '؟').slice(0, 1))}</div>
+      <div style="flex:1"><div style="font-weight:700;font-size:13px">${esc(bb.name)}</div><div class="mini">${bb.logo_url ? 'له شعار خاص' : 'يستخدم شعار المتجر'}</div></div>
+      <input type="file" id="bfl-${bb.id}" accept="image/png,image/jpeg,image/webp" style="display:none">
+      <button class="btn sm ghost" data-bpick="${bb.id}">رفع</button>
+      ${bb.logo_url ? `<button class="btn sm ghost" data-bdel="${bb.id}">حذف</button>` : ''}
+    </div>`).join('') : '';
+  $$('[data-bpick]').forEach(btn => btn.onclick = () => { const id = btn.dataset.bpick; const el = document.getElementById('bfl-' + id); el.onchange = async () => {
+    const f = el.files && el.files[0]; if (!f) return;
+    try { const r = await shrinkLogo(f); await api('/api/merchant/logo', { method: 'POST', body: { image: r.dataUrl, branch_id: id } }); toast('تم حفظ شعار الفرع', 'ok'); await renderBrand(); } catch (e) { toast(e.message, 'bad'); }
+  }; el.click(); });
+  $$('[data-bdel]').forEach(btn => btn.onclick = async () => { try { await api('/api/merchant/logo', { method: 'DELETE', body: { branch_id: btn.dataset.bdel } }); toast('تم الحذف', 'ok'); await renderBrand(); } catch (e) { toast(e.message, 'bad'); } });
+}
+
+/* ================= v60: بطاقة QR للطباعة ================= */
+let POSTER = null;
+async function renderPoster() {
+  if (typeof window.BasmaPoster === 'undefined') { $('#posterStage').innerHTML = '<div class="alert bad">تعذّر تحميل مولّد البطاقة — حدّث الصفحة</div>'; return; }
+  if (!POSTER) {
+    try { POSTER = await api('/api/merchant/poster'); } catch (e) { $('#posterStage').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  }
+  const P = window.BasmaPoster;
+  if (!$('#posterSize').options.length) {
+    $('#posterSize').innerHTML = Object.keys(P.SIZES).map(k => `<option value="${k}">${P.SIZES[k].label}</option>`).join('');
+    $('#posterTemplate').innerHTML = Object.keys(P.TEMPLATES).map(k => `<option value="${k}">${P.TEMPLATES[k]}</option>`).join('');
+    $('#posterSize').onchange = () => { P.state.size = $('#posterSize').value; P.render(); P.fitStage(); };
+    $('#posterTemplate').onchange = () => { P.state.template = $('#posterTemplate').value; P.render(); P.fitStage(); };
+    $('#posterBranch').onchange = () => { applyBranch($('#posterBranch').value); P.render(); P.fitStage(); };
+    $('#posterColor').oninput = () => { P.state.color = $('#posterColor').value; P.render(); P.fitStage(); };
+    $('#posterPrint').onclick = () => { window.print(); };
+    $('#posterPng').onclick = () => P.download();
+    $('#posterShare').onclick = () => P.share();
+    $('#posterRequestBtn').onclick = () => { const b = $('#posterReqBox'); b.style.display = b.style.display === 'none' ? 'block' : 'none'; };
+    $('#posterReqSend').onclick = sendPosterRequest;
+    window.addEventListener('resize', () => { if (currentPage === 'poster') P.fitStage(); });
+  }
+  $('#posterBranch').innerHTML = (POSTER.branches || []).map(b => `<option value="${b.id}">${esc(b.name)}${b.join_enabled ? '' : ' (رابط الانضمام موقوف)'}</option>`).join('') || '<option value="">—</option>';
+  applyBranch($('#posterBranch').value || (POSTER.branches[0] || {}).id);
+  P.render(); P.fitStage();
+  renderPosterRequests(POSTER.requests || []);
+}
+function applyBranch(id) {
+  const P = window.BasmaPoster;
+  const b = (POSTER.branches || []).find(x => x.id === id) || (POSTER.branches || [])[0] || {};
+  P.state.branchId = b.id || '';
+  P.state.data = {
+    merchant: POSTER.merchant, program: POSTER.program, branch: b,
+    brand: { logo_url: (POSTER.merchant || {}).logo_url },
+    cardImage: null
+  };
+  P.state.merchant = POSTER.merchant; P.state.program = POSTER.program; P.state.branch = b;
+  if (b.logo_url) P.state.branch.logo_url = b.logo_url;
+}
+function renderPosterRequests(rows) {
+  const box = $('#posterReqList'); if (!box) return;
+  if (!rows.length) { box.innerHTML = ''; return; }
+  const st = { requested: ['مطلوب', 'warn'], in_progress: ['قيد التصميم', 'info'], delivered: ['تم التسليم', 'ok'], cancelled: ['ملغى', 'neutral'] };
+  box.innerHTML = `<div class="sectiontitle">طلبات التصميم السابقة</div><div class="tablewrap"><table class="data"><thead><tr><th>التاريخ</th><th>المقاس</th><th>القالب</th><th>الحالة</th><th>ملاحظتك</th></tr></thead><tbody>${rows.map(r => `<tr><td class="mini">${fmtDate(r.created_at)}</td><td>${esc((r.size || '').toUpperCase())}</td><td>${esc(window.BasmaPoster.TEMPLATES[r.template] || r.template)}</td><td>${badge((st[r.status] || [r.status, 'neutral'])[0], (st[r.status] || [r.status, 'neutral'])[1])}</td><td class="mini">${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function sendPosterRequest() {
+  const btn = $('#posterReqSend'); btn.disabled = true;
+  try {
+    await api('/api/merchant/poster/request', { method: 'POST', body: { size: $('#posterSize').value, template: $('#posterTemplate').value, branch_id: $('#posterBranch').value || null, note: $('#posterReqNote').value } });
+    $('#posterReqResult').innerHTML = '<div class="alert ok">وصلنا طلبك — سنصمّم البطاقة ونرسلها لك عبر واتساب.</div>';
+    POSTER = null; $('#posterReqNote').value = '';
+    const again = await api('/api/merchant/poster'); POSTER = again; renderPosterRequests(again.requests || []);
+  } catch (e) { $('#posterReqResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; }
+}
+
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });
 
 /* ----- Task-46: تذاكر الدعم الفني (بوابة المتجر) ----- */

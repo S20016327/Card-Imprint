@@ -6,7 +6,7 @@
 <title>سجّل نشاطك — بصمة إبداع</title>
 <meta name="description" content="سجّل نشاطك في بصمة إبداع، اختر الباقة الأنسب، وابدأ تجربة 14 يومًا بعد الموافقة. دفع بالتحويل البنكي.">
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/skin.css?v=59">
+<link rel="stylesheet" href="/assets/css/skin.css?v=60">
 <style>
 :root{--green:#135643;--green2:#1A6B54;--dark:#0E4436;--gold:#E0A93B;--goldD:#C29538;--goldS:#FBF1DC;--bg:#F5F7FA;--card:#FFF;--ink:#1A2B33;--muted:#6B7C86;--line:#E7EDF2;--soft:#F4F8F6;--ok:#1A7A52;--okS:#EAF5EF;--bad:#B23A48;--badS:#FBECEE}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -117,6 +117,16 @@ body{font-family:'IBM Plex Sans Arabic',Tahoma,'Segoe UI',Arial,sans-serif;backg
           <div class="field"><label data-i18n="fType">نوع النشاط</label><input id="business_type" maxlength="80" placeholder="مقهى، مطعم، صالون…"></div>
         </div>
         <div class="field"><label data-i18n="fAddress">العنوان (اختياري)</label><input id="address" maxlength="300"></div>
+        <div class="field">
+          <label data-i18n="fLogo">شعار النشاط (اختياري — يظهر في صفحة انضمام عملائك وبطاقة QR)</label>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <div id="logoPrev" style="width:64px;height:64px;border-radius:16px;border:1px dashed #cfd8d2;background:#f6f8f7;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:22px;color:#135643;font-weight:800">ب</div>
+            <div>
+              <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" style="font-size:12px">
+              <div id="logoMsg" class="mini" style="color:#7d8b84">PNG/JPG/WEBP · يُقصّ مربعًا ويُضغط تلقائيًا.</div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -185,12 +195,12 @@ body{font-family:'IBM Plex Sans Arabic',Tahoma,'Segoe UI',Arial,sans-serif;backg
   <div class="foot"><span data-i18n="foot">بصمة إبداع · كل زيارة تترك بصمة</span> · <a href="/pay" data-i18n="footPlans">استعرض الباقات</a> · <a href="/login.html" data-i18n="footLogin">دخول التجار</a></div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/monitor.js?v=59"></script>
-<script src="/assets/js/analytics.js?v=59"></script>
+<script src="/assets/js/monitor.js?v=60"></script>
+<script src="/assets/js/analytics.js?v=60"></script>
 <script>
 var I18N={
- ar:{back:'← الرئيسية',kick:'انضم إلى بصمة إبداع',title:'سجّل نشاطك وابدأ رحلة الولاء',lede:'قدّم طلبك ببريدك، اختر الباقة الأنسب، وبعد موافقة فريقنا تبدأ تجربة 14 يومًا مجانًا. الدفع بالتحويل البنكي — بلا بوابات خارجية.',s1:'قدّم الطلب',s2:'مراجعة المزوّد',s3:'تفعيل + تجربة',s4:'ادفع وثبّت باقتك',tabNew:'طلب تسجيل جديد',tabStatus:'تتبّع طلب سابق',bizTitle:'بيانات النشاط',bizSub:'عرّفنا على نشاطك لنجهّز حسابك.',fBusiness:'اسم المنشأة *',fOwner:'اسم المسؤول',fCity:'المدينة *',fType:'نوع النشاط',fAddress:'العنوان (اختياري)',accTitle:'بيانات الدخول',accSub:'بريدك وكلمة مرورك للدخول لاحقًا إلى لوحتك.',fEmail:'البريد الإلكتروني *',fPhone:'الجوال (اختياري)',fPassword:'كلمة المرور *',pwHint:'8 أحرف على الأقل — تُخزّن مُجزّأة ولا تُرسل لأحد.',planTitle:'اختر باقتك',planSub:'يمكنك تغييرها لاحقًا. الباقة المجانية تبدأ فور الموافقة.',monthly:'شهري',yearly:'سنوي · وفّر شهرين',loading:'جارٍ تحميل الباقات…',planNote:'💡 بعد الموافقة تبدأ تجربة 14 يومًا للباقات المدفوعة، ثم تدفع بالتحويل البنكي لتثبيت الباقة. الباقة المجانية (بذرة) تُفعّل فورًا.',submit:'قدّم طلب التسجيل',reviewNote:'🔐 يُراجع فريقنا كل طلب قبل التفعيل. ستصلك الحالة عبر هذه الصفحة (احتفظ بمرجع الطلب).',successTitle:'استُلم طلبك بنجاح',successSub:'طلبك الآن قيد المراجعة. احتفظ بالمرجع لتتبّع الحالة.',yourRef:'مرجع طلبك',copy:'نسخ المرجع',verifyOptional:'✉️ التحقق من البريد اختياري — يؤكّد بريدك ويسرّع المراجعة.',verifyEmail:'تحقّق من بريدي (اختياري)',verifyConfirm:'تأكيد الرمز',trackStatus:'تتبّع حالة الطلب',statusTitle:'تتبّع حالة الطلب',statusSub:'أدخل مرجع الطلب الذي استلمته عند التسجيل.',refLabel:'مرجع الطلب',checkStatus:'عرض الحالة',foot:'بصمة إبداع · كل زيارة تترك بصمة',footPlans:'استعرض الباقات',footLogin:'دخول التجار',perMonth:'/شهر',perYear:'/سنة',free:'مجاني دائمًا',popular:'الأكثر طلبًا',copied:'نُسخ المرجع',devCode:'رمز التجربة:',verified:'تم التحقق من بريدك ✓',verifySkipped:'البريد غير مُهيّأة بعد — يمكنك المتابعة بلا تحقق.',stPending:'قيد المراجعة',stApproved:'مقبول — حسابك جاهز',stRejected:'مرفوض',nextApproved:'🎉 حسابك جاهز! سجّل الدخول ببريدك وكلمة مرورك، ثم ادفع بالتحويل البنكي لتثبيت باقتك.',nextPending:'⏳ طلبك قيد المراجعة. سنفعّل حسابك قريبًا — تابع هنا.',nextRejected:'نأسف، رُفض طلبك. يمكنك التقديم مجددًا أو التواصل معنا.',planLabel:'الباقة المطلوبة:',needFields:'أكمل الحقول المطلوبة (الاسم، المدينة، البريد، كلمة المرور 8+).',loadErr:'تعذّر تحميل الباقات، حدّث الصفحة.',submitting:'جارٍ الإرسال…'},
- en:{back:'← Home',kick:'Join Imprint Creative',title:'Register your business & start loyalty',lede:'Submit your request with your email, pick the best plan, and after our team approves you start a 14-day free trial. Pay by bank transfer — no external gateways.',s1:'Submit request',s2:'Provider review',s3:'Activate + trial',s4:'Pay & lock your plan',tabNew:'New registration',tabStatus:'Track a request',bizTitle:'Business details',bizSub:'Tell us about your business so we can set up your account.',fBusiness:'Business name *',fOwner:'Owner name',fCity:'City *',fType:'Business type',fAddress:'Address (optional)',accTitle:'Login details',accSub:'Your email and password to sign in to your panel later.',fEmail:'Email *',fPhone:'Phone (optional)',fPassword:'Password *',pwHint:'At least 8 characters — stored hashed, never shared.',planTitle:'Choose your plan',planSub:'You can change it later. The free plan starts right after approval.',monthly:'Monthly',yearly:'Yearly · save 2 months',loading:'Loading plans…',planNote:'💡 After approval, a 14-day trial starts for paid plans, then you pay by bank transfer to lock the plan. The free plan (Seed) activates instantly.',submit:'Submit registration',reviewNote:'🔐 Our team reviews every request before activation. Track status here (keep your reference).',successTitle:'Request received',successSub:'Your request is under review. Keep the reference to track status.',yourRef:'Your reference',copy:'Copy reference',verifyOptional:'✉️ Email verification is optional — it confirms your email and speeds review.',verifyEmail:'Verify my email (optional)',verifyConfirm:'Confirm code',trackStatus:'Track request status',statusTitle:'Track request status',statusSub:'Enter the reference you received at registration.',refLabel:'Request reference',checkStatus:'Show status',foot:'Imprint Creative · every visit leaves an imprint',footPlans:'View plans',footLogin:'Merchant login',perMonth:'/mo',perYear:'/yr',free:'Free forever',popular:'Most popular',copied:'Reference copied',devCode:'Demo code:',verified:'Your email is verified ✓',verifySkipped:'Email not configured yet — you can continue without verification.',stPending:'Under review',stApproved:'Approved — account ready',stRejected:'Rejected',nextApproved:'🎉 Your account is ready! Sign in with your email and password, then pay by bank transfer to lock your plan.',nextPending:'⏳ Your request is under review. We will activate your account soon — check back here.',nextRejected:'Sorry, your request was rejected. You may re-apply or contact us.',planLabel:'Requested plan:',needFields:'Complete required fields (name, city, email, password 8+).',loadErr:'Could not load plans, refresh the page.',submitting:'Submitting…'}
+ ar:{back:'← الرئيسية',kick:'انضم إلى بصمة إبداع',title:'سجّل نشاطك وابدأ رحلة الولاء',lede:'قدّم طلبك ببريدك، اختر الباقة الأنسب، وبعد موافقة فريقنا تبدأ تجربة 14 يومًا مجانًا. الدفع بالتحويل البنكي — بلا بوابات خارجية.',s1:'قدّم الطلب',s2:'مراجعة المزوّد',s3:'تفعيل + تجربة',s4:'ادفع وثبّت باقتك',tabNew:'طلب تسجيل جديد',tabStatus:'تتبّع طلب سابق',bizTitle:'بيانات النشاط',bizSub:'عرّفنا على نشاطك لنجهّز حسابك.',fBusiness:'اسم المنشأة *',fOwner:'اسم المسؤول',fCity:'المدينة *',fType:'نوع النشاط',fAddress:'العنوان (اختياري)',fLogo:'شعار النشاط (اختياري — يظهر في صفحة انضمام عملائك وبطاقة QR)',accTitle:'بيانات الدخول',accSub:'بريدك وكلمة مرورك للدخول لاحقًا إلى لوحتك.',fEmail:'البريد الإلكتروني *',fPhone:'الجوال (اختياري)',fPassword:'كلمة المرور *',pwHint:'8 أحرف على الأقل — تُخزّن مُجزّأة ولا تُرسل لأحد.',planTitle:'اختر باقتك',planSub:'يمكنك تغييرها لاحقًا. الباقة المجانية تبدأ فور الموافقة.',monthly:'شهري',yearly:'سنوي · وفّر شهرين',loading:'جارٍ تحميل الباقات…',planNote:'💡 بعد الموافقة تبدأ تجربة 14 يومًا للباقات المدفوعة، ثم تدفع بالتحويل البنكي لتثبيت الباقة. الباقة المجانية (بذرة) تُفعّل فورًا.',submit:'قدّم طلب التسجيل',reviewNote:'🔐 يُراجع فريقنا كل طلب قبل التفعيل. ستصلك الحالة عبر هذه الصفحة (احتفظ بمرجع الطلب).',successTitle:'استُلم طلبك بنجاح',successSub:'طلبك الآن قيد المراجعة. احتفظ بالمرجع لتتبّع الحالة.',yourRef:'مرجع طلبك',copy:'نسخ المرجع',verifyOptional:'✉️ التحقق من البريد اختياري — يؤكّد بريدك ويسرّع المراجعة.',verifyEmail:'تحقّق من بريدي (اختياري)',verifyConfirm:'تأكيد الرمز',trackStatus:'تتبّع حالة الطلب',statusTitle:'تتبّع حالة الطلب',statusSub:'أدخل مرجع الطلب الذي استلمته عند التسجيل.',refLabel:'مرجع الطلب',checkStatus:'عرض الحالة',foot:'بصمة إبداع · كل زيارة تترك بصمة',footPlans:'استعرض الباقات',footLogin:'دخول التجار',perMonth:'/شهر',perYear:'/سنة',free:'مجاني دائمًا',popular:'الأكثر طلبًا',copied:'نُسخ المرجع',devCode:'رمز التجربة:',verified:'تم التحقق من بريدك ✓',verifySkipped:'البريد غير مُهيّأة بعد — يمكنك المتابعة بلا تحقق.',stPending:'قيد المراجعة',stApproved:'مقبول — حسابك جاهز',stRejected:'مرفوض',nextApproved:'🎉 حسابك جاهز! سجّل الدخول ببريدك وكلمة مرورك، ثم ادفع بالتحويل البنكي لتثبيت باقتك.',nextPending:'⏳ طلبك قيد المراجعة. سنفعّل حسابك قريبًا — تابع هنا.',nextRejected:'نأسف، رُفض طلبك. يمكنك التقديم مجددًا أو التواصل معنا.',planLabel:'الباقة المطلوبة:',needFields:'أكمل الحقول المطلوبة (الاسم، المدينة، البريد، كلمة المرور 8+).',loadErr:'تعذّر تحميل الباقات، حدّث الصفحة.',submitting:'جارٍ الإرسال…'},
+ en:{back:'← Home',kick:'Join Imprint Creative',title:'Register your business & start loyalty',lede:'Submit your request with your email, pick the best plan, and after our team approves you start a 14-day free trial. Pay by bank transfer — no external gateways.',s1:'Submit request',s2:'Provider review',s3:'Activate + trial',s4:'Pay & lock your plan',tabNew:'New registration',tabStatus:'Track a request',bizTitle:'Business details',bizSub:'Tell us about your business so we can set up your account.',fBusiness:'Business name *',fOwner:'Owner name',fCity:'City *',fType:'Business type',fAddress:'Address (optional)',fLogo:'Business logo (optional — shown on your join page and QR card)',accTitle:'Login details',accSub:'Your email and password to sign in to your panel later.',fEmail:'Email *',fPhone:'Phone (optional)',fPassword:'Password *',pwHint:'At least 8 characters — stored hashed, never shared.',planTitle:'Choose your plan',planSub:'You can change it later. The free plan starts right after approval.',monthly:'Monthly',yearly:'Yearly · save 2 months',loading:'Loading plans…',planNote:'💡 After approval, a 14-day trial starts for paid plans, then you pay by bank transfer to lock the plan. The free plan (Seed) activates instantly.',submit:'Submit registration',reviewNote:'🔐 Our team reviews every request before activation. Track status here (keep your reference).',successTitle:'Request received',successSub:'Your request is under review. Keep the reference to track status.',yourRef:'Your reference',copy:'Copy reference',verifyOptional:'✉️ Email verification is optional — it confirms your email and speeds review.',verifyEmail:'Verify my email (optional)',verifyConfirm:'Confirm code',trackStatus:'Track request status',statusTitle:'Track request status',statusSub:'Enter the reference you received at registration.',refLabel:'Request reference',checkStatus:'Show status',foot:'Imprint Creative · every visit leaves an imprint',footPlans:'View plans',footLogin:'Merchant login',perMonth:'/mo',perYear:'/yr',free:'Free forever',popular:'Most popular',copied:'Reference copied',devCode:'Demo code:',verified:'Your email is verified ✓',verifySkipped:'Email not configured yet — you can continue without verification.',stPending:'Under review',stApproved:'Approved — account ready',stRejected:'Rejected',nextApproved:'🎉 Your account is ready! Sign in with your email and password, then pay by bank transfer to lock your plan.',nextPending:'⏳ Your request is under review. We will activate your account soon — check back here.',nextRejected:'Sorry, your request was rejected. You may re-apply or contact us.',planLabel:'Requested plan:',needFields:'Complete required fields (name, city, email, password 8+).',loadErr:'Could not load plans, refresh the page.',submitting:'Submitting…'}
 };
 var LANG='ar', DATA=null, CYCLE='monthly', SELECTED='seed', LAST_REF=null, LAST_EMAIL=null;
 (function(){try{var q=new URLSearchParams(location.search).get('plan');if(q&&/^(seed|athar|ibdaa|chains)$/.test(q))SELECTED=q;var l=new URLSearchParams(location.search).get('lang');if(l==='en')LANG='en';}catch(e){}})();
@@ -210,9 +220,52 @@ function renderPlans(){var g=document.getElementById('plansGrid');g.innerHTML=DA
 document.getElementById('btMonthly').onclick=function(){CYCLE='monthly';this.classList.add('on');document.getElementById('btYearly').classList.remove('on');renderPlans();};
 document.getElementById('btYearly').onclick=function(){CYCLE='yearly';this.classList.add('on');document.getElementById('btMonthly').classList.remove('on');renderPlans();};
 api('/api/public/plans').then(function(d){DATA=d;renderPlans();}).catch(function(){document.getElementById('plansGrid').innerHTML='<div class="msg bad">'+t('loadErr')+'</div>';});
+/* الشعار: قصّ مربع + ضغط داخل المتصفح قبل الإرسال (لا يُرفع الأصل الثقيل) */
+var LOGO_DATA=null;
+function shrinkLogo(file,maxSide){
+  return new Promise(function(res,rej){
+    var fr=new FileReader();
+    fr.onerror=function(){rej(new Error('read'));};
+    fr.onload=function(){
+      var img=new Image();
+      img.onerror=function(){rej(new Error('img'));};
+      img.onload=function(){
+        var side=Math.min(img.width,img.height);
+        var sx=(img.width-side)/2, sy=(img.height-side)/2;
+        var out=Math.min(maxSide||512,side);
+        var cv=document.createElement('canvas');cv.width=out;cv.height=out;
+        var ctx=cv.getContext('2d');ctx.imageSmoothingQuality='high';
+        ctx.drawImage(img,sx,sy,side,side,0,0,out,out);
+        var url=cv.toDataURL('image/webp',0.88);
+        if(url.indexOf('image/webp')<0||url.length>1300000) url=cv.toDataURL('image/jpeg',0.85);
+        res(url);
+      };
+      img.src=String(fr.result);
+    };
+    fr.readAsDataURL(file);
+  });
+}
+(function(){
+  var inp=document.getElementById('logoFile'); if(!inp) return;
+  inp.addEventListener('change',function(){
+    var f=inp.files&&inp.files[0]; if(!f) return;
+    var msg=document.getElementById('logoMsg');
+    if(!/^image\/(png|jpeg|webp)$/.test(f.type)){msg.textContent='صيغة غير مدعومة';return;}
+    if(f.size>8*1024*1024){msg.textContent='الصورة كبيرة جدًا (الحد 8 ميجابايت)';return;}
+    msg.textContent='جارٍ التحضير…';
+    shrinkLogo(f,512).then(function(url){
+      LOGO_DATA=url;
+      var prev=document.getElementById('logoPrev');
+      prev.innerHTML='<img src="'+url+'" style="width:100%;height:100%;object-fit:cover">';
+      var kb=Math.round(url.length*0.75/1024);
+      msg.textContent='تم — حجم مُهيّأ ≈ '+kb+' كيلوبايت. سيظهر شعارك بعد الموافقة.';
+    }).catch(function(){ msg.textContent='تعذّر قراءة الصورة — جرّب صورة أخرى.'; });
+  });
+})();
+
 /* submit */
 document.getElementById('signupForm').addEventListener('submit',function(e){e.preventDefault();
- var body={business_name:val('business_name'),owner_name:val('owner_name'),city:val('city'),business_type:val('business_type'),address:val('address'),email:val('email'),phone:val('phone'),password:val('password'),plan:SELECTED,billing_cycle:CYCLE};
+ var body={logo_data:LOGO_DATA,business_name:val('business_name'),owner_name:val('owner_name'),city:val('city'),business_type:val('business_type'),address:val('address'),email:val('email'),phone:val('phone'),password:val('password'),plan:SELECTED,billing_cycle:CYCLE};
  var msg=document.getElementById('formMsg');
  if(!body.business_name||!body.city||!body.email||body.password.length<8){msg.innerHTML='<div class="msg bad">'+t('needFields')+'</div>';return;}
  var btn=document.getElementById('submitBtn');btn.disabled=true;btn.textContent=t('submitting');msg.innerHTML='';

@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="j.title">سجّل واحصل على كرتك · بصمة إبداع</title>
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/portal.css?v=59">
-<link rel="stylesheet" href="/assets/css/skin.css?v=59">
-<link rel="stylesheet" href="/assets/css/geo.css?v=59">
-<link rel="stylesheet" href="/assets/css/wallet.css?v=59">
+<link rel="stylesheet" href="/assets/css/portal.css?v=60">
+<link rel="stylesheet" href="/assets/css/skin.css?v=60">
+<link rel="stylesheet" href="/assets/css/geo.css?v=60">
+<link rel="stylesheet" href="/assets/css/wallet.css?v=60">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#135643">
 <link rel="apple-touch-icon" href="/pwa-icon-192.png">
@@ -18,14 +18,14 @@
 
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=59"></script>
+<script src="/assets/js/skin.js?v=60"></script>
 </head>
 <body>
 <div class="public-wrap">
   <div class="public-card" style="position:relative">
     <button class="btn ghost sm lang-toggle" id="langBtn" title="English / العربية" style="position:absolute;top:12px;inset-inline-end:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">EN</button>
     <button class="btn ghost sm skin-btn" data-skin-btn title="تبديل التصميم" style="position:absolute;top:12px;inset-inline-start:12px;z-index:5;background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)">🎨</button>
-    <div class="hero"><img src="/logo-mark-light.png" alt="بصمة إبداع"><h1 id="jMerchant">…</h1><p id="jBranch"></p></div>
+    <div class="hero"><div id="jLogoWrap" class="j-logo-wrap"><img id="jLogo" src="/logo-mark-light.png" alt="" style="display:none"><span id="jInitial">ب</span></div><h1 id="jMerchant">…</h1><p id="jBranch"></p></div>
     <div class="bd">
       <div id="jAlert"></div>
       <div id="jLoading" class="skeleton" style="height:120px"></div>
@@ -50,8 +50,8 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="/assets/js/shared.js?v=59"></script>
-<script src="/assets/js/geo.js?v=59"></script>
+<script src="/assets/js/shared.js?v=60"></script>
+<script src="/assets/js/geo.js?v=60"></script>
 <script>
 applyLang(); bindLang();
 const slug = location.pathname.split('/').filter(Boolean).pop();
@@ -60,6 +60,10 @@ if ($('#jBirthday')) $('#jBirthday').max = new Date().toISOString().slice(0, 10)
 function renderJoin() {
   if (!JOIN) return;
   $('#jMerchant').textContent = JOIN.merchant.name;
+  { const lg = (JOIN.branch && JOIN.branch.logo_url) || JOIN.merchant.logo_url || null;
+    const img = $('#jLogo'), ini = $('#jInitial');
+    if (lg) { img.src = lg; img.style.display = 'block'; ini.style.display = 'none'; }
+    else { img.style.display = 'none'; ini.style.display = 'inline-flex'; ini.textContent = String(JOIN.merchant.name || '؟').slice(0, 1); } }
   $('#jBranch').textContent = `${JOIN.branch.name} · ${JOIN.branch.city}`;
   $('#jReward').textContent = `${t('j.stamps', { n: JOIN.program?.stamps_required || 8 })} ${JOIN.program?.reward_text || t('j.rewardFallback')}`;
   $('#jBranchLoc').innerHTML = BasmaGeo.staticCard({ name: JOIN.branch.name, city: JOIN.branch.city, address: JOIN.branch.address, lat: JOIN.branch.lat, lng: JOIN.branch.lng, askDistance: true });
@@ -82,6 +86,6 @@ $('#jForm').addEventListener('submit', async e => {
 load();
 </script>
 <div style="text-align:center;padding:14px 16px;font-size:12px;color:#6B7C86"><a href="/privacy.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الخصوصية</a>·<a href="/terms.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">الشروط</a>·<a href="/delete-data.html" style="color:#1A6B54;text-decoration:none;margin:0 7px">حذف البيانات</a></div>
-<script src="/assets/js/monitor.js?v=59"></script>
+<script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

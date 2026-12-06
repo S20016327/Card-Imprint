@@ -38,6 +38,7 @@ function bindNav() {
   $('#anRefresh').addEventListener('click', loadAnalytics);
   $('#anDays').addEventListener('change', loadAnalytics);
   bindTask46();
+  bindSubs();
 }
 async function showPage(page) {
   currentPage = page;
@@ -53,6 +54,7 @@ async function showPage(page) {
   if (page === 'onboard' && obPicker) obPicker.refresh();
   if (page === 'wallets') await loadWallets();
   if (page === 'cardart') await loadCardArtGallery();
+  if (page === 'subs') await loadSubs();
   if (page === 'billing') await loadBilling();
   if (page === 'users') await loadUsers();
   if (page === 'signups') await loadSignups();
@@ -63,7 +65,7 @@ async function showPage(page) {
   if (page === 'analytics') await loadAnalytics();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'subs', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -781,6 +783,7 @@ async function loadMerchants() {
   bindMerchantRows('#mBody');
 }
 function bindDrawer() {
+  $$('[data-close="reminderModal"]').forEach(b => b.addEventListener('click', () => $('#reminderModal').classList.remove('show')));
   $('#mdClose').addEventListener('click', () => drawer('mDrawer', false));
   $$('#mdTabs button').forEach(b => b.addEventListener('click', () => { $$('#mdTabs button').forEach(x => x.classList.remove('active')); b.classList.add('active'); $$('.tabpane').forEach(p => p.classList.remove('active')); $('#md' + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1)).classList.add('active'); if (b.dataset.tab === 'customers') loadMerchantCustomers(); if (b.dataset.tab === 'features') loadMerchantFeatures(); if (b.dataset.tab === 'offers') loadMerchantOffers(); }));
 }
@@ -950,6 +953,127 @@ async function submitOnboard(e) {
     $('#obForm').reset(); if (obPicker) obPicker.reset(); renderObSeed(); toast(t('toast.onboarded'), 'ok');
   } catch (err) { $('#obResult').innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; }
 }
+
+/* ================= v60: اشتراكات تنتهي/انتهت + تذكيرات لطيفة + شعارات + طلبات تصميم ================= */
+let SUBS = null, SUB_STAGE = { expired: 'expired_1' };
+const SUB_STATE_AR = { free: ['مجانية', 'ok'], trial: ['تجريبية', 'info'], active: ['سارية', 'ok'], grace: ['فترة سماح', 'warn'], expired: ['منتهية', 'bad'], suspended: ['موقوفة', 'warn'], archived: ['مؤرشفة', 'neutral'] };
+const SARv = n => `SAR ${Number(n || 0).toLocaleString('en-US')}`;
+const STAGE_AR = { trial_7: 'قبل الانتهاء ٧ أيام', trial_1: 'قبل الانتهاء يوم', expired_1: 'انتهى حديثًا', expired_7: 'انتهى قبل أسبوع', expired_14: 'انتهى قبل أسبوعين' };
+
+async function loadSubs() {
+  $('#subsBody').innerHTML = '<div class="skeleton" style="height:120px"></div>';
+  try { SUBS = await api('/api/provider/subscriptions' + ($('#subsFilter').value ? '?state=' + $('#subsFilter').value : '')); }
+  catch (e) { $('#subsBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  const c = SUBS.counts || {};
+  $('#subsStats').innerHTML = stat('تنتهي خلال ٧ أيام', c.expiring7 || 0, 'تذكير ودّي قبل الانتهاء', '⏳')
+    + stat('منتهية', c.expired || 0, 'بياناتهم محفوظة كما هي', '🤍')
+    + stat('في فترة السماح', c.grace || 0, `${SUBS.grace_days || 3} أيام بكل الميزات`, '🕊️')
+    + stat('إيراد شهري متكرر', SARv(SUBS.mrr_month || 0), 'من الاشتراكات السارية فقط', '💰');
+  renderSubsTable();
+  loadPosters();
+}
+function renderSubsTable() {
+  const rows = (SUBS && SUBS.rows) || [];
+  if (!rows.length) { $('#subsBody').innerHTML = '<div class="empty">لا توجد اشتراكات في هذا التصنيف</div>'; return; }
+  $('#subsBody').innerHTML = `<table class="data"><thead><tr>
+    <th>التاجر</th><th>الباقة</th><th>الحالة</th><th>التوقيت</th><th>المستحق</th><th>آخر تذكير</th><th>إجراءات</th></tr></thead><tbody>
+    ${rows.map(r => {
+      const [st, kind] = SUB_STATE_AR[r.state] || [r.state, 'neutral'];
+      let when = '—';
+      if (r.state === 'expired' && r.days_since !== null) when = `انتهى قبل ${r.days_since} يوم`;
+      else if (r.days_left !== null && r.days_left !== undefined) when = `متبقٍ ${r.days_left} يوم`;
+      if (r.state === 'grace') when = `سماح: ${r.grace_left} يوم`;
+      if (r.state === 'free') when = 'بلا انتهاء';
+      const amount = r.cycle === 'yearly' ? r.amount_yearly : r.amount_monthly;
+      const stage = r.state === 'expired' ? (r.days_since <= 2 ? 'expired_1' : r.days_since <= 8 ? 'expired_7' : 'expired_14') : (r.days_left === 1 ? 'trial_1' : 'trial_7');
+      return `<tr>
+        <td class="name">${esc(r.name)}<div class="mini">${esc(r.phone || '—')}</div></td>
+        <td>${esc(r.plan_name || r.plan)}<div class="mini">${r.cycle === 'yearly' ? 'سنوي' : 'شهري'}</div></td>
+        <td>${badge(st, kind)}</td>
+        <td class="mini">${esc(when)}</td>
+        <td class="mono">${SARv(amount)}</td>
+        <td class="mini">${r.last_reminder ? esc(STAGE_AR[r.last_reminder.stage] || r.last_reminder.stage) : '—'}</td>
+        <td class="rowactions">
+          <button class="btn xs" data-remind="${r.id}" data-stage="${stage}">تذكير</button>
+          <button class="btn xs ghost" data-logo="${r.id}">شعار</button>
+        </td></tr>`;
+    }).join('')}</tbody></table>`;
+  $$('[data-remind]').forEach(b => b.onclick = () => openReminder(b.dataset.remind, b.dataset.stage));
+  $$('[data-logo]').forEach(b => b.onclick = () => pickProviderLogo(b.dataset.logo));
+}
+async function openReminder(id, stage) {
+  try {
+    const p = await api('/api/provider/reminders/preview', { method: 'POST', body: { merchant_id: id, stage } });
+    const wa = p.phone ? `https://wa.me/${String(p.phone).replace(/\D/g, '')}?text=${encodeURIComponent(p.whatsapp)}` : null;
+    const box = document.getElementById('reminderModal');
+    box.querySelector('#remText').value = p.whatsapp;
+    box.querySelector('#remMail').textContent = p.body;
+    box.querySelector('#remStage').textContent = STAGE_AR[stage] || stage;
+    box.querySelector('#remWa').onclick = wa ? () => window.open(wa, '_blank') : () => toast('لا يوجد رقم جوال مسجّل', 'bad');
+    box.querySelector('#remSend').onclick = async () => {
+      try {
+        const r = await api('/api/provider/reminders/send', { method: 'POST', body: { merchant_id: id, stage, channel: 'email' } });
+        toast(r.email === 'sent' ? 'أُرسل بالبريد' : ('البريد: ' + r.email), r.email === 'sent' ? 'ok' : 'bad');
+        loadSubs();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    box.classList.add('show');
+  } catch (e) { toast(e.message, 'bad'); }
+}
+function pickProviderLogo(id) {
+  const inp = document.getElementById('pvLogoFile');
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const fr = new FileReader(); fr.onerror = () => rej(new Error('read'));
+        fr.onload = () => {
+          const img = new Image();
+          img.onerror = () => rej(new Error('img'));
+          img.onload = () => {
+            const side = Math.min(img.width, img.height);
+            const out = Math.min(512, side);
+            const cv = document.createElement('canvas'); cv.width = out; cv.height = out;
+            const ctx = cv.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+            let u = cv.toDataURL('image/webp', 0.88);
+            if (u.indexOf('image/webp') < 0 || u.length > 1300000) u = cv.toDataURL('image/jpeg', 0.85);
+            res(u);
+          };
+          img.src = String(fr.result);
+        };
+        fr.readAsDataURL(f);
+      });
+      await api('/api/provider/merchants/' + id + '/logo', { method: 'POST', body: { image: dataUrl } });
+      toast('تم حفظ شعار التاجر', 'ok'); loadSubs();
+    } catch (e) { toast(e.message, 'bad'); }
+    inp.value = '';
+  };
+  inp.click();
+}
+async function loadPosters() {
+  try {
+    const r = await api('/api/provider/posters');
+    const rows = r.rows || [];
+    $('#postersBody').innerHTML = rows.length ? `<table class="data"><thead><tr><th>التاجر</th><th>المقاس</th><th>القالب</th><th>ملاحظة</th><th>التاريخ</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td class="name">${esc((x.merchant && x.merchant.name) || '—')}</td><td>${esc((x.size || '').toUpperCase())}</td><td>${esc(x.template)}</td><td class="mini">${esc(x.note || '—')}</td><td class="mini">${fmtDate(x.created_at)}</td><td>${badge(x.status, x.status === 'delivered' ? 'ok' : x.status === 'requested' ? 'warn' : 'info')}</td>
+        <td class="rowactions">${x.status !== 'delivered' ? `<button class="btn xs" data-pdel="${x.id}">تم التسليم</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد طلبات تصميم</div>';
+    $$('[data-pdel]').forEach(b => b.onclick = async () => { try { await api('/api/provider/posters/' + b.dataset.pdel, { method: 'PATCH', body: { status: 'delivered' } }); toast('تم', 'ok'); loadPosters(); } catch (e) { toast(e.message, 'bad'); } });
+  } catch (e) { $('#postersBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+}
+function bindSubs() {
+  if ($('#subsRefresh')) $('#subsRefresh').onclick = loadSubs;
+  if ($('#subsFilter')) $('#subsFilter').onchange = loadSubs;
+  if ($('#subsAuto')) $('#subsAuto').onclick = async () => {
+    const btn = $('#subsAuto'); btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
+    try { const r = await api('/api/provider/reminders/auto', { method: 'POST', body: {} });
+      $('#subsAutoResult').innerHTML = `<div class="alert ${r.count ? 'ok' : 'info'}">${r.count ? `أُرسلت ${r.count} تذكيرات: ${r.sent.map(x => esc(x.name) + ' (' + esc(STAGE_AR[x.stage] || x.stage) + ')').join(' · ')}` : 'لا تذكيرات مستحقة الآن — كل شيء مُرسل'}</div>`;
+      loadSubs();
+    } catch (e) { $('#subsAutoResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+    finally { btn.disabled = false; btn.textContent = '✉ إرسال التذكيرات المستحقة'; }
+  };
+}
+
 init().catch(e => { if (e.status !== 401) toast(e.message || t('toast.loadFail'), 'bad'); });
 
 /* ----- Task-46: مركز الحسابات والتفعيل + التذاكر + روابط الدفع ----- */

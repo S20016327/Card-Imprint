@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=59">
-<link rel="stylesheet" href="/assets/css/skin.css?v=59">
-<link rel="stylesheet" href="/assets/css/geo.css?v=59">
-<link rel="stylesheet" href="/assets/css/offers.css?v=59">
+<link rel="stylesheet" href="/assets/css/console.css?v=60">
+<link rel="stylesheet" href="/assets/css/skin.css?v=60">
+<link rel="stylesheet" href="/assets/css/geo.css?v=60">
+<link rel="stylesheet" href="/assets/css/offers.css?v=60">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
-<script src="/assets/js/skin.js?v=59"></script>
+<script src="/assets/js/skin.js?v=60"></script>
 <style id="task38">
 .adv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .adv-kpi{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -88,6 +88,8 @@
       <a href="#offers" data-page="offers"><span class="ic">🏷️</span> <span data-i18n="nav.offers">العروض</span></a>
       <a href="#team" data-page="team"><span class="ic">🧑‍💼</span> <span data-i18n="nav.team">الفريق</span></a>
       <a href="#api" data-page="api"><span class="ic">🔌</span> <span data-i18n="nav.api">التكامل</span></a>
+      <a href="#brand" data-page="brand"><span class="ic">🪪</span> <span data-i18n="nav.brand">شعار المتجر</span></a>
+      <a href="#poster" data-page="poster"><span class="ic">🖼️</span> <span data-i18n="nav.poster">بطاقة QR للطباعة</span></a>
       <a href="#plan" data-page="plan"><span class="ic">✦</span> <span data-i18n="nav.plan">الباقة والمزايا</span></a>
     </nav>
     <div class="side-section" data-i18n="nav.growthSection">النمو الفيروسي</div>
@@ -373,9 +375,55 @@
         </div>
       </section>
 
+
+      <!-- BRAND -->
+      <section class="page" id="page-brand">
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3 data-i18n="brand.title">شعار متجرك</h3><span class="sub" data-i18n="brand.sub">يظهر في صفحة الانضمام، وبطاقة QR، وكرت العميل</span></div>
+          <div class="bd">
+            <div id="brandBox"></div>
+            <div id="brandBranchBox" style="margin-top:16px"></div>
+            <p class="mini" data-i18n="brand.hint">PNG أو JPG أو WEBP · حتى 1 ميجابايت · يُقصّ ويُضغط داخل المتصفح قبل الرفع (لا يُرسل الأصل بالكامل).</p>
+            <input type="file" id="brandFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+          </div>
+        </div>
+      </section>
+
+      <!-- POSTER -->
+      <section class="page" id="page-poster">
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3 data-i18n="poster.title">بطاقة QR للطباعة</h3><span class="sub" data-i18n="poster.sub">جاهزة للطباعة أو المشاركة عبر واتساب — بلا أي برنامج تصميم</span></div>
+          <div class="bd">
+            <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
+              <div class="field"><label data-i18n="poster.size">مقاس الورق</label><select id="posterSize"></select></div>
+              <div class="field"><label data-i18n="poster.template">القالب</label><select id="posterTemplate"></select></div>
+              <div class="field"><label data-i18n="poster.branch">الفرع / رابط الانضمام</label><select id="posterBranch"></select></div>
+              <div class="field"><label data-i18n="poster.color">لون الهوية</label><input type="color" id="posterColor" value="#135643" style="height:38px;padding:2px"></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+              <button class="btn gold" id="posterPrint" data-i18n="poster.print">🖨 طباعة / PDF</button>
+              <button class="btn" id="posterPng" data-i18n="poster.png">⬇ تنزيل PNG</button>
+              <button class="btn" id="posterShare" data-i18n="poster.share">📤 مشاركة عبر واتساب</button>
+              <button class="btn ghost" id="posterRequestBtn" data-i18n="poster.request">✦ اطلب تصميمًا مخصصًا</button>
+              <span class="mini" id="posterSizeNote" style="align-self:center"></span>
+            </div>
+            <div id="posterStage"></div>
+            <div id="posterReqBox" style="display:none;margin-top:16px" class="card"><div class="bd">
+              <div class="formgrid">
+                <div class="field"><label data-i18n="poster.reqNote">وصف التصميم المطلوب</label><input type="text" id="posterReqNote" maxlength="400" placeholder="مثال: أريد الشعار كبيرًا وألوان ذهبية"></div>
+              </div>
+              <div style="margin-top:10px"><button class="btn gold" id="posterReqSend" data-i18n="poster.reqSend">إرسال الطلب</button></div>
+              <div id="posterReqResult" style="margin-top:8px"></div>
+            </div></div>
+            <div id="posterReqList" style="margin-top:16px"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- PLAN -->
       <section class="page" id="page-plan">
         <div class="card" style="margin-bottom:16px"><div class="hd"><h3 data-i18n="plan.title">الباقة والفوترة</h3></div><div class="bd" id="planCard"></div></div>
+        <div class="card" style="margin-bottom:16px" id="upgradeCardWrap"><div class="hd"><h3 data-i18n="plan.upgradeTitle">ترقية الباقة</h3><span class="sub" data-i18n="plan.upgradeSub">مقارنة صادقة: ما ستحصل عليه فعليًا عند الترقية</span></div><div class="bd" id="upgradeCard"></div></div>
         <div class="card"><div class="hd"><h3 data-i18n="plan.features">مزايا باقتك</h3></div><div class="bd"><div class="featuregrid" id="featureGrid"></div></div></div>
       </section>
 
@@ -479,10 +527,13 @@
   <div class="ft"><button class="btn ghost" data-close="offerModal" data-i18n="action.cancel">إلغاء</button><button class="btn" id="ofSave" data-i18n="action.save">حفظ</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="/assets/js/categories.js?v=59"></script>
-<script src="/assets/js/console.js?v=59"></script>
-<script src="/assets/js/geo.js?v=59"></script>
-<script src="/assets/js/merchant.js?v=59"></script>
-<script src="/assets/js/monitor.js?v=59"></script>
+<script src="/assets/js/categories.js?v=60"></script>
+<script src="/assets/js/console.js?v=60"></script>
+<script src="/assets/js/geo.js?v=60"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=60"></script>
+<script src="/assets/js/poster.js?v=60"></script>
+<script src="/assets/js/promo.js?v=60"></script>
+<script src="/assets/js/merchant.js?v=60"></script>
+<script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

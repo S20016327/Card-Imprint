@@ -8,6 +8,8 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const wallet = require('./wallet.js');
 const cardart = require('./cardart.js');
+const brandart = require('./brandart.js');
+const subs = require('./subscription.js');
 const samsung = require('./samsung.js');
 
 const ROOT = __dirname;
@@ -340,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -352,6 +354,64 @@ const PLANS = {
 const TRIAL_DAYS = 14;
 const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
 const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لكل IP */
+/* ---------------- v60: تذكيرات الاشتراك (بريد + واتساب) ---------------- */
+const REMINDER_STAGES = ['trial_7', 'trial_1', 'expired_1', 'expired_7', 'expired_14'];
+function stageIndex(stage) { const i = REMINDER_STAGES.indexOf(stage); return i < 0 ? 0 : i + 1; }
+function stageFor(sub) {
+  if (sub.state === 'trial') { if (sub.days_left === 7) return 'trial_7'; if (sub.days_left === 1) return 'trial_1'; return null; }
+  if (sub.state === 'expired') { if (sub.days_since <= 2) return 'expired_1'; if (sub.days_since <= 8) return 'expired_7'; if (sub.days_since <= 15) return 'expired_14'; return null; }
+  return null;
+}
+function money(n) { return n === null || n === undefined ? '—' : `${Number(n).toLocaleString('en-US')} ر.س`; }
+/* باقة بذرة مجانية: لا يوجد ما ينتهي ولا مبلغ مستحق — الرسالة دعوة لطيفة للترقية لا تذكير انتهاء. */
+function pickTemplate(merchant, sub, stage) {
+  const t = reminderTemplates();
+  if (!sub || sub.state === 'free' || !PLANS[merchant.plan] || !PLANS[merchant.plan].monthly) return t.seed_upgrade;
+  return t[stage] || t.expired_1;
+}
+function reminderTemplates() {
+  const base = 'https://basma-portal-imprint-cr.vercel.app';
+  const wrap = (title, inner) => `<div style="font-family:system-ui,Tahoma;direction:rtl;max-width:560px;margin:auto;color:#1b2723"><div style="background:linear-gradient(160deg,#0f3d2e,#1c6b4f);color:#fff;padding:22px 24px;border-radius:16px 16px 0 0"><h2 style="margin:0;font-size:19px">${title}</h2></div><div style="border:1px solid #e4dac4;border-top:0;border-radius:0 0 16px 16px;padding:22px 24px;background:#fff">${inner}</div><p style="color:#8c9a93;font-size:12px;text-align:center;margin-top:14px">بصمة إبداع — كرت ولاء يعيش في محفظة جوال عميلك</p></div>`;
+  const cta = (url) => `<p style="margin:20px 0 0"><a href="${url}" style="background:#0f3d2e;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;font-weight:700">تجديد الباقة</a></p>`;
+  return {
+    trial_7: {
+      subject: (m) => `باقتك التجريبية تنتهي بعد 7 أيام — كل شيء تحت السيطرة`,
+      body: (m, s, u) => `أهلًا ${m.name} 👋\nبقيت 7 أيام في تجربتك. عملاؤك وأختامهم وكروتهم بخير ولا شيء يضيع.\nللاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name} 👋 باقتك التجريبية في بصمة إبداع تنتهي بعد 7 أيام. عملاؤك وأختامهم محفوظة كما هي. للاستمرار بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('بقيت 7 أيام — ولا شيء يضيع', `<p>أهلًا <b>${m.name}</b> 👋</p><p>باقتك التجريبية تنتهي بعد <b>7 أيام</b>. عملاؤك وأختامهم وكروتهم محفوظة كما هي — لن تفقد أحدًا.</p><p>للاستمرار بلا انقطاع: <b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا (أو سنويًا بشهرين مجانًا).</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    trial_1: {
+      subject: () => 'غدًا تنتهي تجربتك — دقيقة واحدة تكفي للتجديد',
+      body: (m, s, u) => `أهلًا ${m.name}، تجربتك تنتهي غدًا.\nبعدها تبقى بياناتك كاملة، وتُقفل الميزات المدفوعة فقط.\nنمنحك 3 أيام سماح إضافية بكل الميزات.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، تجربتك في بصمة إبداع تنتهي غدًا. عملاؤك محفوظون، ونمنحك 3 أيام سماح بكل الميزات. للتجديد: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('غدًا تنتهي التجربة', `<p>أهلًا <b>${m.name}</b>،</p><p>تجربتك تنتهي <b>غدًا</b>. لا تقلق: بياناتك وعملاؤك يبقون كما هم، ونمنحك <b>3 أيام سماح</b> بكل الميزات.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    expired_1: {
+      subject: () => 'اشتراكك انتهى — وعملاؤك بخير',
+      body: (m, s, u) => `أهلًا ${m.name}، انتهى اشتراكك.\nما زال كرت عملائك يعمل والأختام تُسجّل — لم يتأثر أحد.\nالميزات المدفوعة فقط هي المقفلة. التجديد: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)}.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، انتهى اشتراكك في بصمة إبداع. كرت عملائك ما زال يعمل والأختام تُسجّل — لم يتأثر أحد. الميزات المدفوعة فقط مقفلة. التجديد: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)}\n${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('اشتراكك انتهى — وعملاؤك بخير', `<p>أهلًا <b>${m.name}</b>،</p><p>انتهى اشتراكك. أهم ما تريد سماعه: <b>كرت عملائك ما زال يعمل، والأختام تُسجَّل، ولا أحد فقد كرته.</b></p><p>المقفلة هي الميزات المدفوعة فقط (التقارير، الذوق، الفروع…). التجديد: <b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    expired_7: {
+      subject: () => 'أسبوع على انتهاء الاشتراك — رجّع كل الميزات بضغطة',
+      body: (m, s, u) => `أهلًا ${m.name}، مضى أسبوع.\nبياناتك سليمة بالكامل. أعِد الميزات المدفوعة الآن: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)}.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، مضى أسبوع على انتهاء اشتراكك. بياناتك سليمة 100%. أعِد كل الميزات بضغطة: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('أسبوع — وبياناتك سليمة', `<p>أهلًا <b>${m.name}</b>،</p><p>مضى أسبوع. بياناتك سليمة بالكامل، والكرت يعمل. إعادة الميزات المدفوعة تحتاج دقيقة واحدة.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    seed_upgrade: {
+      subject: () => 'باقتك المجانية مستمرة — وهذه مزايا تنتظرك',
+      body: (m, s, u) => `أهلًا ${m.name} 👋\nباقتك المجانية مستمرة بلا نهاية — لا شيء مستحق عليك ولا انتهاء.\nإن أردت لاحقًا: التقارير وبصمة الذوق وربط الكاشير تفتح مع باقة أثر (149 ر.س شهريًا).\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name} 👋 باقتك المجانية مستمرة بلا نهاية — لا شيء مستحق عليك. وإن رغبت يومًا: التقارير وبصمة الذوق وربط الكاشير تفتح مع باقة أثر (149 ر.س شهريًا).\n${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('باقتك المجانية مستمرة', `<p>أهلًا <b>${m.name}</b> 👋</p><p>باقتك المجانية مستمرة بلا نهاية — <b>لا شيء مستحق عليك</b> ولا تاريخ انتهاء.</p><p>وإن رغبت يومًا في التقارير وبصمة الذوق وربط الكاشير، فهي تفتح مع باقة أثر مقابل 149 ر.س شهريًا. القرار يبقى لك.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    expired_14: {
+      subject: () => 'نفتقدك — أعِد كل شيء كما كان',
+      body: (m, s, u) => `أهلًا ${m.name}، مرّ أسبوعان.\nنحفظ لك كل عميل وكل ختم. أعِد باقة ${PLANS[m.plan] ? PLANS[m.plan].ar : ''} الآن.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، نحفظ لك كل عميل وكل ختم كما هو. أعِد باقة ${PLANS[m.plan] ? PLANS[m.plan].ar : ''} الآن: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('نحفظ لك كل شيء', `<p>أهلًا <b>${m.name}</b>،</p><p>مرّ أسبوعان، وكل عميل وكل ختم محفوظ كما هو. إعادة باقة <b>${PLANS[m.plan] ? PLANS[m.plan].ar : ''}</b> تحتاج دقيقة.</p>${cta(u + '/merchant.html#plan')}`)
+    }
+  };
+}
 function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
 function addDaysISO(d, days) { return new Date(d.getTime() + days * 86400000).toISOString(); }
 function subscriptionPatchForPayment(pr, nowISO) { const days = pr.billing_cycle === 'yearly' ? 365 : 30; return { plan: pr.plan, status: 'active', trial_ends_at: null, subscription_cycle: pr.billing_cycle, subscription_started_at: nowISO, subscription_ends_at: addDaysISO(new Date(nowISO), days), last_payment_request_id: pr.id }; }
@@ -908,7 +968,7 @@ function searchOr(q) {
   if (digits.length >= 7) { let local = digits; if (local.startsWith('966')) local = local.slice(3); if (local.startsWith('0')) local = local.slice(1); if (local !== digits) conds.push(`phone.ilike.*${local}*`); }
   return `(${conds.join(',')})`;
 }
-function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, category: m.category || null, category_label: m.category_label || null, card_image_url: m.card_image_url || null, card_image_updated_at: m.card_image_updated_at || null }; }
+function publicMerchant(m) { return { id: m.id, name: m.name, plan: m.plan, status: m.status, category: m.category || null, category_label: m.category_label || null, card_image_url: m.card_image_url || null, card_image_updated_at: m.card_image_updated_at || null, logo_url: m.logo_url || null }; }
 async function featuresFor(plan, merchantId) {
   const rows = await one(`plan_features?plan=eq.${encodeURIComponent(plan)}&select=feature_key,enabled`);
   const out = {}; for (const r of rows || []) out[r.feature_key] = r.enabled;
@@ -1732,7 +1792,142 @@ async function api(req, res, u) {
     const s = await requireRole(req, 'merchant'); const mid = s.merchant_id;
     const merchant = await merchantOr404(mid);
     if (merchant.status === 'suspended' || merchant.archived_at) return json(res, 403, { error: merchant.archived_at ? 'حساب المتجر مؤرشف' : 'الحساب موقوف' });
+    /* v60: بعد انتهاء التجربة/الاشتراك وفترة السماح تُقفل الميزات المدفوعة،
+       ويبقى كل ما يمسّ عملاء المتجر (الكرت والروابط والأختام) والدفع والدعم. */
+    const sub = subs.computeSubscription(merchant);
+    if (sub.paywall && !subs.pathAllowedWhenExpired(p)) {
+      return json(res, 402, {
+        error: 'انتهى اشتراكك — جدّد لتعود كل الميزات فورًا. عملاؤك وكروتهم بخير ولم يتأثروا.',
+        code: 'subscription_expired', state: sub.state, plan: sub.plan,
+        amount_monthly: PLANS[sub.plan] ? PLANS[sub.plan].monthly : null,
+        amount_yearly: PLANS[sub.plan] ? PLANS[sub.plan].yearly : null,
+        upgrade_url: `${baseUrl(req)}/merchant.html#plan`
+      });
+    }
 
+    /* ---------------- v60: الاشتراك والترقية ---------------- */
+    if (p === '/api/merchant/billing' && method === 'GET') {
+      const sub = subs.computeSubscription(merchant);
+      const plan = merchant.plan || 'seed';
+      const nextPlan = plan === 'seed' ? 'athar' : plan === 'athar' ? 'ibdaa' : plan === 'ibdaa' ? 'chains' : null;
+      const promo = await one(`discount_codes?select=code,type,value,active,expires_at&active=eq.true&order=created_at.desc&limit=1`).catch(() => []);
+      const dc = (promo || [])[0] || null;
+      const priceOf = (pl, cyc) => (PLANS[pl] ? (cyc === 'yearly' ? PLANS[pl].yearly : PLANS[pl].monthly) : null);
+      const withDiscount = (amt) => {
+        if (!dc || !amt) return amt;
+        const off = dc.type === 'percent' ? Math.round(amt * (Number(dc.value) / 100) * 100) / 100 : Math.min(Number(dc.value), amt);
+        return Math.round((amt - off) * 100) / 100;
+      };
+      const pending = await one(`payment_requests?merchant_id=eq.${mid}&status=eq.pending&select=id,ref,amount,plan,billing_cycle,created_at&order=created_at.desc&limit=3`).catch(() => []);
+      const lastPaid = await one(`payment_requests?merchant_id=eq.${mid}&status=eq.confirmed&select=id,ref,amount,plan,billing_cycle,confirmed_at&order=confirmed_at.desc&limit=1`).catch(() => []);
+      return json(res, 200, {
+        subscription: sub,
+        current: { plan, name: PLANS[plan] ? PLANS[plan].ar : plan, monthly: priceOf(plan, 'monthly'), yearly: priceOf(plan, 'yearly'), cycle: merchant.subscription_cycle || 'monthly' },
+        upgrade: nextPlan ? {
+          plan: nextPlan, name: PLANS[nextPlan].ar,
+          monthly: priceOf(nextPlan, 'monthly'), yearly: priceOf(nextPlan, 'yearly'),
+          monthly_after_promo: withDiscount(priceOf(nextPlan, 'monthly')),
+          yearly_after_promo: withDiscount(priceOf(nextPlan, 'yearly')),
+          promo: dc ? { code: dc.code, type: dc.type, value: Number(dc.value) } : null,
+          gains: await (async () => {
+            const now = await featuresFor(plan, mid); const nx = await featuresFor(nextPlan, mid);
+            return Object.keys(nx).filter(k => nx[k] && !now[k]);
+          })(),
+          url: `${baseUrl(req)}/checkout.html?plan=${nextPlan}`
+        } : null,
+        pending_requests: pending || [],
+        last_payment: (lastPaid || [])[0] || null,
+        contact_whatsapp: process.env.SALES_WHATSAPP || null,
+        grace_days: subs.GRACE_DAYS
+      });
+    }
+    if (p === '/api/merchant/upgrade/request' && method === 'POST') {
+      guardCsrf(req);
+      const b = await readBody(req);
+      const plan = ['seed', 'athar', 'ibdaa', 'chains'].includes(b.plan) ? b.plan : null;
+      if (!plan) return json(res, 400, { error: 'اختر الباقة' });
+      const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+      const amount = planAmount(plan, cycle);
+      /* contact غير قابل للفراغ في الجدول — نستخدم جوال التاجر وإلا بريد حسابه، وإلا اسم النشاط. */
+      let contactVal = merchant.phone || null;
+      if (!contactVal) { const acc = (await one(`portal_accounts?merchant_id=eq.${mid}&role=eq.merchant&select=email&limit=1`).catch(() => [])) || []; contactVal = (acc[0] && acc[0].email) || merchant.name; }
+      const row = (await one('payment_requests', { method: 'POST', prefer: 'return=representation', body: {
+        merchant_id: mid, business_name: merchant.name, contact: contactVal,
+        plan, billing_cycle: cycle, amount, original_amount: amount, currency: 'SAR',
+        note: String(b.note || 'طلب ترقية من لوحة التاجر').slice(0, 500), status: 'pending'
+      } }))[0];
+      await logAccountEvent(mid, 'upgrade_requested', `merchant:${s.sub}`, row.id, { plan, cycle, amount });
+      return json(res, 201, { ref: row.ref, amount, plan, cycle, next: 'سنتواصل معك لتأكيد الدفع ثم تُفعّل الباقة فورًا' });
+    }
+    /* ---------------- v60: شعار المتجر والفرع ---------------- */
+    if (p === '/api/merchant/logo' && method === 'POST') {
+      guardCsrf(req);
+      const b = await readBody(req, 3e6);
+      const ownerType = b.branch_id ? 'branch' : 'merchant';
+      const ownerId = ownerType === 'branch' ? String(b.branch_id) : mid;
+      if (ownerType === 'branch') {
+        const found = await one(`branches?id=eq.${ownerId}&merchant_id=eq.${mid}&select=id,logo_path`);
+        if (!found || !found.length) return json(res, 404, { error: 'الفرع غير موجود لهذا المتجر' });
+      }
+      const oldRow = ownerType === 'branch'
+        ? (await one(`branches?id=eq.${ownerId}&select=logo_path`))[0]
+        : { logo_path: merchant.logo_path };
+      const up = await brandart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, ownerType, ownerId, dataUrl: b.image });
+      const table = ownerType === 'branch' ? 'branches' : 'merchants';
+      let rows;
+      try {
+        rows = await one(`${table}?id=eq.${ownerId}`, { method: 'PATCH', prefer: 'return=representation', body: { logo_url: up.url, logo_path: up.path, logo_updated_at: new Date().toISOString() } });
+      } catch (e) {
+        await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: up.path }).catch(() => {});
+        throw e;
+      }
+      if (oldRow && oldRow.logo_path) await brandart.removeOld({ sbUrl: SB_URL, sbKey: SB_KEY, oldPath: oldRow.logo_path, newPath: up.path });
+      await one('audit_log', { method: 'POST', body: { merchant_id: mid, actor: `merchant:${s.sub}`, action: 'logo.upload', entity: table, entity_id: ownerId, details: { path: up.path, bytes: up.bytes } } }).catch(() => {});
+      return json(res, 200, { logo_url: rows[0].logo_url, scope: ownerType, bytes: up.bytes });
+    }
+    if (p === '/api/merchant/logo' && method === 'DELETE') {
+      guardCsrf(req);
+      const b = await readBody(req).catch(() => ({}));
+      const ownerType = b.branch_id ? 'branch' : 'merchant';
+      const ownerId = ownerType === 'branch' ? String(b.branch_id) : mid;
+      const table = ownerType === 'branch' ? 'branches' : 'merchants';
+      const row = (await one(`${table}?id=eq.${ownerId}&select=logo_path`))[0];
+      if (row && row.logo_path) await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: row.logo_path }).catch(() => {});
+      await one(`${table}?id=eq.${ownerId}`, { method: 'PATCH', body: { logo_url: null, logo_path: null, logo_updated_at: null } });
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/merchant/brand' && method === 'GET') {
+      const brs = await one(`branches?merchant_id=eq.${mid}&select=id,name,logo_url&order=created_at.asc`).catch(() => []);
+      return json(res, 200, { merchant_logo: merchant.logo_url || null, merchant_name: merchant.name, plan: merchant.plan, branches: brs || [] });
+    }
+    /* ---------------- v60: بطاقة QR (A5) وطلب تصميم ---------------- */
+    if (p === '/api/merchant/poster' && method === 'GET') {
+      const brs = await one(`branches?merchant_id=eq.${mid}&select=id,name,city,join_slug,join_enabled,logo_url,address&order=created_at.asc`).catch(() => []);
+      const prog = (await one(`loyalty_programs?merchant_id=eq.${mid}&select=name,stamps_required,reward_text&order=created_at.asc&limit=1`).catch(() => []))[0] || null;
+      const recent = await one(`card_poster_requests?merchant_id=eq.${mid}&select=id,size,template,note,status,created_at&order=created_at.desc&limit=5`).catch(() => []);
+      return json(res, 200, {
+        merchant: { name: merchant.name, logo_url: merchant.logo_url || null, plan: merchant.plan },
+        program: prog, branches: (brs || []).map(b => ({ id: b.id, name: b.name, city: b.city, logo_url: b.logo_url || null, join_enabled: b.join_enabled !== false, join_url: b.join_slug ? `${baseUrl(req)}/join/${b.join_slug}` : null })),
+        requests: recent || []
+      });
+    }
+    if (p === '/api/merchant/poster/request' && method === 'POST') {
+      guardCsrf(req);
+      const b = await readBody(req);
+      const size = ['a5', 'a4', 'a6', 'square'].includes(b.size) ? b.size : 'a5';
+      const template = ['basma', 'minimal', 'photo'].includes(b.template) ? b.template : 'basma';
+      const branchId = b.branch_id ? String(b.branch_id) : null;
+      if (branchId) {
+        const found = await one(`branches?id=eq.${branchId}&merchant_id=eq.${mid}&select=id`);
+        if (!found || !found.length) return json(res, 404, { error: 'الفرع غير موجود' });
+      }
+      const row = (await one('card_poster_requests', { method: 'POST', prefer: 'return=representation', body: {
+        merchant_id: mid, branch_id: branchId, size, template, status: 'requested',
+        note: String(b.note || '').trim().slice(0, 400) || null
+      } }))[0];
+      await one('audit_log', { method: 'POST', body: { merchant_id: mid, actor: `merchant:${s.sub}`, action: 'poster.request', entity: 'card_poster_requests', entity_id: row.id, details: { size, template } } }).catch(() => {});
+      return json(res, 201, { ok: true, id: row.id, size, template });
+    }
     if (p === '/api/merchant/overview' && method === 'GET') {
       const [statsR, branches, programs, campaigns, features] = await Promise.all([
         scoped(mid, `merchant_stats?id=eq.${mid}&select=*`),
@@ -2552,6 +2747,36 @@ async function api(req, res, u) {
       try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'card_art.delete', entity: 'merchant', entity_id: pv[1], details: {} } }); } catch {}
       return json(res, 200, { ok: true });
     }
+    /* v60: المزوّد يرفع شعار المتجر أو الفرع بدل التاجر */
+    pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/logo$/);
+    if (pv && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req, 3e6); const pm = await merchantOr404(pv[1]);
+      const ownerType = b.branch_id ? 'branch' : 'merchant';
+      const ownerId = ownerType === 'branch' ? String(b.branch_id) : pv[1];
+      if (ownerType === 'branch') {
+        const found = await one(`branches?id=eq.${ownerId}&merchant_id=eq.${pv[1]}&select=id,logo_path`);
+        if (!found || !found.length) return json(res, 404, { error: 'الفرع غير موجود لهذا التاجر' });
+      }
+      const oldRow = ownerType === 'branch' ? (await one(`branches?id=eq.${ownerId}&select=logo_path`))[0] : { logo_path: pm.logo_path };
+      const up = await brandart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, ownerType, ownerId, dataUrl: b.image });
+      const table = ownerType === 'branch' ? 'branches' : 'merchants';
+      let rows;
+      try { rows = await one(`${table}?id=eq.${ownerId}`, { method: 'PATCH', prefer: 'return=representation', body: { logo_url: up.url, logo_path: up.path, logo_updated_at: new Date().toISOString() } }); }
+      catch (e) { await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: up.path }).catch(() => {}); throw e; }
+      if (oldRow && oldRow.logo_path) await brandart.removeOld({ sbUrl: SB_URL, sbKey: SB_KEY, oldPath: oldRow.logo_path, newPath: up.path });
+      try { await one('audit_log', { method: 'POST', body: { merchant_id: pv[1], actor: `provider:${ps.sub}`, action: 'logo.upload', entity: table, entity_id: ownerId, details: { path: up.path, bytes: up.bytes } } }); } catch {}
+      return json(res, 200, { logo_url: rows[0].logo_url, scope: ownerType, bytes: up.bytes });
+    }
+    if (pv && method === 'DELETE') {
+      guardCsrf(req); const b = await readBody(req).catch(() => ({})); const pm = await merchantOr404(pv[1]);
+      const ownerType = b.branch_id ? 'branch' : 'merchant';
+      const ownerId = ownerType === 'branch' ? String(b.branch_id) : pv[1];
+      const table = ownerType === 'branch' ? 'branches' : 'merchants';
+      const row = (await one(`${table}?id=eq.${ownerId}&select=logo_path`).catch(() => []))[0];
+      if (row && row.logo_path) await cardart.remove({ sbUrl: SB_URL, sbKey: SB_KEY, path: row.logo_path }).catch(() => {});
+      await one(`${table}?id=eq.${ownerId}`, { method: 'PATCH', body: { logo_url: null, logo_path: null, logo_updated_at: null } }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/provider/card-art' && method === 'GET') {
       const rows = await one(`merchants?select=id,name,plan,status,card_image_url,card_image_updated_at&order=created_at.desc`);
       const feats = {}; for (const pl of ['seed', 'athar', 'ibdaa', 'chains']) feats[pl] = !!(await featuresFor(pl)).custom_card_art;
@@ -2564,6 +2789,81 @@ async function api(req, res, u) {
       guardCsrf(req); const b = await readBody(req);
       const out = await wallet.verify(baseUrl(req), b.merchant_id || null);
       return json(res, out.ok ? 200 : 400, out);
+    }
+    /* ---------------- v60: بيانات الاشتراكات (داشبورد صريح) ---------------- */
+    if (p === '/api/provider/subscriptions' && method === 'GET') {
+      const filter = String(req.url.includes('state=') ? new URL(req.url, 'http://x').searchParams.get('state') || '' : '');
+      const ms = (await one('merchants?select=*&order=created_at.desc&limit=500')) || [];
+      const rows = ms.map(mm => {
+        const sub = subs.computeSubscription(mm);
+        return {
+          id: mm.id, name: mm.name, plan: mm.plan, plan_name: PLANS[mm.plan] ? PLANS[mm.plan].ar : mm.plan,
+          status: mm.status, state: sub.state, ends_at: sub.ends_at, days_left: sub.days_left ?? null,
+          grace_left: sub.grace_left ?? null, days_since: sub.days_since ?? null,
+          amount_monthly: PLANS[mm.plan] ? PLANS[mm.plan].monthly : 0,
+          amount_yearly: PLANS[mm.plan] ? PLANS[mm.plan].yearly : 0,
+          cycle: mm.subscription_cycle || 'monthly', phone: mm.phone || null,
+          reminder_stage: mm.renewal_reminder_stage || 0,
+          last_reminder: null
+        };
+      });
+      const reminders = (await one('subscription_reminders?select=merchant_id,stage,sent_at,channel&order=sent_at.desc&limit=500').catch(() => [])) || [];
+      const byM = {}; for (const r of reminders) { if (!byM[r.merchant_id]) byM[r.merchant_id] = r; }
+      for (const r of rows) { const x = byM[r.id]; if (x) { r.last_reminder = { stage: x.stage, at: x.sent_at, channel: x.channel }; r.reminder_stage = Math.max(r.reminder_stage || 0, stageIndex(x.stage)); } }
+      const counts = { total: rows.length, expired: 0, grace: 0, expiring7: 0, trial: 0, active: 0, free: 0 };
+      for (const r of rows) {
+        if (r.state === 'expired') counts.expired++;
+        else if (r.state === 'grace') counts.grace++;
+        else if (r.state === 'trial') { counts.trial++; if (r.days_left !== null && r.days_left <= 7) counts.expiring7++; }
+        else if (r.state === 'active') { counts.active++; if (r.days_left !== null && r.days_left <= 7) counts.expiring7++; }
+        else if (r.state === 'free') counts.free++;
+      }
+      /* MRR صادق: السارية وفترة السماح فقط — التجريبية والمجانية ليست إيرادًا. */
+      const mrr = rows.filter(r => ['active', 'grace'].includes(r.state)).reduce((a, r) => a + (r.cycle === 'yearly' ? (r.amount_yearly || 0) / 12 : (r.amount_monthly || 0)), 0);
+      const out = filter ? rows.filter(r => r.state === filter) : rows;
+      return json(res, 200, { rows: out, counts, mrr_month: Math.round(mrr), grace_days: subs.GRACE_DAYS, currency: 'SAR', templates: reminderTemplates() });
+    }
+    if (p === '/api/provider/reminders/preview' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const mm = await merchantOr404(String(b.merchant_id || '')); const sub = subs.computeSubscription(mm);
+      const tpl = pickTemplate(mm, sub, String(b.stage || 'expired'));
+      return json(res, 200, { subject: tpl.subject(mm, sub), body: tpl.body(mm, sub, baseUrl(req)), whatsapp: tpl.whatsapp(mm, sub, baseUrl(req)), phone: mm.phone || null, state: sub.state });
+    }
+    if (p === '/api/provider/reminders/send' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const mm = await merchantOr404(String(b.merchant_id || ''));
+      const stage = String(b.stage || 'expired'); const channel = b.channel === 'whatsapp' ? 'whatsapp' : 'email';
+      const sub = subs.computeSubscription(mm);
+      const tpl = pickTemplate(mm, sub, stage);
+      let result = { email: 'skipped', whatsapp: false };
+      if (channel === 'email') {
+        const accts = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&email=not.is.null&select=email&order=created_at.asc&limit=1`).catch(() => [])) || [];
+        const to = (accts[0] && accts[0].email) || null;
+        if (!to) return json(res, 400, { error: 'لا يوجد بريد مسجّل لهذا التاجر' });
+        try { await sendEmailLogged(to, tpl.subject(mm, sub), tpl.html(mm, sub, baseUrl(req)), tpl.body(mm, sub, baseUrl(req)), 'renewal', mm.id); result.email = 'sent'; }
+        catch (e) { result.email = 'failed:' + String(e.message || '').slice(0, 60); }
+      }
+      await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel, meta: { by: `provider:${ps.sub}`, manual: true } } }).catch(() => {});
+      await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {});
+      return json(res, 200, { ok: true, ...result, whatsapp_link: tpl.whatsapp(mm, sub, baseUrl(req)), phone: mm.phone || null });
+    }
+    if (p === '/api/provider/reminders/auto' && method === 'POST') {
+      guardCsrf(req);
+      const ms = (await one('merchants?select=*&status=in.(trial,active)&limit=500')) || [];
+      const sent = []; 
+      for (const mm of ms) {
+        const sub = subs.computeSubscription(mm); const stage = stageFor(sub); if (!stage) continue;
+        const already = await one(`subscription_reminders?merchant_id=eq.${mm.id}&stage=eq.${stage}&select=id`).catch(() => []);
+        if (already && already.length) continue;
+        const accts = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&email=not.is.null&select=email&limit=1`).catch(() => [])) || [];
+        if (!accts.length) continue;
+        const tpl = pickTemplate(mm, sub, stage);
+        try { await sendEmailLogged(accts[0].email, tpl.subject(mm, sub), tpl.html(mm, sub, baseUrl(req)), tpl.body(mm, sub, baseUrl(req)), 'renewal', mm.id); } catch { continue; }
+        await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel: 'email', meta: { auto: true } } }).catch(() => {});
+        await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {});
+        sent.push({ id: mm.id, name: mm.name, stage });
+      }
+      return json(res, 200, { ok: true, sent, count: sent.length });
     }
     if (p === '/api/provider/overview' && method === 'GET') {
       await purgeExpiredArchived().catch(() => {}); /* احتفاظ 30 يومًا: تنظيف آمن للمؤرشفات المنتهية */
@@ -2742,6 +3042,25 @@ async function api(req, res, u) {
    الفرق الوحيد: من يُسجَّل في audit_log، ومن يحدد قيمة الفرع.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+    /* ---------------- v60: طلبات تصميم البطاقة (A5) ---------------- */
+    if (p === '/api/provider/posters' && method === 'GET') {
+      const rows = (await one('card_poster_requests?select=*&order=created_at.desc&limit=200').catch(() => [])) || [];
+      const mids = [...new Set(rows.map(r => r.merchant_id))];
+      const names = {};
+      if (mids.length) {
+        const ms = (await one(`merchants?id=in.(${mids.join(',')})&select=id,name,plan,phone`).catch(() => [])) || [];
+        for (const m of ms) names[m.id] = m;
+      }
+      return json(res, 200, { rows: rows.map(r => ({ ...r, merchant: names[r.merchant_id] || null })) });
+    }
+    let ppm = p.match(/^\/api\/provider\/posters\/([0-9a-f-]{36})$/);
+    if (ppm && method === 'PATCH') {
+      guardCsrf(req); const b = await readBody(req);
+      const status = ['requested', 'in_progress', 'delivered', 'cancelled'].includes(b.status) ? b.status : 'in_progress';
+      const rows = await one(`card_poster_requests?id=eq.${ppm[1]}`, { method: 'PATCH', prefer: 'return=representation', body: { status, delivered_at: status === 'delivered' ? new Date().toISOString() : null, provider_note: b.note ? String(b.note).slice(0, 400) : null } });
+      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'poster.' + status, entity: 'card_poster_requests', entity_id: ppm[1], merchant_id: rows[0] ? rows[0].merchant_id : null } }).catch(() => {});
+      return json(res, 200, { ok: true, row: rows[0] });
+    }
     if (p === '/api/provider/signups' && method === 'GET') {
       const st = ['pending', 'approved', 'rejected'].includes(u.searchParams.get('status')) ? u.searchParams.get('status') : null;
       const filter = st ? `status=eq.${st}&` : '';
@@ -3789,6 +4108,13 @@ async function api(req, res, u) {
     if (!mm || mm.archived_at) return json(res, 404, { error: 'النشاط غير متاح' });
     return json(res, 200, { ok: true, merchant_id: mm.id, merchant_name: mm.name, plan: lk.plan, billing_cycle: lk.billing_cycle, amount: planAmount(lk.plan, lk.billing_cycle), currency: 'SAR', note: lk.note || null, expires_at: lk.expires_at || null });
   }
+  /* v60: بانر الترقية — يُقرأ من site_promos حتى يتحكم المزوّد بالنص دون نشر جديد. */
+  if (p === '/api/public/promo' && method === 'GET') {
+    const key = String(u.searchParams.get('key') || 'seed_upgrade').slice(0, 40);
+    const rows = await one(`site_promos?key=eq.${encodeURIComponent(key)}&active=eq.true&select=key,title_ar,body_ar,cta_ar,href,active&limit=1`).catch(() => []);
+    if (!rows || !rows.length) return json(res, 200, { promo: null });
+    return json(res, 200, { promo: rows[0] });
+  }
   if (p === '/api/public/payment-request' && method === 'POST') {
     guardCsrf(req);
     const ip = clientIp(req); const now = Date.now(); const rec = payReqIp.get(ip) || { n: 0, reset: now + 3600000 };
@@ -3853,6 +4179,18 @@ async function provisionMerchant({ sg, body, actor, city, geo, baseUrlStr }) {
   const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
   await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
   const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'approved', merchant_id: merchant.id, reviewed_at: new Date().toISOString(), activated_at: new Date().toISOString(), provider_note: String(body.note || '').slice(0, 500) || null } }))[0];
+  /* v60: الشعار المرفوع وقت التسجيل ينتقل إلى التاجر الجديد — وإن تعذّر لا نُفشل التسجيل. */
+  if (sg.logo_path) {
+    try {
+      const ext = (String(sg.logo_path).split('.').pop() || 'png').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
+      const target = `merchants/${merchant.id}/logo-${crypto.randomBytes(5).toString('hex')}.${ext}`;
+      const mv = await fetch(`${SB_URL}/storage/v1/object/move`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ bucketId: brandart.bucket(), sourceKey: sg.logo_path, destinationKey: target }) });
+      const patch = mv.ok
+        ? { logo_url: `${SB_URL}/storage/v1/object/public/${brandart.bucket()}/${target}`, logo_path: target }
+        : { logo_url: sg.logo_url || null, logo_path: sg.logo_path };
+      await one(`merchants?id=eq.${merchant.id}`, { method: 'PATCH', body: { ...patch, logo_updated_at: new Date().toISOString() } }).catch(() => {});
+    } catch (e) { console.warn('logo transfer skipped', e.message); }
+  }
   await one('audit_log', { method: 'POST', body: { actor, action: 'signup_approved', entity: 'merchant_signups', entity_id: sg.id, merchant_id: merchant.id, details: { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds } } }).catch(() => {});
   return { signup: upd, merchant, branch, access_code: code, seeded_offers: sgSeeded, join_url: `${baseUrlStr}/join/${branch.join_slug}`, trial_ends_at: trialEnds };
 }
@@ -3937,7 +4275,9 @@ function cityCoords(city) {
     if (exReq && exReq.length) return json(res, 409, { error: 'لديك طلب قيد المعالجة بالفعل', ref: exReq[0].ref });
     /* الفرع بلا إحداثيات عند التسجيل الذاتي — التاجر يضبط الموقع لاحقًا من لوحته
        (الموافقة اليدوية تبقى تشترط الموقع، لأن المزوّد هو من يتحقق منه). */
+    const logoIn = (typeof b.logo_data === 'string' && b.logo_data.length <= 1400000 && /^data:image\//.test(b.logo_data)) ? b.logo_data : null;
     const row = (await one('merchant_signups', { method: 'POST', prefer: 'return=representation', body: { business_name: business, owner_name: String(b.owner_name || '').trim().slice(0, 120) || null, email, password_hash: hashPassword(password), phone: String(b.phone || '').trim().slice(0, 40) || null, city, business_type: String(b.business_type || '').trim().slice(0, 80) || null, plan, billing_cycle: cycle, status: 'pending', email_verified: false } }))[0];
+    if (logoIn) { try { const lg = await brandart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, ownerType: 'signup', ownerId: row.id, dataUrl: logoIn }); row.logo_url = lg.url; row.logo_path = lg.path; await sb(`merchant_signups?id=eq.${row.id}`, { method: 'PATCH', body: { logo_url: lg.url, logo_path: lg.path } }); } catch (e) { console.warn('signup logo skipped', e.message); } }
     let provisioned;
     try {
       provisioned = await provisionMerchant({ sg: row, body: { ...b, category: b.category }, actor: 'self_activate', city, geo: {}, baseUrlStr: baseUrl(req) });
@@ -3978,7 +4318,9 @@ function cityCoords(city) {
     const exReq = await one(`merchant_signups?email=ilike.${encodeURIComponent(email)}&status=eq.pending&select=id,ref`);
     if (exReq && exReq.length) return json(res, 409, { error: 'لديك طلب قيد المراجعة بالفعل', ref: exReq[0].ref });
     const geo = parseGeoBody(b, { required: false }); if (geo.error) return json(res, 400, { error: geo.error });
+    const logoIn2 = (typeof b.logo_data === 'string' && b.logo_data.length <= 1400000 && /^data:image\//.test(b.logo_data)) ? b.logo_data : null;
     const row = (await one('merchant_signups', { method: 'POST', prefer: 'return=representation', body: { business_name: business, owner_name: owner, email, password_hash: hashPassword(password), phone: String(b.phone || '').trim().slice(0, 40) || null, city, business_type: String(b.business_type || '').trim().slice(0, 80) || null, address: geo.geo.address || null, lat: geo.geo.lat ?? null, lng: geo.geo.lng ?? null, plan, billing_cycle: cycle, status: 'pending' } }))[0];
+    if (logoIn2) { try { const lg = await brandart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, ownerType: 'signup', ownerId: row.id, dataUrl: logoIn2 }); await sb(`merchant_signups?id=eq.${row.id}`, { method: 'PATCH', body: { logo_url: lg.url, logo_path: lg.path } }); } catch (e) { console.warn('signup logo skipped', e.message); } }
     await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'merchant_signup', entity: 'merchant_signups', entity_id: row.id, details: { ref: row.ref, plan, city } } }).catch(() => {});
     return json(res, 201, { ok: true, ref: row.ref, status: 'pending', plan, trial_days: TRIAL_DAYS });
   }
@@ -4071,7 +4413,7 @@ function cityCoords(city) {
     const merchant = await merchantOr404(branch.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
     const programs = await one(`loyalty_programs?merchant_id=eq.${merchant.id}&select=*&order=created_at.asc&limit=1`);
     const program = programs[0] || null;
-    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, address: branch.address || null, lat: branch.lat, lng: branch.lng, circle_message: branch.circle_message }, program });
+    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, address: branch.address || null, lat: branch.lat, lng: branch.lng, circle_message: branch.circle_message, logo_url: branch.logo_url || null }, program });
     if (method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = normEmail(b.email);
@@ -4110,9 +4452,9 @@ function cityCoords(city) {
     if (method === 'GET') {
       if (!link.opened_at) await sb(`card_links?id=eq.${link.id}`, { method: 'PATCH', body: { opened_at: new Date().toISOString() } });
       const branchId = link.branch_id || row.origin_branch_id;
-      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=id,name,city,address,lat,lng,circle_message,active,radius_m`) : [];
+      const branches = branchId ? await one(`branches?id=eq.${branchId}&select=id,name,city,address,lat,lng,circle_message,active,radius_m,logo_url`) : [];
       const br = branches[0];
-      const branchOut = br && br.active !== false ? { id: br.id, name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, radius_m: br.radius_m, circle_message: br.circle_message } : null;
+      const branchOut = br && br.active !== false ? { id: br.id, name: br.name, city: br.city, address: br.address || null, lat: br.lat, lng: br.lng, radius_m: br.radius_m, circle_message: br.circle_message, logo_url: br.logo_url || null } : null;
       try {
         const since = new Date(Date.now() - 48 * 3600000).toISOString();
         const ent = await one(`circle_events?card_id=eq.${row.card_id}&event_type=eq.enter&created_at=gte.${since}&select=id&limit=1`);
