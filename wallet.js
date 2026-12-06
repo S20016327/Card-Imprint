@@ -271,6 +271,8 @@ async function updateCard({ merchant, card, branches }) {
   const locs = merchantLocations(branches);
   if (locs.length) patch.merchantLocations = locs;
   const r = await apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(id)}`, patch);
+  /* 409 = كائن آخر أنشأه للتو (مزامنة متزامنة) ⇒ الحالة المطلوبة تحققت؛ أعد تطبيق الرصيد. */
+  if (r.status === 409) return apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(id)}`, patch);
   if (r.status === 404) {
     /* الكرت لم يُضَف إلى محفظة العميل بعد — أنشئه ليصبح جاهزًا عند أول حفظ.
        تاجر جديد لا قالب له بعد: ننشئ القالب (loyaltyClass) أولًا، وإلا فشل إنشاء
@@ -281,7 +283,10 @@ async function updateCard({ merchant, card, branches }) {
       const mk = await apiCall('POST', '/loyaltyClass', buildClass({ issuerId: c.issuerId, merchant, origin: origins()[0] || assetOrigin(''), branches }));
       if (!mk.ok && mk.status !== 409) return { ok: false, status: mk.status, body: mk.body, step: 'class_create' };
     }
-    return apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin: origins()[0] || assetOrigin(''), branches }));
+    const created = await apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin: origins()[0] || assetOrigin(''), branches }));
+    /* سباق: مزامنة أخرى أنشأت الكائن بين قراءتنا وكتابتنا — أعد تطبيق الرصيد بدل اعتباره فشلًا. */
+    if (created.status === 409) return apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(id)}`, patch);
+    return created;
   }
   return r;
 }

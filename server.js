@@ -338,7 +338,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -917,16 +917,20 @@ async function walletPayload(mid, row) {
    فكان كارت المحفظة يبقى قديمًا (8/8) رغم تصفير العدّاد في قاعدة البيانات.
    مهلة 6 ثوانٍ وسقف زمني يحفظ سرعة الاستجابة، وأي فشل يُسجَّل ولا يُفشل العملية. */
 const WALLET_SYNC_TIMEOUT_MS = 6000;
+/* منع التراكب: عدة مزامنات لنفس الكرت في لحظة واحدة كانت تتصادم على 409
+   وتُنتج أخطاء وتحديثات مكررة. نُبقي واحدة جارية لكل كرت. */
+const walletSyncInFlight = new Map();
 async function syncWalletPass(mid, row) {
   try {
     if (!row || !row.card_id || !wallet.config().enabled) return;
+    if (walletSyncInFlight.has(row.card_id)) return walletSyncInFlight.get(row.card_id);
     const run = (async () => {
       const m = await merchantOr404(mid);
       const payload = await walletPayload(mid, row);
       const out = await wallet.updateCard({ merchant: m, card: payload.card, branches: payload.branches });
       /* فشل المزامنة لم يكن يُسجَّل أبدًا (catch صامت) فبقيت المحفظة قديمة بلا أثر.
          الآن يُسجَّل في سجل التدقيق ليظهر في لوحة المزود ويُشخَّص. */
-      if (out && out.ok === false) {
+      if (out && out.ok === false && out.status !== 409) {
         await one('audit_log', { method: 'POST', body: {
           merchant_id: mid, actor: 'system', action: 'wallet.sync_failed', entity: 'wallet_cards',
           entity_id: String(row.card_id),
@@ -934,7 +938,9 @@ async function syncWalletPass(mid, row) {
         } }).catch(() => {});
         console.warn('[wallet.sync]', mid, row.card_id, out.status, out.step || '');
       }
-    })().catch(e => console.warn('[wallet.sync] exception', mid, row && row.card_id, e && e.message));
+    })().catch(e => console.warn('[wallet.sync] exception', mid, row && row.card_id, e && e.message))
+       .finally(() => walletSyncInFlight.delete(row.card_id));
+    walletSyncInFlight.set(row.card_id, run);
     await Promise.race([run, new Promise(r => setTimeout(r, WALLET_SYNC_TIMEOUT_MS))]);
   } catch (e) { console.warn('[wallet.sync] outer', e && e.message); }
 }
