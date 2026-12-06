@@ -477,11 +477,26 @@ const push = (() => {
   const pub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
   const priv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
   const subject = String(process.env.VAPID_SUBJECT || 'mailto:hello@basmat-ibdaa.sa').trim();
-  let lib = null, libErr = null;
-  try { lib = require('web-push'); } catch (e) { lib = null; libErr = String((e && e.message) || e).slice(0, 160); console.error('[push] require failed:', libErr); }
-  const enabled = !!(lib && pub && priv);
-  if (enabled) { try { lib.setVapidDetails(subject, pub, priv); } catch (e) { console.error('[push] vapid', e && e.message); } }
-  return { lib, enabled, publicKey: pub, libErr };
+  /* web-push v4 حزمة ESM — لا تعمل مع require() على Node 26 (Vercel).
+     نحمّلها تحميلًا ديناميكيًا مرة واحدة عند أول استخدام فعلي. */
+  let libP = null, libErr = null, prepared = false;
+  const getLib = async () => {
+    if (!libP) {
+      libP = import('web-push')
+        .then(m => {
+          const lib = m && (m.default || m);
+          if (!pub || !priv) throw new Error('vapid_keys_missing');
+          lib.setVapidDetails(subject, pub, priv);
+          prepared = true;
+          return lib;
+        })
+        .catch(e => { libErr = String((e && e.message) || e).slice(0, 200); console.error('[push] load failed:', libErr); libP = null; return null; });
+    }
+    const lib = await libP;
+    return lib || null;
+  };
+  const enabled = !!(pub && priv);
+  return { getLib, enabled, publicKey: pub, get libErr() { return libErr; }, get prepared() { return prepared; } };
 })();
 /* حالة الميزة للعميل — تُستخدم لإخفاء زر التنبيهات عند عدم التهيئة. */
 function pushConfig() {
@@ -492,15 +507,17 @@ function pushDiag() {
   return {
     has_pub: !!process.env.VAPID_PUBLIC_KEY, pub_len: String(process.env.VAPID_PUBLIC_KEY || '').length,
     has_priv: !!process.env.VAPID_PRIVATE_KEY, priv_len: String(process.env.VAPID_PRIVATE_KEY || '').length,
-    node_env: process.env.NODE_ENV || null, lib: !!push.lib, lib_err: push.libErr || null, node: process.version, enabled: push.enabled,
+    node_env: process.env.NODE_ENV || null, lib_prepared: push.prepared, lib_err: push.libErr || null, node: process.version, enabled: push.enabled,
     subject: String(process.env.VAPID_SUBJECT || '').slice(0, 40)
   };
 }
 /* إرسال لاشتراك واحد + تتبّع الفشل (410/404 = اشتراك منتهٍ → يُعطَّل نهائيًا) */
 async function pushSend(sub, payload) {
   if (!push.enabled || !sub || !sub.endpoint) return { ok: false, error: 'push_disabled' };
+  const lib = await push.getLib();
+  if (!lib) return { ok: false, error: 'web_push_unavailable' };
   try {
-    await push.lib.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: 'normal' });
+    await lib.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: 'normal' });
     await sb(`push_subscriptions?id=eq.${sub.id}`, { method: 'PATCH', body: { last_ok_at: new Date().toISOString(), fail_count: 0, last_error: null } }).catch(() => {});
     await one('push_log', { method: 'POST', body: { merchant_id: sub.merchant_id, customer_id: sub.customer_id, subscription_id: sub.id, kind: payload.kind || 'generic', ref_id: payload.ref_id || null, status: 'sent' } }).catch(() => {});
     return { ok: true };
@@ -4128,5 +4145,5 @@ if (require.main === module) {
 /* وضع Vercel serverless: يُصدَّر المعالج كدالة (api/[...path].js). الملفات الثابتة تخدمها Vercel أصلًا. */
 module.exports = handler;
 /* v57: مُعالج التشخيص — للتأكد من أن الإشعارات مُهيّأة فعليًا على هذه النسخة (بلا أي أسرار). */
-handler.__selftest = function () { return { push_enabled: push.enabled, has_lib: !!push.lib, key_len: push.publicKey.length, env_has_priv: !!process.env.VAPID_PRIVATE_KEY }; };
+handler.__selftest = function () { return { push_enabled: push.enabled, key_len: push.publicKey.length, env_has_priv: !!process.env.VAPID_PRIVATE_KEY }; };
 handler.__pushInternals = { pushNearReward, pushToCustomer, pushRecentlySent, pushConfig };
