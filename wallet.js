@@ -272,8 +272,16 @@ async function updateCard({ merchant, card, branches }) {
   if (locs.length) patch.merchantLocations = locs;
   const r = await apiCall('PATCH', `/loyaltyObject/${encodeURIComponent(id)}`, patch);
   if (r.status === 404) {
-    /* الكرت لم يُضَف إلى محفظة العميل بعد — أنشئه ليصبح جاهزًا عند أول حفظ. */
-    return apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin: origins()[0] || '', branches }));
+    /* الكرت لم يُضَف إلى محفظة العميل بعد — أنشئه ليصبح جاهزًا عند أول حفظ.
+       تاجر جديد لا قالب له بعد: ننشئ القالب (loyaltyClass) أولًا، وإلا فشل إنشاء
+       الكارت برسالة «Wallet Object Class … not found» وبقيت المحفظة بلا تحديث. */
+    const cid = classId(c.issuerId, merchant.id);
+    const cls = await apiCall('GET', `/loyaltyClass/${encodeURIComponent(cid)}`);
+    if (cls.status === 404) {
+      const mk = await apiCall('POST', '/loyaltyClass', buildClass({ issuerId: c.issuerId, merchant, origin: origins()[0] || assetOrigin(''), branches }));
+      if (!mk.ok && mk.status !== 409) return { ok: false, status: mk.status, body: mk.body, step: 'class_create' };
+    }
+    return apiCall('POST', '/loyaltyObject', buildObject({ issuerId: c.issuerId, merchant, card, origin: origins()[0] || assetOrigin(''), branches }));
   }
   return r;
 }

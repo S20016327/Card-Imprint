@@ -812,6 +812,13 @@ async function applyStamp(mid, b, req) {
   const dup = await existingIdempotent(mid, 'stamps', req, b);
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
   if (row.status === 'deleted' || row.status === 'blocked' || row.card_status !== 'active') return { status: 400, body: { error: 'الكرت غير نشط' } };
+  /* حاجز الاكتمال: الكرت المكتمل لا يقبل أختامًا جديدة قبل الاستبدال.
+     بدونه كان بإمكان الختم أن يتجاوز الحد (9/8 و10/8…) فيضيع الفائض عند التصفير
+     لأن fn_apply_redemption يخصم stamps_required فقط. */
+  const reqN = Number(row.stamps_required || 8), cntN = Number(row.stamps_count || 0);
+  if (cntN >= reqN) {
+    return { status: 409, body: { error: 'الكرت مكتمل — استبدل المكافأة أولًا ثم أضف ختمًا جديدًا', code: 'card_complete', stamps_count: cntN, stamps_required: reqN } };
+  }
   const src = b.source || 'manual';
   if (!['qr', 'nfc', 'pos', 'manual', 'gift', 'referral', 'api'].includes(src)) return { status: 400, body: { error: 'مصدر ختم غير صالح' } };
   const r = await insertIdempotent(mid, 'stamps', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, source: src, idempotency_key: b.idempotency_key }, req);
@@ -901,9 +908,19 @@ function syncWalletPass(mid, row) {
     (async () => {
       const m = await merchantOr404(mid);
       const payload = await walletPayload(mid, row);
-      await wallet.updateCard({ merchant: m, card: payload.card, branches: payload.branches });
-    })().catch(() => {});
-  } catch {}
+      const out = await wallet.updateCard({ merchant: m, card: payload.card, branches: payload.branches });
+      /* فشل المزامنة لم يكن يُسجَّل أبدًا (catch صامت) فبقيت المحفظة قديمة بلا أثر.
+         الآن يُسجَّل في سجل التدقيق ليظهر في لوحة المزود ويُشخَّص. */
+      if (out && out.ok === false) {
+        await one('audit_log', { method: 'POST', body: {
+          merchant_id: mid, actor: 'system', action: 'wallet.sync_failed', entity: 'wallet_cards',
+          entity_id: String(row.card_id),
+          details: { step: out.step || 'object', status: out.status || null, message: (out.body && out.body.error && out.body.error.message) || null }
+        } }).catch(() => {});
+        console.warn('[wallet.sync]', mid, row.card_id, out.status, out.step || '');
+      }
+    })().catch(e => console.warn('[wallet.sync] exception', mid, row && row.card_id, e && e.message));
+  } catch (e) { console.warn('[wallet.sync] outer', e && e.message); }
 }
 /* تحديث مواقع الدائرة على قالب Google بعد تغيير الفروع — best-effort. */
 function syncCircleClass(mid, origin) {
