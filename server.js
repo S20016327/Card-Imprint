@@ -1556,6 +1556,10 @@ const posUsedAt = new Map(); /* آخر استخدام لكل مفتاح — كت
 async function api(req, res, u) {
   const p = u.pathname;
   const method = req.method;
+  /* تشخيص آمن لحالة الإشعارات — قبل /api/health لأن المطابقة بادئة. */
+  if (p === '/api/health/push' && method === 'GET') {
+    return json(res, 200, { version: APP_VERSION, ...pushDiag() });
+  }
   if (p === '/api/health') {
     const up = await dbPing();
     return json(res, up ? 200 : 503, { ok: up, service: 'basma-portal', version: APP_VERSION, db: up ? 'up' : 'down', maintenance: !up, ts: new Date().toISOString(), uptime_s: Math.round(process.uptime()) });
@@ -3442,9 +3446,6 @@ async function api(req, res, u) {
       return json(res, 200, { phone: s.channel === 'email' ? null : s.sub, email: s.channel === 'email' ? s.sub : null, channel: s.channel || 'phone', identifier: s.sub, name: (cards[0] && cards[0].first_name) || null, cards: withArt });
     }
     /* ----- v57: اشتراكات إشعارات الويب ----- */
-    if (p === '/api/health/push' && method === 'GET') {
-      return json(res, 200, { version: APP_VERSION, ...pushDiag() });
-    }
     if (p === '/api/customer/push/config' && method === 'GET') {
       const s = requireCustomer(req);
       const cards = await one(`customer_wallet?${custFilter(s)}&select=card_id&limit=50`);
