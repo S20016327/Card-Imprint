@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>جرّب كرتك الآن — بصمة إبداع</title>
+<meta name="description" content="اكتب اسم محلك وشاهد كرت الولاء بعلامتك ولونك في ثانية — بلا تسجيل. ابدأ تجربة 14 يومًا مجانًا.">
+<link rel="canonical" href="https://imprint-cr.com/preview.html">
+<meta property="og:title" content="جرّب كرتك الآن — بصمة إبداع">
+<meta property="og:description" content="اكتب اسم محلك ⇒ يظهر كرتك. بلا تسجيل. تجربة 14 يومًا مجانًا.">
+<link rel="icon" href="/أيقونة-البصمة.svg">
+<link rel="stylesheet" href="/assets/css/skin.css?v=59">
+<link rel="stylesheet" href="/assets/css/preview.css?v=59">
+</head>
+<body data-skin="clean">
+
+<header class="pv-top">
+  <a class="brand" href="/"><img src="/logo-mark.png" alt="بصمة إبداع" height="38"><span><b>بصمة إبداع</b><small>IMPRINT CREATIVE</small></span></a>
+  <nav><a href="/pricing.html">الباقات</a><a href="/login.html">دخول التجّار</a></nav>
+</header>
+
+<main class="pv-wrap">
+
+  <!-- ══════════ اليمين: النموذج ══════════ -->
+  <section class="pv-form">
+    <span class="kick">تجربة 14 يومًا · بلا بطاقة</span>
+    <h1>اكتب اسم محلك… وشوف كرتك</h1>
+    <p class="lede">لا تسجيل، لا بريد، لا انتظار. الكرت يتغيّر أمامك الآن — ثم تقرر.</p>
+
+    <div id="formWrap">
+      <label class="fld">
+        <span>اسم المحل</span>
+        <input id="fName" maxlength="60" placeholder="مثال: كافيه الموج" autocomplete="organization" autofocus>
+      </label>
+
+      <div class="fld">
+        <span>نوع النشاط <em>(يُختار تلقائيًا من الاسم)</em></span>
+        <div class="pills" id="catPills">
+          <button type="button" data-cat="cafe">☕ مقهى</button>
+          <button type="button" data-cat="bakery">🥐 مخبز</button>
+          <button type="button" data-cat="salon">✂️ صالون</button>
+          <button type="button" data-cat="fitness">💪 نادي</button>
+          <button type="button" data-cat="retail">🛍️ متجر</button>
+          <button type="button" data-cat="laundry">🧺 مغسلة</button>
+          <button type="button" data-cat="auto">🚗 سيارات</button>
+          <button type="button" data-cat="education">🎓 تعليم</button>
+          <button type="button" data-cat="services">📄 خدمات</button>
+          <button type="button" data-cat="custom">⭐ أخرى</button>
+        </div>
+      </div>
+
+      <div class="two">
+        <label class="fld">
+          <span>عدد الأختام للكرت</span>
+          <input id="fStamps" type="number" min="4" max="12" step="1" value="8">
+        </label>
+        <label class="fld">
+          <span>المكافأة</span>
+          <input id="fReward" maxlength="60" placeholder="قهوتك المختصة مجانًا">
+        </label>
+      </div>
+
+      <div class="start">
+        <h3>جاهز تجرّبه على عملائك؟</h3>
+        <div class="two">
+          <label class="fld"><span>المدينة</span><input id="fCity" maxlength="60" placeholder="الدمام" autocomplete="address-level2"></label>
+          <label class="fld"><span>بريدك الإلكتروني</span><input id="fEmail" type="email" maxlength="120" placeholder="you@shop.com" autocomplete="email" dir="ltr"></label>
+        </div>
+        <label class="fld"><span>كلمة المرور</span><input id="fPassword" type="password" maxlength="72" placeholder="8 أحرف على الأقل" autocomplete="new-password" dir="ltr"></label>
+        <button id="goBtn" class="go" disabled>ابدأ 14 يومًا مجانًا</button>
+        <div class="hint" id="goHint">أكمل: اسم المحل · المدينة · بريدك · كلمة مرور 8 أحرف</div>
+        <div class="err" id="goErr"></div>
+        <p class="fine">بلا بطاقة بنكية. تُلغي في أي وقت. بياناتك لا تُشارك مع أحد.</p>
+      </div>
+    </div>
+
+    <!-- شاشة النجاح -->
+    <div id="okBox" class="ok" style="display:none">
+      <div class="okic">✓</div>
+      <h2 id="okTitle">تم</h2>
+      <p id="okMail" class="okmail"></p>
+      <div class="okrow"><span>مرجع طلبك</span><code id="okRef" dir="ltr"></code></div>
+      <div class="okrow"><span>رابط انضمام عملائك</span><code id="okJoin" dir="ltr"></code></div>
+      <div class="okbtns">
+        <a id="okLogin" class="go" href="/login.html">ادخل إلى لوحتك الآن</a>
+        <a id="okDash" class="ghost" href="/merchant.html">لوحة التاجر</a>
+      </div>
+      <p class="fine">الدخول بالبريد وكلمة المرور التي اخترتها. احتفظ بالمرجع للمتابعة.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ اليسار: الكرت الحيّ ══════════ -->
+  <section class="pv-card">
+    <div class="phone-mini">
+      <div class="pm-top"><span>9:41</span><span>بصمتي</span></div>
+      <div class="lcard" id="cardLive">
+        <div class="lc-top"><span class="lc-cat" id="cardCat">قهوة مختصة</span><span class="lc-ic" id="cardIcon">☕</span></div>
+        <h3 id="cardName">اسم محلك هنا</h3>
+        <p class="lc-reward" id="cardReward">قهوتك المختصة مجانًا</p>
+        <div class="lc-dots" id="cardDots"></div>
+        <div class="lc-foot"><span id="cardCount">5 / 8</span><span class="lc-brand">بصمة إبداع</span></div>
+      </div>
+
+      <div class="pm-join">
+        <span>رابط عميلك</span>
+        <code dir="ltr" id="joinSlug">/my-shop</code>
+      </div>
+
+      <div class="pm-actions">
+        <button id="dlBtn" class="dl">⬇️ نزّل الكرت كصورة (للواتساب)</button>
+      </div>
+
+      <ul class="pm-list">
+        <li>العميل يفتح الرابط — <b>بلا تنزيل تطبيق</b></li>
+        <li>تختم من جوالك بمسح الرمز</li>
+        <li>يوصله تنبيه عند اقتراب المكافأة</li>
+        <li>وتشوف أنت: كم عميلًا رجع؟ ومتى؟</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="pv-foot">
+  <span>© بصمة إبداع — Imprint Creative</span>
+  <span><a href="/privacy.html">الخصوصية</a> · <a href="/terms.html">الشروط</a> · <a href="/pricing.html">الباقات</a></span>
+</footer>
+
+<script src="/assets/js/preview.js?v=59"></script>
+</body>
+</html>

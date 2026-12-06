@@ -3,6 +3,25 @@
   "routes": [
     {
       "src": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "basma-portal-imprint-cr.vercel.app"
+        }
+      ],
+      "status": 308,
+      "dest": "https://imprint-cr.com/$1"
+    },
+    {
+      "src": "/try",
+      "dest": "/preview.html"
+    },
+    {
+      "src": "/preview",
+      "dest": "/preview.html"
+    },
+    {
+      "src": "/(.*)",
       "headers": {
         "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://*.openstreetmap.org; frame-ancestors 'self' https://*.e2b.app; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
         "X-Content-Type-Options": "nosniff",

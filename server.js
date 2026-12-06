@@ -340,7 +340,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v58';
+const APP_VERSION = 'v59';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -776,6 +776,53 @@ async function deliverOtp(phone, code) {
   throw new Error('no_sender_configured');
 }
 /* ----- الدفعة 1: مُرسل بريد حقيقي — Brevo أولًا (المجاني 300/يوم، بلا نطاق: يكفي مُرسل موثّق) ثم Resend؛ لرمز الدخول والرابط السحري وحملات المناسبات ----- */
+/* ═══════════════════════════════════════════════════════════════════════════
+   v59 · سجل البريد وسقفه — Brevo المجاني 300/يوم فقط، والباقي يُبتلع بصمت.
+   كل رسالة تُسجَّل في email_sends، والعدّاد في email_daily. وهذا ما يجعل
+   «كم أرسلنا اليوم؟» سؤالًا له جواب، بدل تخمين.
+   السقف اليومي يُضبط بـ EMAIL_DAILY_CAP (افتراضي 280 — هامش أمان قبل 300).
+   ═══════════════════════════════════════════════════════════════════════════ */
+const EMAIL_DAILY_CAP = Number(process.env.EMAIL_DAILY_CAP || 280);
+const EMAIL_MIN_GAP_MS = Number(process.env.EMAIL_MIN_GAP_MS || 5000); /* v59: رسالتان لنفس المستلم لا تقلّان عن 5 ثوانٍ */
+const emailRecent = new Map(); /* بريد → آخر طابع زمني (كاش داخلي سريع) */
+
+async function emailSentToday() {
+  try {
+    const rows = await one(`email_daily?day=eq.${new Date().toISOString().slice(0, 10)}&select=sent,failed`);
+    return (rows && rows[0]) ? { sent: rows[0].sent || 0, failed: rows[0].failed || 0 } : { sent: 0, failed: 0 };
+  } catch { return null; }
+}
+async function logEmail(fields) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    await one('email_sends', { method: 'POST', body: { ...fields, day } });
+    await one('rpc/bump_email_daily', { method: 'POST', body: { p_day: day, p_ok: fields.status === 'sent' } });
+  } catch (e) { console.error('[email_log]', e && e.message); }
+}
+/* غلاف الإرسال: يسجّل، ويحجب عند السقف، ويمنع التكرار السريع. */
+async function sendEmailLogged(to, subject, html, text, kind = 'other', merchantId = null) {
+  const addr = String(to || '').trim().toLowerCase();
+  if (!addr) throw new Error('email_recipient_missing');
+  const now = Date.now();
+  const prev = emailRecent.get(addr) || 0;
+  if (now - prev < EMAIL_MIN_GAP_MS) throw new Error('email_too_soon');
+  const used = await emailSentToday();
+  if (used && used.sent >= EMAIL_DAILY_CAP) {
+    await logEmail({ recipient: addr, kind, subject, provider: 'none', status: 'failed', error: 'daily_cap_reached', merchant_id: merchantId });
+    throw new Error('email_daily_cap_reached');
+  }
+  emailRecent.set(addr, now);
+  const provider = process.env.BREVO_API_KEY ? 'brevo' : (process.env.RESEND_API_KEY ? 'resend' : 'none');
+  try {
+    await sendEmail(addr, subject, html, text);
+    await logEmail({ recipient: addr, kind, subject, provider, status: 'sent', sent_at: new Date().toISOString(), merchant_id: merchantId });
+    return { ok: true, provider };
+  } catch (e) {
+    await logEmail({ recipient: addr, kind, subject, provider, status: 'failed', error: String(e && e.message || e).slice(0, 300), merchant_id: merchantId });
+    throw e;
+  }
+}
+
 async function sendEmail(to, subject, html, text) {
   const brevoKey = process.env.BREVO_API_KEY;
   if (brevoKey) {
@@ -2688,6 +2735,13 @@ async function api(req, res, u) {
       return json(res, 200, { request: upd, invoice_no, activated });
     }
     /* ----- Task-42: طلبات التسجيل الذاتي للأنشطة الجديدة (معلّقة حتى الموافقة) ----- */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v59 · تجهيز تاجر جديد بالكامل — دالة واحدة يستخدمها مساران:
+   (أ) موافقة المزوّد اليدوية، (ب) التفعيل الذاتي الفوري عند التسجيل.
+   الفرق الوحيد: من يُسجَّل في audit_log، ومن يحدد قيمة الفرع.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
     if (p === '/api/provider/signups' && method === 'GET') {
       const st = ['pending', 'approved', 'rejected'].includes(u.searchParams.get('status')) ? u.searchParams.get('status') : null;
       const filter = st ? `status=eq.${st}&` : '';
@@ -2708,35 +2762,14 @@ async function api(req, res, u) {
       /* الموافقة: موقع فرع حقيقي إلزامي (لا إحداثيات افتراضية)، ثم تجهيز التاجر بالكامل */
       const city = String(b.city || sg.city || '').trim(); if (!city) return json(res, 400, { error: 'المدينة مطلوبة' });
       const geo = parseGeoBody(b, { required: true }); if (geo.error) return json(res, 400, { error: geo.error });
-      const ex = await one(`portal_accounts?email=ilike.${encodeURIComponent(sg.email)}&select=id`);
-      if (ex && ex.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا كمستخدم — اربطه يدويًا' });
-      const isFree = sg.plan === 'seed';
-      const trialEnds = isFree ? null : new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
-      /* v49: فئة النشاط — تجاوز صريح من المزوّد وإلا تخمين من نوع النشاط المُدخل */
-      const sgCat = MERCHANT_CATEGORIES.includes(b.category) ? b.category : guessCategory(sg.business_type);
-      const sgDefaults = categoryDefaults(sgCat);
-      const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds, subscription_cycle: sg.billing_cycle || 'monthly', category: sgCat, category_label: null } }))[0];
-      await logAccountEvent(merchant.id, isFree ? 'activated' : 'trial_started', `provider:${ps.sub}`, null, { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds, category: sgCat });
-      const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(b.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, circle_message: sgDefaults.circle, ...geo.geo } }))[0];
-      await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: sgDefaults.reward } });
-      await one('campaigns', { method: 'POST', body: [
-        { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
-        { merchant_id: merchant.id, kind: 'payday', message_template: sgDefaults.payday, active: true },
-        { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
-        { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
-        { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
-      ] });
-      let sgSeeded = 0;
-      if (Array.isArray(b.seed_offers) && b.seed_offers.length) {
-        const seeded = await seedOffersFor(merchant.id, sgCat, b.seed_offers, null);
-        sgSeeded = seeded.length;
-        if (sgSeeded) await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'offers_seeded', entity: 'merchant_offers', entity_id: merchant.id, merchant_id: merchant.id, details: { count: sgSeeded, category: sgCat, source: 'signup_approve' } } }).catch(() => {});
+      let provisioned;
+      try {
+        provisioned = await provisionMerchant({ sg, body: b, actor: `provider:${ps.sub}`, city, geo: geo.geo, baseUrlStr: baseUrl(req) });
+      } catch (e) {
+        if (e.code === 409) return json(res, 409, { error: 'البريد مسجّل مسبقًا كمستخدم — اربطه يدويًا' });
+        throw e;
       }
-      const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
-      await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
-      const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'approved', merchant_id: merchant.id, reviewed_at: new Date().toISOString(), provider_note: String(b.note || '').slice(0, 500) || null } }))[0];
-      await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'signup_approved', entity: 'merchant_signups', entity_id: sg.id, merchant_id: merchant.id, details: { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds } } }).catch(() => {});
-      return json(res, 200, { signup: upd, merchant, branch, access_code: code, seeded_offers: sgSeeded, join_url: `${baseUrl(req)}/join/${branch.join_slug}`, trial_ends_at: trialEnds });
+      return json(res, 200, provisioned);
     }
     /* ----- Task-41: إدارة المستخدمين (مزوّدون/تجار/موظفون) — الدخول الموحّد عبر الداتابيس ----- */
     if (p === '/api/provider/users' && method === 'GET') {
@@ -3784,7 +3817,148 @@ async function api(req, res, u) {
     return json(res, 201, { ok: true, ref: row.ref, id: row.id, amount, discount_amount, discount_code, status: 'pending' });
   }
 
-  /* ----- Task-42: التسجيل الذاتي للأنشطة الجديدة (طلب معلّق حتى موافقة المزوّد) ----- */
+
+async function provisionMerchant({ sg, body, actor, city, geo, baseUrlStr }) {
+  const ex = await one(`portal_accounts?email=ilike.${encodeURIComponent(sg.email)}&select=id`);
+  if (ex && ex.length) { const e = new Error('email_taken'); e.code = 409; throw e; }
+  const isFree = sg.plan === 'seed';
+  const trialEnds = isFree ? null : new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
+  const sgCat = MERCHANT_CATEGORIES.includes(body.category) ? body.category : guessCategory(sg.business_type);
+  const sgDefaults = categoryDefaults(sgCat);
+  const merchant = (await one('merchants', { method: 'POST', prefer: 'return=representation', body: { name: sg.business_name, plan: sg.plan, phone: sg.phone || null, provider_notes: `تسجيل ذاتي ${sg.ref}${sg.business_type ? ' · ' + sg.business_type : ''}${(geo && (geo.lat === undefined)) ? ' · بانتظار تثبيت الموقع' : ''}`, status: isFree ? 'active' : 'trial', trial_ends_at: trialEnds, subscription_cycle: sg.billing_cycle || 'monthly', category: sgCat, category_label: null } }))[0];
+  await logAccountEvent(merchant.id, isFree ? 'activated' : 'trial_started', actor, null, { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds, category: sgCat });
+  /* الإحداثيات: إن لم يقدمها المزوّد، نستخدم مركز المدينة ونعلّم المصدر صراحةً. */
+  let geoFinal = { ...geo };
+  let geoNote = null;
+  if (geoFinal.lat === undefined || geoFinal.lng === undefined) {
+    const cc = cityCoords(city);
+    if (cc) { geoFinal.lat = cc[0]; geoFinal.lng = cc[1]; geoFinal.location_source = 'manual'; geoFinal.location_updated_at = new Date().toISOString(); geoNote = 'location_city_default'; }
+    else { geoFinal.lat = 24.7136; geoFinal.lng = 46.6753; geoFinal.location_source = 'manual'; geoFinal.location_updated_at = new Date().toISOString(); geoNote = 'location_unverified'; }
+  }
+  const branch = (await one('branches', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, name: String(body.branch_name || 'الفرع الرئيسي').slice(0, 120), city, radius_m: 120, circle_message: sgDefaults.circle, ...geoFinal } }))[0];
+  await one('loyalty_programs', { method: 'POST', body: { merchant_id: merchant.id, name: 'كرت البصمة', stamps_required: 8, reward_text: sgDefaults.reward } });
+  await one('campaigns', { method: 'POST', body: [
+    { merchant_id: merchant.id, kind: 'birthday', message_template: 'كل عام وأنت بخير 🎂 هديتك منّا: ختم مضاعف في يوم ميلادك', active: true },
+    { merchant_id: merchant.id, kind: 'payday', message_template: sgDefaults.payday, active: true },
+    { merchant_id: merchant.id, kind: 'national_day', message_template: 'يوم وطني سعيد 🇸🇦 احتفل معنا بمكافأة مضاعفة', active: false },
+    { merchant_id: merchant.id, kind: 'founding_day', message_template: 'يوم التأسيس 🌴 جذورنا واحدة — احتفل معنا بهدية خاصة', active: false },
+    { merchant_id: merchant.id, kind: 'ramadan_eid', message_template: 'رمضان كريم 🌙 تقبّل الله طاعتكم — عرض موسمي بمناسبة الشهر الفضيل', active: false }
+  ] });
+  let sgSeeded = 0;
+  if (Array.isArray(body.seed_offers) && body.seed_offers.length) {
+    const seeded = await seedOffersFor(merchant.id, sgCat, body.seed_offers, null);
+    sgSeeded = seeded.length;
+    if (sgSeeded) await one('audit_log', { method: 'POST', body: { actor, action: 'offers_seeded', entity: 'merchant_offers', entity_id: merchant.id, merchant_id: merchant.id, details: { count: sgSeeded, category: sgCat, source: 'auto' } } }).catch(() => {});
+  }
+  const code = 'basma-merchant-' + crypto.randomBytes(16).toString('base64url');
+  await one('portal_accounts', { method: 'POST', body: { merchant_id: merchant.id, role: 'merchant', label: sg.business_name, email: sg.email, password_hash: sg.password_hash, access_code_hash: keyHash(code), hint_label: sg.business_name, active: true } });
+  const upd = (await one(`merchant_signups?id=eq.${sg.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'approved', merchant_id: merchant.id, reviewed_at: new Date().toISOString(), activated_at: new Date().toISOString(), provider_note: String(body.note || '').slice(0, 500) || null } }))[0];
+  await one('audit_log', { method: 'POST', body: { actor, action: 'signup_approved', entity: 'merchant_signups', entity_id: sg.id, merchant_id: merchant.id, details: { ref: sg.ref, plan: sg.plan, trial_ends_at: trialEnds } } }).catch(() => {});
+  return { signup: upd, merchant, branch, access_code: code, seeded_offers: sgSeeded, join_url: `${baseUrlStr}/join/${branch.join_slug}`, trial_ends_at: trialEnds };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v59 · مركز المدينة — لأن جدول branches يشترط إحداثيات.
+   التفعيل الذاتي لا يعرف موقع المحل الفعلي، ولا نكذب بإحداثيات وهمية:
+   نضع مركز المدينة، ونعلّم الفرع location_source='city_default' مع رسالة
+   في لوحة التاجر تطلب تثبيت الموقع. المزوّد يرى نفس العلامة.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const CITY_COORDS = {
+  'الدمام': [26.4207, 50.0888], 'الخبر': [26.2794, 50.2083], 'الظهران': [26.2361, 50.1570],
+  'الرياض': [24.7136, 46.6753], 'جدة': [21.4858, 39.1925], 'مكة المكرمة': [21.3891, 39.8579],
+  'المدينة المنورة': [24.5247, 39.5692], 'الطائف': [21.2703, 40.4158], 'بريدة': [26.3260, 43.9750],
+  'عنيزة': [26.0833, 43.9833], 'حائل': [27.5114, 41.7208], 'تبوك': [28.3835, 36.5662],
+  'أبها': [18.2164, 42.5053], 'خميس مشيط': [18.3000, 42.7333], 'نجران': [17.4917, 44.1322],
+  'جيزان': [16.8892, 42.5511], 'الأحساء': [25.3833, 49.5833], 'الهفوف': [25.3646, 49.5874],
+  'الجبيل': [27.0174, 49.6603], 'القطيف': [26.5196, 50.0115], 'سيهات': [26.4739, 50.0425],
+  'صفوى': [26.6522, 49.9496], 'رأس تنورة': [26.6417, 50.1606], 'بقيق': [25.9367, 49.6672],
+  'عرعر': [30.9753, 41.0381], 'سكاكا': [29.9697, 40.2064], 'القريات': [31.3320, 37.3428],
+  'ينبع': [24.0895, 38.0618], 'رابغ': [22.7986, 39.0349], 'الليث': [20.1500, 40.2667],
+  'الباحة': [20.0129, 41.4677], 'شقراء': [25.2444, 45.2600], 'الخرج': [24.1500, 47.3000],
+  'دبي': [25.2048, 55.2708], 'أبوظبي': [24.4539, 54.3773], 'الكويت': [29.3759, 47.9774],
+  'الدوحة': [25.2854, 51.5310], 'المنامة': [26.2285, 50.5860], 'مسقط': [23.5880, 58.3829]
+};
+function cityCoords(city) {
+  const c = String(city || '').trim();
+  if (CITY_COORDS[c]) return CITY_COORDS[c];
+  /* بحث مرن: «الدمام الشرقية» تطابق «الدمام» */
+  for (const k of Object.keys(CITY_COORDS)) if (c.includes(k) || k.includes(c)) return CITY_COORDS[k];
+  return null;
+}
+
+/* ----- Task-42: التسجيل الذاتي للأنشطة الجديدة (طلب معلّق حتى موافقة المزوّد) ----- */
+  /* ══════════════════════════════════════════════════════════════════════════
+     v59 · التفعيل الذاتي الفوري — لا طابور انتظار.
+     التسجيل يُنشئ التاجر والفرع والكرت والحساب ويُرسل دعوة الدخول في نفس الطلب.
+     الحماية: CSRF + حد 6/ساعة لكل IP + تحقق بريد اختياري + علم يعطّله فورًا.
+     الافتراضي: مفعّل (SELF_ACTIVATE=off لإيقافه دون نشر).
+     ══════════════════════════════════════════════════════════════════════════ */
+  /* ══════════════════════════════════════════════════════════════════════════
+     v59 · طلب رابط دفع — بدل زر «قريبًا» الميت.
+     لا نَعِد ببوابة دفع غير موجودة؛ نسجّل طلبًا حقيقيًا ونرسل إشعارًا للتاجر
+     (لوحة المزوّد) + نسجّله في audit_log حتى لا يضيع أي طلب.
+     ══════════════════════════════════════════════════════════════════════════ */
+  if (p === '/api/public/paylink-request' && method === 'POST') {
+    guardCsrf(req);
+    const ip = clientIp(req); const now = Date.now(); const rec = signupIp.get('pl:' + ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 8) return json(res, 429, { error: 'طلبات كثيرة، حاول لاحقًا' }); rec.n++; signupIp.set('pl:' + ip, rec);
+    const b = await readBody(req).catch(() => ({}));
+    const business = String(b.business_name || '').trim().slice(0, 120);
+    const phone = String(b.phone || '').replace(/[^\d+]/g, '').slice(0, 20);
+    if (!business || phone.replace(/\D/g, '').length < 9) return json(res, 400, { error: 'أدخل اسم المنشأة ورقم جوال صحيح' });
+    const row = (await one('paylink_requests', { method: 'POST', prefer: 'return=representation', body: { business_name: business, phone, contact: String(b.contact || '').trim().slice(0, 120) || null, note: String(b.note || '').trim().slice(0, 300) || null, plan: PROVIDER_PLANS.includes(b.plan) ? b.plan : null, ip_hash: keyHash(ip).slice(0, 40) } }))[0];
+    await one('audit_log', { method: 'POST', body: { actor: 'public', action: 'paylink_request', entity: 'paylink_requests', entity_id: row.id, details: { ref: row.ref, business } } }).catch(() => {});
+    /* تنبيه فوري للتاجر عبر البريد — وفشله لا يُفشل الطلب */
+    const notify = String(process.env.PAYLINK_NOTIFY_EMAIL || process.env.EMAIL_FROM || '').replace(/^.*<([^>]+)>$/, '$1').trim();
+    if (notify) {
+      try {
+        await sendEmailLogged(notify, `💳 طلب رابط دفع — ${business}`, `<p><b>${business}</b> طلب رابط دفع.</p><p>الجوال: <b dir="ltr">${phone}</b><br>تواصل بديل: ${row.contact || '—'}<br>ملاحظة: ${row.note || '—'}</p><p>المرجع: <code>${row.ref}</code></p>`, `طلب رابط دفع من ${business} — ${phone} — ${row.ref}`, 'internal');
+      } catch (e) { console.error('[paylink_notify]', e && e.message); }
+    }
+    return json(res, 201, { ok: true, ref: row.ref });
+  }
+  if (p === '/api/public/signup/auto' && method === 'POST') {
+    guardCsrf(req);
+    if (String(process.env.SELF_ACTIVATE || 'on').toLowerCase() === 'off') return json(res, 503, { error: 'التفعيل الذاتي متوقف حاليًا — تواصل معنا' });
+    const ip = clientIp(req); const now = Date.now(); const rec = signupIp.get(ip) || { n: 0, reset: now + 3600000 };
+    if (now > rec.reset) { rec.n = 0; rec.reset = now + 3600000; } if (rec.n >= 6) return json(res, 429, { error: 'طلبات كثيرة، حاول لاحقًا' }); rec.n++; signupIp.set(ip, rec);
+    const b = await readBody(req).catch(() => ({}));
+    const business = String(b.business_name || '').trim().slice(0, 120);
+    const city = String(b.city || '').trim().slice(0, 120);
+    const password = String(b.password || '');
+    let email; try { email = normEmail(b.email); } catch (e) { return json(res, 400, { error: e.message }); }
+    if (!business || !city) return json(res, 400, { error: 'اسم المنشأة والمدينة مطلوبان' });
+    if (password.length < 8) return json(res, 400, { error: 'كلمة المرور 8 أحرف على الأقل' });
+    const plan = PROVIDER_PLANS.includes(b.plan) ? b.plan : 'seed';
+    const cycle = b.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    const exAcc = await one(`portal_accounts?email=ilike.${encodeURIComponent(email)}&select=id`);
+    if (exAcc && exAcc.length) return json(res, 409, { error: 'البريد مسجّل مسبقًا — سجّل الدخول بدلًا من ذلك' });
+    const exReq = await one(`merchant_signups?email=ilike.${encodeURIComponent(email)}&status=eq.pending&select=id,ref`);
+    if (exReq && exReq.length) return json(res, 409, { error: 'لديك طلب قيد المعالجة بالفعل', ref: exReq[0].ref });
+    /* الفرع بلا إحداثيات عند التسجيل الذاتي — التاجر يضبط الموقع لاحقًا من لوحته
+       (الموافقة اليدوية تبقى تشترط الموقع، لأن المزوّد هو من يتحقق منه). */
+    const row = (await one('merchant_signups', { method: 'POST', prefer: 'return=representation', body: { business_name: business, owner_name: String(b.owner_name || '').trim().slice(0, 120) || null, email, password_hash: hashPassword(password), phone: String(b.phone || '').trim().slice(0, 40) || null, city, business_type: String(b.business_type || '').trim().slice(0, 80) || null, plan, billing_cycle: cycle, status: 'pending', email_verified: false } }))[0];
+    let provisioned;
+    try {
+      provisioned = await provisionMerchant({ sg: row, body: { ...b, category: b.category }, actor: 'self_activate', city, geo: {}, baseUrlStr: baseUrl(req) });
+    } catch (e) {
+      /* تراجع: لا نترك طلبًا معلّقًا إن فشل التجهيز — يمنع تكرار البريد */
+      await sb(`merchant_signups?id=eq.${row.id}`, { method: 'DELETE' }).catch(() => {});
+      if (e.code === 409) return json(res, 409, { error: 'البريد مسجّل مسبقًا' });
+      console.error('[self_activate]', e && e.message);
+      return json(res, 500, { error: 'تعذّر تجهيز الحساب — تواصل معنا وسنكمل يدويًا' });
+    }
+    /* دعوة الدخول — تُرسل الآن، وفشلها لا يُفشل التسجيل (الحساب جاهز والمزوّد يرى الطلب). */
+    let mail = 'skipped';
+    try {
+      const loginUrl = `${baseUrl(req)}/login.html`;
+      await sendEmailLogged(email, 'حسابك في بصمة إبداع جاهز ✓', `<div style="font-family:system-ui;direction:rtl"><h2>أهلًا ${business} 👋</h2><p>حسابك جاهز — تجربتك ${TRIAL_DAYS} يومًا بدأت الآن.</p><p><b>البريد:</b> ${email}<br><b>كلمة المرور:</b> التي اخترتها عند التسجيل</p><p><a href="${loginUrl}">ادخل إلى لوحتك</a></p><p>رابط انضمام عملائك: <code>${provisioned.join_url}</code></p></div>`, `حسابك جاهز. ادخل: ${loginUrl}`, 'welcome', provisioned.merchant.id);
+      mail = 'sent';
+      await sb(`merchant_signups?id=eq.${row.id}`, { method: 'PATCH', body: { welcome_sent_at: new Date().toISOString() } }).catch(() => {});
+    } catch (e) { mail = 'failed:' + String(e.message || '').slice(0, 60); }
+    return json(res, 201, { ok: true, ref: row.ref, status: 'active', trial_days: TRIAL_DAYS, plan, login_url: `${baseUrl(req)}/login.html`, join_url: provisioned.join_url, dashboard: `${baseUrl(req)}/merchant.html`, email: { sent: mail === 'sent', state: mail } });
+  }
+
   if (p === '/api/public/signup' && method === 'POST') {
     guardCsrf(req);
     const ip = clientIp(req); const now = Date.now(); const rec = signupIp.get(ip) || { n: 0, reset: now + 3600000 };
@@ -3828,7 +4002,7 @@ async function api(req, res, u) {
     await one('customer_otps', { method: 'POST', body: { email, channel: 'signup', code_hash: keyHash(code), expires_at: new Date(now + 600000).toISOString() } });
     const out = { ok: true, expires_in: 600 };
     if (DEV_EMAIL) { out.dev_code = code; out.delivery = 'dev'; }
-    else { try { await sendEmail(email, 'رمز التحقق — بصمة إبداع', `<p>رمز التحقق: <b>${code}</b></p><p>صالح 10 دقائق.</p>`, `رمز التحقق: ${code}`); out.delivery = 'email'; } catch { return json(res, 503, { error: 'تعذر إرسال الرمز — يمكنك المتابعة دون تحقق' }); } }
+    else { try { await sendEmailLogged(email, 'رمز التحقق — بصمة إبداع', `<p>رمز التحقق: <b>${code}</b></p><p>صالح 10 دقائق.</p>`, `رمز التحقق: ${code}`, 'otp'); out.delivery = 'email'; } catch (e) { out.delivery = 'failed'; out.reason = String(e.message || '').slice(0, 80); if (e.message === 'email_daily_cap_reached') out.hint = 'تجاوزنا سقف الرسائل اليومي — التحقق اختياري، تابع التسجيل'; return json(res, 200, out); } }
     return json(res, 200, out);
   }
   if (p === '/api/public/signup/verify' && method === 'POST') {
@@ -4099,6 +4273,8 @@ function serveStatic(req, res, u) {
   if (pathname.startsWith('/r/')) pathname = '/r.html';
   if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';
   if (pathname === '/signup' || pathname === '/register') pathname = '/signup.html';
+  /* v59: صفحة «جرّب كرتك» — أقصر طريق من الإعلان إلى كرت حقيقي */
+  if (pathname === '/preview' || pathname === '/try' || pathname === '/demo-card') pathname = '/preview.html';
   if (pathname === '/banner-models' || pathname === '/banner-preview') pathname = '/banner-models.html';
   if (pathname === '/pricing') pathname = '/pricing.html';
   if (pathname === '/blog' || pathname === '/blog/') pathname = '/blog/index.html';

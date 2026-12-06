@@ -1,0 +1,104 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   v59 · صفحة «جرّب كرتك» — تخطيط عمودين، موبايل أولًا، بلا موارد خارجية
+   ══════════════════════════════════════════════════════════════════════════ */
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg,#F5F7FA);color:var(--ink,#123A2E);font-family:var(--font-body,"Segoe UI",Tahoma,Arial,sans-serif)}
+
+.pv-top{display:flex;align-items:center;gap:14px;padding:13px 20px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line,#E7EDF2);position:sticky;top:0;z-index:30}
+.pv-top .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.pv-top .brand span{display:flex;flex-direction:column;line-height:1.15}
+.pv-top .brand b{font-size:15px;color:var(--green,#135643)}
+.pv-top .brand small{font-size:9.5px;letter-spacing:.9px;color:var(--gold-deep,#C29538);font-weight:800}
+.pv-top nav{margin-inline-start:auto;display:flex;gap:16px}
+.pv-top nav a{font-size:13px;font-weight:700;color:#4A5A52;text-decoration:none}
+.pv-top nav a:hover{color:var(--green,#135643)}
+
+.pv-wrap{max-width:1100px;margin:0 auto;padding:34px 20px 60px;display:grid;grid-template-columns:1.06fr .94fr;gap:44px;align-items:start}
+
+/* ── النموذج ── */
+.kick{display:inline-block;font-size:11.5px;font-weight:900;color:#1B7A55;background:#E9F6EF;border:1px solid #CFE9DA;padding:5px 12px;border-radius:99px}
+.pv-form h1{font-family:var(--font-display,"Segoe UI",Tahoma,sans-serif);font-size:31px;line-height:1.28;margin:14px 0 8px;color:var(--dark,#0E4436)}
+.lede{color:#5E6B64;font-size:14.5px;margin:0 0 22px;line-height:1.7}
+
+.fld{display:block;margin-bottom:14px}
+.fld>span{display:block;font-size:12.5px;font-weight:800;color:#3F4F47;margin-bottom:6px}
+.fld>span em{font-style:normal;font-weight:600;color:#8C978F;font-size:11px}
+.fld input{width:100%;padding:12px 14px;border:1.5px solid #DDE4E0;border-radius:11px;font-family:inherit;font-size:15px;background:#fff;color:#123A2E;transition:border-color .15s,box-shadow .15s}
+.fld input:focus{outline:0;border-color:var(--green,#135643);box-shadow:0 0 0 3.5px rgba(19,86,67,.11)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+.pills{display:flex;flex-wrap:wrap;gap:7px}
+.pills button{font-family:inherit;font-size:12.5px;font-weight:700;padding:8px 12px;border-radius:99px;border:1.5px solid #DDE4E0;background:#fff;color:#51605A;cursor:pointer;transition:.14s}
+.pills button:hover{border-color:#9FC4B5}
+.pills button.on{background:var(--green,#135643);border-color:var(--green,#135643);color:#fff;box-shadow:0 4px 12px rgba(19,86,67,.22)}
+
+.start{margin-top:22px;padding:18px;border:1px solid var(--line,#E7EDF2);border-radius:16px;background:#fff;box-shadow:0 8px 26px rgba(14,68,54,.06)}
+.start h3{margin:0 0 14px;font-size:15px;color:var(--dark,#0E4436)}
+
+.go{display:block;width:100%;text-align:center;padding:14px;border:0;border-radius:12px;font-family:inherit;font-size:15px;font-weight:900;text-decoration:none;background:linear-gradient(100deg,#1A6B54,#0E4436);color:#fff;cursor:pointer;box-shadow:0 10px 24px rgba(14,68,54,.22);transition:.15s}
+.go:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 14px 30px rgba(14,68,54,.28)}
+.go:disabled{background:#D4DBD7;color:#8C978F;box-shadow:none;cursor:not-allowed}
+.ghost{display:block;width:100%;text-align:center;padding:12px;border-radius:12px;font-family:inherit;font-size:14px;font-weight:800;text-decoration:none;background:#fff;border:1.5px solid #DDE4E0;color:#3F4F47;margin-top:9px}
+
+.hint{font-size:11.5px;color:#8C978F;text-align:center;margin-top:9px;min-height:16px}
+.err{font-size:12.5px;color:#B4402F;text-align:center;margin-top:6px;min-height:16px;font-weight:700}
+.fine{font-size:11.5px;color:#98A29C;text-align:center;margin:11px 0 0;line-height:1.6}
+
+/* ── شاشة النجاح ── */
+.ok{background:#fff;border:1.5px solid #CFE9DA;border-radius:18px;padding:26px 22px;text-align:center;box-shadow:0 12px 34px rgba(14,68,54,.09)}
+.okic{width:56px;height:56px;border-radius:50%;background:#E9F6EF;color:#1B7A55;font-size:27px;font-weight:900;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+.ok h2{margin:0 0 6px;font-size:21px;color:var(--dark,#0E4436)}
+.okmail{font-size:13px;color:#5E6B64;margin:0 0 16px}
+.okrow{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#F7FAF8;border:1px solid #E9EFEB;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:12.5px}
+.okrow span{color:#6C7A74;font-weight:700}
+.okrow code{font-family:ui-monospace,monospace;font-size:11.5px;color:#0E4436;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58%}
+.okbtns{margin-top:14px}
+.formdone{display:none}
+
+/* ── الكرت الحيّ ── */
+.pv-card{position:sticky;top:84px}
+.phone-mini{background:#0E4436;border-radius:30px;padding:12px;box-shadow:0 22px 54px rgba(14,68,54,.24)}
+.pm-top{display:flex;justify-content:space-between;padding:4px 12px 10px;font-size:10.5px;color:rgba(255,255,255,.6);font-weight:700}
+.lcard{--c1:#1A6B54;--c2:#0B3529;--accent:#F2C46A;
+  border-radius:20px;padding:20px;color:#fff;position:relative;overflow:hidden;
+  background:linear-gradient(140deg,var(--c1) 0%,var(--c2) 100%);
+  box-shadow:0 10px 26px rgba(0,0,0,.2);min-height:230px;display:flex;flex-direction:column;transition:background .35s}
+.lcard::after{content:"";position:absolute;width:190px;height:190px;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--accent) 34%,transparent),transparent 70%);
+  top:-80px;inset-inline-start:-58px;pointer-events:none}
+.lc-top{display:flex;justify-content:space-between;align-items:flex-start;position:relative;z-index:2}
+.lc-cat{font-size:10px;font-weight:800;letter-spacing:.3px;background:rgba(255,255,255,.17);padding:4px 10px;border-radius:99px}
+.lc-ic{font-size:21px}
+.lcard h3{margin:14px 0 3px;font-size:21px;position:relative;z-index:2;word-break:break-word}
+.lc-reward{margin:0;font-size:12px;color:rgba(255,255,255,.78);position:relative;z-index:2}
+.lc-dots{display:flex;gap:5px;flex-wrap:wrap;margin-top:auto;padding-top:16px;position:relative;z-index:2}
+.lc-dots i{width:19px;height:19px;border-radius:50%;border:1.5px dashed rgba(255,255,255,.45);display:block}
+.lc-dots i.on{background:var(--accent);border:0;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.lc-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:11px;position:relative;z-index:2;color:rgba(255,255,255,.85)}
+.lc-brand{font-weight:800;letter-spacing:.4px;font-size:9.5px;color:rgba(255,255,255,.5)}
+
+.pm-join{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.13);border-radius:11px;padding:9px 12px;margin-top:11px}
+.pm-join span{font-size:11px;color:rgba(255,255,255,.62);font-weight:700}
+.pm-join code{font-family:ui-monospace,monospace;font-size:11.5px;color:#F2C46A;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.pm-actions{margin-top:10px}
+.dl{width:100%;font-family:inherit;font-size:12.5px;font-weight:800;padding:11px;border-radius:11px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;cursor:pointer;transition:.15s}
+.dl:hover{background:rgba(255,255,255,.18)}
+
+.pm-list{list-style:none;margin:14px 0 4px;padding:0 4px}
+.pm-list li{font-size:12px;color:rgba(255,255,255,.78);line-height:1.9;position:relative;padding-inline-start:18px}
+.pm-list li::before{content:"✓";position:absolute;inset-inline-start:0;color:#F2C46A;font-weight:900}
+.pm-list b{color:#fff}
+
+.pv-foot{max-width:1100px;margin:0 auto;padding:18px 20px 34px;display:flex;justify-content:space-between;gap:14px;font-size:12px;color:#8C978F;flex-wrap:wrap}
+.pv-foot a{color:#6C7A74;text-decoration:none;font-weight:700}
+.pv-foot a:hover{color:var(--green,#135643)}
+
+@media(max-width:900px){
+  .pv-wrap{grid-template-columns:1fr;gap:28px;padding-top:22px}
+  .pv-card{position:static;order:-1}
+  .phone-mini{max-width:400px;margin:0 auto}
+  .pv-form h1{font-size:25px}
+  .pm-list{display:none}
+}

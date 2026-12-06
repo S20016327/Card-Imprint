@@ -6,7 +6,7 @@
 <title>الباقات والدفع — بصمة إبداع</title>
 <meta name="description" content="اختر باقة بصمة إبداع وادفع عبر التحويل البنكي. قارن الميزات، وابدأ تجربة 14 يومًا مجانًا بلا بطاقة.">
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/skin.css?v=58">
+<link rel="stylesheet" href="/assets/css/skin.css?v=59">
 <style>
 :root{--green:#135643;--green2:#1A6B54;--dark:#0E4436;--gold:#E0A93B;--goldD:#C29538;--goldS:#FBF1DC;--bg:#F5F7FA;--card:#FFF;--ink:#1A2B33;--muted:#6B7C86;--line:#E7EDF2;--soft:#F4F8F6;--ok:#1A7A52;--okS:#EAF5EF;--blue:#2A6F97;--blueS:#EEF4F8}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -78,6 +78,8 @@ table.cmp .fname small{display:block;font-weight:400;color:var(--muted);font-siz
 .pm .badge{display:inline-block;font-size:10.5px;font-weight:800;border-radius:999px;padding:3px 11px;margin-top:8px}
 .pm .badge.on{background:var(--okS);color:var(--ok);border:1px solid #CDE6D8}
 .pm .badge.soon{background:var(--goldS);color:var(--goldD);border:1px solid #EAD9B4}
+.pm .badge.req{background:var(--green);color:#fff;border:1px solid var(--green);text-decoration:none;cursor:pointer;display:inline-block}
+.pm .badge.req:hover{background:var(--dark);border-color:var(--dark)}
 .pm.disabled{opacity:.6}
 /* checkout overlay */
 .overlay{position:fixed;inset:0;background:rgba(14,68,54,.5);backdrop-filter:blur(3px);z-index:50;display:none;align-items:flex-start;justify-content:center;padding:30px 16px;overflow-y:auto}
@@ -156,11 +158,11 @@ footer a{color:var(--green2);text-decoration:none;margin:0 8px}
 </section></div>
 
 <div class="wrap"><section class="blk">
- <div class="sec-head"><h2 class="disp">طرق الدفع</h2><p>نعتمد حاليًا التحويل البنكي المباشر — آمن وبلا وسطاء.</p></div>
+ <div class="sec-head"><h2 class="disp">طرق الدفع</h2><p>التحويل البنكي يعمل الآن. وللدفع بالبطاقة: نرسل لك رابط دفع آمن على جوالك خلال دقائق.</p></div>
  <div class="paymethods">
   <div class="pm active"><div class="ic">🏦</div><h4>تحويل بنكي</h4><p>حوّل إلى حسابنا وأرفق رقم الحوالة</p><span class="badge on">مفعّل الآن</span></div>
-  <div class="pm disabled"><div class="ic">💳</div><h4>مدى / بطاقات</h4><p>عبر بوابة دفع محلية</p><span class="badge soon">قريبًا</span></div>
-  <div class="pm disabled"><div class="ic"></div><h4>Apple Pay</h4><p>دفع سريع من جهازك</p><span class="badge soon">قريبًا</span></div>
+  <div class="pm"><div class="ic">💳</div><h4>مدى / بطاقات</h4><p>نرسل لك رابط دفع آمن على جوالك — ادفع من أي بنك</p><a class="badge req" href="#ckOverlay" onclick="openCheckout('__link__')">اطلب رابط دفع</a></div>
+  <div class="pm"><div class="ic"></div><h4>Apple Pay</h4><p>عبر رابط الدفع نفسه — بلمسة واحدة من آيفونك</p><a class="badge req" href="#ckOverlay" onclick="openCheckout('__link__')">اطلب رابط دفع</a></div>
  </div>
 </section></div>
 
@@ -186,6 +188,19 @@ footer a{color:var(--green2);text-decoration:none;margin:0 8px}
    <button class="submit" id="ckSubmit" onclick="submitPayment()">إرسال طلب الاشتراك</button>
    <div class="msg" id="ckMsg"></div>
   </div>
+  <!-- v59: طلب رابط دفع (بدل «قريبًا») — لا يعد بشيء غير موجود، ويُسجَّل طلب حقيقي -->
+  <div id="ckLinkReq" style="display:none">
+   <div class="mh"><h3 class="disp">اطلب رابط دفع آمن</h3><button class="x" onclick="closeCheckout()">×</button></div>
+   <div class="notice">💳 نرسل لك رابط دفع آمن على جوالك (مدى · فيزا · Apple Pay) خلال دقائق العمل. تُدفع الباقة نفسها بلا أي رسوم إضافية منّا.</div>
+   <div class="field"><label>اسم المنشأة *</label><input id="lrBusiness" maxlength="120" placeholder="مثال: كافيه الموج"></div>
+   <div class="field"><label>الجوال (واتساب) *</label><input id="lrPhone" maxlength="20" dir="ltr" placeholder="+9665xxxxxxxx" inputmode="tel"></div>
+   <div class="field"><label>وسيلة تواصل بديلة (اختياري)</label><input id="lrContact" maxlength="120" dir="ltr" placeholder="you@email.com"></div>
+   <div class="field"><label>ملاحظة (اختياري)</label><textarea id="lrNote" maxlength="300" placeholder="مثال: أبغى رابطًا سنويًا لباقة أثر"></textarea></div>
+   <button class="submit" id="lrSubmit" onclick="submitPayLinkRequest()">أرسل الطلب</button>
+   <div class="msg" id="lrMsg"></div>
+   <p style="font-size:11.5px;color:#8C978F;text-align:center;margin:10px 0 0">أو حوّل بنكيًا الآن من الخيار الأول إن كان أسرع لك.</p>
+  </div>
+
   <div id="ckSuccess" class="success" style="display:none">
    <div class="big">✅</div>
    <h3 class="disp">استُلم طلبك بنجاح</h3>
@@ -197,8 +212,8 @@ footer a{color:var(--green2);text-decoration:none;margin:0 8px}
 </div>
 
 <div id="toast" style="position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--dark);color:#fff;padding:11px 22px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .3s;z-index:60;pointer-events:none"></div>
-<script src="/assets/js/monitor.js?v=58"></script>
-<script src="/assets/js/analytics.js?v=58"></script>
+<script src="/assets/js/monitor.js?v=59"></script>
+<script src="/assets/js/analytics.js?v=59"></script>
 <script>
 var DATA=null, CYCLE='monthly', SELECTED=null, MERCHANT_ID=null, RECEIPT=null, DISCOUNT=null, LINK=null, LINK_TOKEN=null;
 var FEAT={customers:'دليل العملاء',custom_links:'روابط الكروت',circle_notifications:'الدائرة الذكية',wallet_passes:'كروت المحفظة',basic_reports:'تقارير أساسية',campaigns:'مناسبات تلقائية',ai_taste:'بصمة الذوق AI',pos_integrations:'ربط الكاشير',advanced_reports:'تحليلات متقدمة',api_access:'وصول API',team_roles:'أدوار الفريق',unlimited_branches:'فروع غير محدودة',custom_card_art:'تصميم الكرت المخصص'};
@@ -237,7 +252,33 @@ function renderCompare(){
  }).join('')+'</tbody>';
  t.innerHTML=head+body;
 }
+function openPayLink(){
+ document.getElementById('ckForm').style.display='none';
+ document.getElementById('ckLinkReq').style.display='block';
+ document.getElementById('ckSuccess').style.display='none';
+ document.getElementById('lrMsg').className='msg';document.getElementById('lrMsg').textContent='';
+ document.getElementById('ckOverlay').classList.add('show');document.body.style.overflow='hidden';
+ document.getElementById('lrBusiness').focus();
+ if(window.basmaAnalytics)window.basmaAnalytics.send('checkout_start',{plan:'paylink'});
+}
+function submitPayLinkRequest(){
+ var b=document.getElementById('lrBusiness').value.trim(), p=document.getElementById('lrPhone').value.trim();
+ var msg=document.getElementById('lrMsg'), btn=document.getElementById('lrSubmit');
+ if(!b||p.replace(/\D/g,'').length<9){msg.className='msg bad';msg.textContent='أدخل اسم المنشأة ورقم جوال صحيح';return;}
+ btn.disabled=true;btn.textContent='جارٍ الإرسال…';
+ fetch('/api/public/paylink-request',{method:'POST',headers:{'Content-Type':'application/json','X-Basma-Client':'portal'},body:JSON.stringify({business_name:b,phone:p,contact:document.getElementById('lrContact').value.trim(),note:document.getElementById('lrNote').value.trim()})})
+  .then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d}})})
+  .then(function(x){
+    if(!x.ok)throw new Error((x.d&&x.d.error)||'تعذّر الإرسال');
+    document.getElementById('ckLinkReq').style.display='none';
+    document.getElementById('ckSuccessRef').textContent=x.d.ref||'—';
+    document.getElementById('ckSuccess').style.display='block';
+    document.getElementById('ckSuccess').querySelector('p').textContent='وصلنا طلبك. سنرسل رابط الدفع على جوالك خلال دقائق العمل. احتفظ بالمرجع للمتابعة.';
+  })
+  .catch(function(e){msg.className='msg bad';msg.textContent=e.message;btn.disabled=false;btn.textContent='أرسل الطلب';});
+}
 function openCheckout(key){
+ if(key==='__link__'){return openPayLink();}
  if(window.basmaAnalytics)window.basmaAnalytics.send('checkout_start',{plan:key});
  if(LINK){key=LINK.plan;CYCLE=LINK.billing_cycle;}
  SELECTED=DATA.plans.find(function(p){return p.key===key});if(!SELECTED)return;

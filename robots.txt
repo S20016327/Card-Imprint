@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Allow: /pricing.html
+Allow: /preview.html
 Allow: /plans/
 Allow: /blog/
 Allow: /privacy.html
@@ -24,4 +25,4 @@ Disallow: /merchant.html
 Disallow: /app.html
 Disallow: /tools/
 
-Sitemap: https://basma-portal-imprint-cr.vercel.app/sitemap.xml
+Sitemap: https://imprint-cr.com/sitemap.xml
