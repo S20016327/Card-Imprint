@@ -340,7 +340,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v57.1';
+const APP_VERSION = 'v57.3';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -477,11 +477,11 @@ const push = (() => {
   const pub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
   const priv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
   const subject = String(process.env.VAPID_SUBJECT || 'mailto:hello@basmat-ibdaa.sa').trim();
-  let lib = null;
-  try { lib = require('web-push'); } catch { lib = null; }
+  let lib = null, libErr = null;
+  try { lib = require('web-push'); } catch (e) { lib = null; libErr = String((e && e.message) || e).slice(0, 160); console.error('[push] require failed:', libErr); }
   const enabled = !!(lib && pub && priv);
   if (enabled) { try { lib.setVapidDetails(subject, pub, priv); } catch (e) { console.error('[push] vapid', e && e.message); } }
-  return { lib, enabled, publicKey: pub };
+  return { lib, enabled, publicKey: pub, libErr };
 })();
 /* حالة الميزة للعميل — تُستخدم لإخفاء زر التنبيهات عند عدم التهيئة. */
 function pushConfig() {
@@ -492,7 +492,7 @@ function pushDiag() {
   return {
     has_pub: !!process.env.VAPID_PUBLIC_KEY, pub_len: String(process.env.VAPID_PUBLIC_KEY || '').length,
     has_priv: !!process.env.VAPID_PRIVATE_KEY, priv_len: String(process.env.VAPID_PRIVATE_KEY || '').length,
-    node_env: process.env.NODE_ENV || null, lib: !!push.lib, enabled: push.enabled,
+    node_env: process.env.NODE_ENV || null, lib: !!push.lib, lib_err: push.libErr || null, node: process.version, enabled: push.enabled,
     subject: String(process.env.VAPID_SUBJECT || '').slice(0, 40)
   };
 }
