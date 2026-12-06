@@ -338,7 +338,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -841,7 +841,18 @@ async function applyRedemption(mid, b, req) {
   const dup = await existingIdempotent(mid, 'redemptions', req, b);
   if (dup) return { status: 200, body: { ok: true, duplicate: true, customer: await customerRow(mid, row.id) } };
   if (row.stamps_count < row.stamps_required) return { status: 400, body: { error: 'الأختام غير مكتملة' } };
-  const r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
+  let r;
+  try {
+    r = await insertIdempotent(mid, 'redemptions', { merchant_id: mid, card_id: row.card_id, branch_id: b.branch_id || row.origin_branch_id, reward_text: row.reward_text, idempotency_key: b.idempotency_key }, req);
+  } catch (e) {
+    /* سباق: طلبان متزامنان على نفس الكرت — المشغّل يرفع insufficient_stamps للأول بعد
+       أن صفّر الثاني الرصيد. نُعيد رفضًا واضحًا بدل 500، ونعيد حالة الكرت الحالية. */
+    const msg = String((e && (e.details && e.details.message)) || (e && e.message) || '');
+    if (/insufficient_stamps/.test(msg)) {
+      return { status: 409, body: { error: 'تم استبدال المكافأة للتو — حدّث الشاشة', code: 'already_redeemed', customer: await customerRow(mid, row.id) } };
+    }
+    throw e;
+  }
   const after = await customerRow(mid, row.id);
   await syncWalletPass(mid, after);
   return { status: r.duplicate ? 200 : 201, body: { ok: true, duplicate: r.duplicate, customer: after } };
