@@ -527,6 +527,29 @@ html.js .reveal.in{opacity:1;transform:none}
 .trust-col .trust-pay{margin-top:6px}
 .trust-col .trust-note{margin-top:auto;padding-top:8px}
 
+
+/* ================= v65: دقّة الجوال ================= */
+@media (max-width:560px){
+  /* الشريط السفلي: مكانه أسفل الشاشة فعلًا (كان يطفو بـ16px ويغطي المحتوى) */
+  .dock-wrap{left:0;right:0;bottom:0;padding:0;border-radius:20px 20px 0 0}
+  .dock{border-radius:18px 18px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 30px rgba(10,38,50,.14)}
+  .dock-item .di-txt{font-size:10px}
+  /* مساحة كافية أسفل المحتوى حتى لا يغطيه الشريط */
+  body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
+  /* أهداف لمس مريحة (≥44px) */
+  .skin-btn{min-height:40px;min-width:40px;justify-content:center}
+  .hlogin{min-height:40px}
+  .linkbtn{min-height:44px;padding:10px 14px;display:inline-flex;align-items:center;border-radius:12px}
+  .galbar button{min-height:40px}
+  .footer a,footer a{min-height:40px;display:inline-flex;align-items:center}
+  /* الخطوط الدقيقة تصير مقروءة */
+  .galm p{font-size:15px}
+  .demo-note,.hint{font-size:12.5px}
+  /* منع ارتداد الأقسام العريضة */
+  .marquee{overflow:hidden}
+  .aurora span{filter:blur(48px);opacity:.4}
+}
+
 /* ================= v63: شريط تنقّل يليق بمتجر عالمي ================= */
 @media (min-width:561px){
   .dock-wrap{bottom:20px;padding:12px 6px 6px}
@@ -618,7 +641,7 @@ html.js .reveal.in{opacity:1;transform:none}
       <span><span class="bt">بصمة إبداع</span><span class="bs">IMPRINT CREATIVE</span></span>
     </a>
     <div class="hactions">
-      <button class="skin-btn" data-skin-btn title="تبديل التصميم">🎨 <span class="skin-lbl">فاتح</span></button>
+      <button class="skin-btn" data-skin-btn title="تبديل مظهر الموقع"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h1a3 3 0 0 0 3-3 9 9 0 0 0-8-8z"/><circle cx="8.5" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="15.5" cy="10" r="1"/></svg> <span class="skin-lbl">فاتح</span></button>
       <a class="hlogin" href="/signup" data-analytics="signup_start" style="background:#135643;color:#fff;border-color:#135643">سجّل نشاطك</a>
       <a class="hlogin" href="/login.html"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>دخول التاجر</a>
     </div>
@@ -643,7 +666,7 @@ html.js .reveal.in{opacity:1;transform:none}
         </div>
         <p class="cta-sub">اكتب اسم محلك وشوف كرتك بعلامتك — بلا تسجيل، بلا بطاقة، 14 يومًا.</p>
         <div class="cta-mini"><button class="linkbtn" type="button" onclick="showTab('dash')">أو اطّلع على لوحة التاجر</button></div>
-        <p class="hero-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none;vertical-align:-2px;margin-inline-end:4px;opacity:.85"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>خصوصية بموافقة صريحة (PDPL) · <b>ننادي مرة، لا نطارد</b> · إشعار واحد أسبوعيًا كحد أقصى</p>
+        <p class="hero-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none;vertical-align:-2px;margin-inline-end:4px;opacity:.85"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>موافقة صريحة (PDPL) · <b>إشعار واحد أسبوعيًا</b></p>
         <div class="hero-stats">
           <div class="hstat"><div class="n"><span data-count="3">0</span> ثوانٍ</div><div class="l">لإضافة الكرت</div></div>
           <div class="hstat"><div class="n"><span data-count="34">0</span><small>%</small></div><div class="l">معدل العودة خلال 30 يومًا</div></div>
@@ -657,7 +680,7 @@ html.js .reveal.in{opacity:1;transform:none}
         <div class="phone" id="heroPhone">
           <div class="notch"></div>
           <div class="screen lockbg">
-            <div class="clock"><div class="date">الخميس 26 نوفمبر</div><div class="time">9:41</div></div>
+            <div class="clock"><div class="date"></div><div class="time"></div></div>
             <div class="notif" style="cursor:default">
               <div class="nhead">
                 <svg viewBox="0 0 48 48"><g fill="none" stroke="#DAAD53" stroke-width="3.6" stroke-linecap="round"><path d="M9 33 A17 17 0 1 1 39 33"/><path d="M14.5 35 A11 11 0 1 1 33.5 35" stroke-dasharray="26 6 40"/><path d="M20 37 A5.5 5.5 0 1 1 28 37"/><path d="M24 25 L24 33"/></g><circle cx="37.5" cy="29" r="2.2" fill="#DAAD53"/></svg>
@@ -676,12 +699,12 @@ html.js .reveal.in{opacity:1;transform:none}
   <!-- شريط المحافظ -->
   <div class="marquee" aria-hidden="true">
     <div class="marquee-track" id="mqTrack">
-      <span class="mq-item"><span class="mi" style="background:#1428A0">🔵</span> Samsung Wallet</span>
-      <span class="mq-item"><span class="mi" style="background:#4285F4">🟢</span> Google Wallet</span>
-      <span class="mq-item"><span class="mi" style="background:#000"></span> Apple Wallet</span>
-      <span class="mq-item"><span class="mi" style="background:var(--green)">📶</span> NFC</span>
-      <span class="mq-item"><span class="mi" style="background:var(--gold-deep)">🔳</span> QR Code</span>
-      <span class="mq-item"><span class="mi" style="background:var(--green-2)">📍</span> الدائرة الذكية</span>
+      <span class="mq-item"><span class="mi" style="background:#1428A0">S</span> Samsung Wallet</span>
+      <span class="mq-item"><span class="mi" style="background:#4285F4">G</span> Google Wallet</span>
+      <span class="mq-item"><span class="mi" style="background:#000">A</span> Apple Wallet</span>
+      <span class="mq-item"><span class="mi" style="background:var(--green)">N</span> NFC</span>
+      <span class="mq-item"><span class="mi" style="background:var(--gold-deep)">Q</span> QR Code</span>
+      <span class="mq-item"><span class="mi" style="background:var(--green-2)">◉</span> الدائرة الذكية</span>
     </div>
   </div>
 
@@ -696,7 +719,7 @@ html.js .reveal.in{opacity:1;transform:none}
     </section>
 
     <section class="block" id="features">
-      <div class="sec-head reveal"><h2 class="sec">معرض المزايا</h2><p class="sub">كل بطاقة تفتح شرحًا موجزًا لما تعمل عليه فعلًا اليوم في المنصة — اختر التصنيف أو اضغط أي بطاقة.</p></div>
+      <div class="sec-head reveal"><h2 class="sec">معرض المزايا</h2><p class="sub">اضغط أي بطاقة لتعرف ما تفعله بالضبط.</p></div>
       <div class="galbar" id="galBar" role="group" aria-label="تصنيفات المزايا">
         <button type="button" data-f="all" aria-pressed="true">الكل</button>
         <button type="button" data-f="cards" aria-pressed="false">الكرت</button>
@@ -726,7 +749,7 @@ html.js .reveal.in{opacity:1;transform:none}
     </div>
 
     <section class="block" id="numbers">
-      <div class="sec-head reveal"><h2 class="sec">الأرقام تتكلم</h2><p class="sub">أرقام حيّة من المنصة تُحدَّث تلقائيًا، وحقائق منتج ثابتة — بلا مبالغة.</p></div>
+      <div class="sec-head reveal"><h2 class="sec">الأرقام تتكلم</h2><p class="sub">أرقام فعلية من المنصة.</p></div>
       <div class="nums reveal">
         <div class="num-tile live"><span class="num-badge"><i></i>حيّ</span><div class="num-val mono" data-count="0" data-stat="merchants">0</div><div class="num-lab">تجار نشطون</div></div>
         <div class="num-tile live"><span class="num-badge"><i></i>حيّ</span><div class="num-val mono" data-count="0" data-stat="cards">0</div><div class="num-lab">كرت فعّال</div></div>
@@ -764,11 +787,11 @@ html.js .reveal.in{opacity:1;transform:none}
           <p class="trust-note">الدفع حاليًا عبر <b>تحويل بنكي بفاتورة رسمية</b> وتُفعّل الباقة بعد تأكيد التحويل. بوابات مدى/Apple Pay قيد الربط — لن نعرض شعارًا لا يعمل.</p>
         </div>
       </div>
-      <p class="nums-note reveal">الأرقام الحيّة إجماليات فعلية من المنصة (تجار / كروت / أختام / مكافآت) وتُحدَّث كل دقيقة — لا أرقام تسويقية مُختلقة.</p>
+      <p class="nums-note reveal">تُحدَّث كل دقيقة.</p>
     </section>
 
     <section class="block" id="pricing">
-      <div class="sec-head reveal"><h2 class="sec">الباقات والأسعار</h2><p class="sub">كل الميزات والمقارنة والتجربة المجانية والدفع — في صفحة واحدة واضحة، بلا تشتت.</p></div>
+      <div class="sec-head reveal"><h2 class="sec">الباقات والأسعار</h2><p class="sub">كل شيء في صفحة واحدة.</p></div>
       <div class="reveal" style="max-width:700px;margin:0 auto;background:linear-gradient(135deg,#fff,#F4F8F6);border:1px solid #E7EDF2;border-radius:20px;padding:30px 26px;text-align:center;box-shadow:0 14px 40px rgba(19,86,67,.08)">
         <div style="display:flex;gap:9px;flex-wrap:wrap;justify-content:center;margin-bottom:16px">
           <span style="background:#fff;border:1px solid #E7EDF2;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700;color:#135643">بذرة · مجانًا</span>
@@ -807,20 +830,20 @@ html.js .reveal.in{opacity:1;transform:none}
         <div class="phone" id="simPhone"><div class="notch"></div><div id="simScreen" class="screen scanbg"></div></div>
       </div>
       <div>
-        <h2 class="sec" style="padding-top:26px">تجربة الزبون — سارة 👋</h2>
-        <p class="sub">عيشي الرحلة كاملة: من مسح الرمز إلى إشعار شاشة القفل.</p>
+        <h2 class="sec" style="padding-top:26px">تجربة الزبون</h2>
+        <p class="sub">من مسح الرمز إلى إشعار شاشة القفل.</p>
         <div class="chips" id="stepChips"></div>
 
         <div class="panel" id="scanPanel">
           <h3>1) عند الكاشير</h3>
-          <p class="hint">سارة طلبت قهوتها الأولى. على الكاشير استاند عليه رمز الكرت:</p>
+          <p class="hint">امسح الرمز الموضوع على الكاشير:</p>
           <div style="display:flex; justify-content:center; padding:12px 0" id="standQR"></div>
           <button class="btn bigaction" onclick="scanCard()">📷 امسح الرمز واحفظ الكرت</button>
         </div>
 
         <div class="panel">
           <h3>2) في الشارع — الدائرة الذكية</h3>
-          <p class="hint">اسحبي نقطة «سارة» نحو المحل (أو انقري أي مكان بالخريطة). عند دخول الدائرة الذهبية سينبض الجوال تلقائيًا.</p>
+          <p class="hint">حرّك نقطة الزبون نحو المحل؛ عند دخول الدائرة يظهر الكرت على شاشة القفل.</p>
           <div class="mapbox">
             <svg id="mapSvg" viewBox="0 0 360 300">
               <rect width="360" height="300" fill="#FBF8F1"/>
@@ -866,7 +889,7 @@ html.js .reveal.in{opacity:1;transform:none}
         <option value="الدمام — حي الشاطئ">فرع الدمام — حي الشاطئ</option>
         <option value="الخبر — العقربية">فرع الخبر — العقربية</option>
       </select>
-      <span class="demo-note">نموذج تجريبي · البيانات افتراضية وتتصل مباشرة بمحاكاة الزبون</span>
+      <span class="demo-note">نموذج توضيحي بالأرقام التجريبية</span>
     </div>
 
     <div class="kpis">
@@ -1070,7 +1093,7 @@ function renderPhone(){
   if(S.lockVisible){
     scr.className = 'screen lockbg';
     scr.innerHTML =
-      '<div class="clock"><div class="date">الخميس 26 نوفمبر</div><div class="time">9:41</div></div>' +
+      '<div class="clock"><div class="date"></div><div class="time"></div></div>' +
       '<div class="notif" onclick="openFromLock()">' +
         '<div class="nhead">' + PIN_MINI + '<span>محفظة الجوال</span><span class="when">الآن</span></div>' +
         '<div class="ntitle">كافيه الموج ☕ — كرت البصمة</div>' +
@@ -1478,5 +1501,19 @@ setInterval(renderFeed, 30000);
 <script src="/assets/js/monitor.js?v=60"></script>
 <script src="/assets/js/analytics.js?v=60"></script>
 <script src="/assets/js/promo.js?v=60"></script>
+<script>
+/* وقت وتاريخ حقيقيان في واجهة الجوال (بدل 9:41 / 26 نوفمبر الثابتة) */
+(function(){
+  function stamp(){
+    var d=new Date();
+    var time=(d.getHours()%12||12)+':'+('0'+d.getMinutes()).slice(-2);
+    var date=d.toLocaleDateString('ar-u-nu-latn',{weekday:'long',day:'numeric',month:'long'});
+    document.querySelectorAll('.clock .time').forEach(function(e){e.textContent=time;});
+    document.querySelectorAll('.clock .date').forEach(function(e){e.textContent=date;});
+  }
+  stamp(); setInterval(stamp,30000);
+  window.__phoneClock = stamp;
+})();
+</script>
 </body>
 </html>
