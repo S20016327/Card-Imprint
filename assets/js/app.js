@@ -2,10 +2,41 @@
 /* تطبيق العميل المعزول — جوال + OTP، محفظة كروت عبر المتاجر. عربي افتراضيًا / إنجليزي بزر، أرقام لاتينية دائمًا */
 let PHONE = null, EMAIL = null, CHANNEL = 'email', CARDS = [], CUR = null, WNAME = null, SCREEN = 'login';
 let CARD_FACE = null; /* بطاقة الوجهين — تُهدم وتُركّب من جديد عند كل فتح كرت */
-function show(s) { SCREEN = s; $$('.app-screen').forEach(x => x.classList.remove('active')); $('#screen-' + s).classList.add('active'); $('#appLogout').classList.toggle('hidden', s === 'login'); window.scrollTo(0, 0); }
+function show(s) { SCREEN = s; $$('.app-screen').forEach(x => x.classList.remove('active')); $('#screen-' + s).classList.add('active'); $('#appLogout').classList.toggle('hidden', s === 'login'); window.scrollTo(0, 0); if (window.__syncDock) window.__syncDock(); }
 function onLangChange() { if (SCREEN === 'wallet') renderWallet(WNAME); else if (SCREEN === 'card' && CUR) renderCard(CUR); }
+/* ===== v61: تفاعلات الشريط السفلي وسطر التنبيهات ===== */
+window.__syncDock = function(){ syncDock(); };
+function syncDock() {
+  const map = { wallet: 'wallet', card: 'wallet', offers: 'offers' };
+  document.querySelectorAll('#appDock .ad-item[data-go]').forEach(b => {
+    b.classList.toggle('active', map[SCREEN] === b.getAttribute('data-go'));
+  });
+  $('#appDock').classList.toggle('hidden', SCREEN === 'login');
+}
+$('#appDock').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  const go = b.getAttribute('data-go');
+  if (go === 'wallet') {
+    if (SCREEN === 'card' || SCREEN !== 'wallet') { renderWallet(WNAME); show('wallet'); }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (go === 'offers') {
+    if (SCREEN !== 'wallet') { renderWallet(WNAME); show('wallet'); }
+    requestAnimationFrame(() => {
+      const tgt = $('#offersSection') || document.querySelector('[data-offers]') || $('#walletList');
+      if (tgt) tgt.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  syncDock();
+});
+function bindWalletChrome() {
+  const pt = $('#pushToggle'), pl = $('#pushCard');
+  if (pt && pl && !pt.__b) { pt.__b = 1; pt.addEventListener('click', () => { const open = pl.classList.toggle('open'); pt.setAttribute('aria-expanded', open ? 'true' : 'false'); }); }
+  /* دخول من رابط الكرت: نُظهر «خروج» فقط عند وجود جلسة */
+  const lg = $('#appLogout'); if (lg) lg.classList.toggle('hidden', SCREEN === 'login');
+}
 async function boot() {
   applyLang(); bindLang(); if (window.BasmaWallet) BasmaWallet.registerSW();
+  bindWalletChrome();
   const qs = new URLSearchParams(location.search);
   if (qs.get('magic') && qs.get('email')) {
     try { await api('/api/customer/magic/verify', { method: 'POST', body: { token: qs.get('magic'), email: qs.get('email') } }); history.replaceState(null, '', '/app.html'); const r = await api('/api/customer/me'); CARDS = r.cards; WNAME = r.name; renderWallet(r.name); show('wallet'); toast(t('a.welcomeToast'), 'ok'); return; }
@@ -64,30 +95,41 @@ $('#appLogout').addEventListener('click', async () => { await api('/api/customer
 $('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); if (window.BasmaPush) BasmaPush.refresh(); });
 function renderWallet(name) {
   WNAME = name;
-  /* الترحيب بصاحب الكرت نفسه: اسمه + متاجره + عدد كروته — لا ترحيب عام */
+  /* ===== الترحيب بصاحب المحفظة: اسمه هو البطل، ثم متاجره وعدد كروته ===== */
   {
     const nm = String(name || '').trim();
+    const first = nm.split(/\s+/)[0] || '';
     const shops = [...new Set((CARDS || []).map(c => c.merchant_name).filter(Boolean))];
-    const greet = nm ? `${t('a.hi')} ${nm} 👋` : `${t('a.hi')} 👋`;
-    $('#wGreet').textContent = greet;
+    const greetEl = $('#wGreet');
+    if (greetEl) {
+      greetEl.innerHTML = nm
+        ? `أهلًا <span class="g-name">${esc(first)}</span> <span class="g-wave" aria-hidden="true">👋</span>`
+        : `${t('a.hi')} <span class="g-wave" aria-hidden="true">👋</span>`;
+      if (nm) greetEl.setAttribute('title', nm);
+    }
     const subEl = document.querySelector('.wallet-greet p');
     if (subEl) {
-      if (shops.length) {
-        const list = shops.slice(0, 3).join(' · ');
-        const many = CARDS.length;
-        subEl.textContent = many === 1 ? `كرتك جاهزة عند ${list}`
-          : many === 2 ? `لديك كرتان — عند ${list}${shops.length > 3 ? ' وغيرها' : ''}`
-          : `لديك ${many} كروت عند ${list}${shops.length > 3 ? ' وغيرها' : ''}`;
-      } else {
-        subEl.textContent = t('a.noCards').replace('<br>', ' ');
-      }
+      const n = (CARDS || []).length;
+      if (!nm) subEl.textContent = 'محفظتك جاهزة — أول كرت يصلك من متجر تتعامل معه.';
+      else if (!n) subEl.textContent = `محفظتك جاهزة يا ${first} — أول كرت يصلك من متجر تتعامل معه.`;
+      else if (n === 1) subEl.textContent = `كرتك جاهزة عند ${shops[0]} — بالتوفيق يا ${first}.`;
+      else if (n === 2) subEl.textContent = `لديك كرتان يا ${first}: ${shops.slice(0,2).join(' و')}.`;
+      else subEl.textContent = `لديك ${n} كروت يا ${first} — أحدثها من ${shops[0]}.`;
     }
-    /* اسم صاحب الكرت يظهر في الشريط العلوي وفي عنوان الصفحة */
-    const top = document.querySelector('#appUser, .app-user, #appName');
-    if (top && nm) top.textContent = nm;
-    if (nm) { try { document.title = `${greet.trim()} · بصمتي`; } catch (e) {} }
+    /* اسم صاحب المحفظة في عنوان التبويب فقط عند وجود اسم */
+    try { document.title = nm ? `محفظة ${first} · بصمة إبداع` : 'محفظة بصمة إبداع'; } catch (e) {}
+    /* مفتاح اللغة لا يُترجم الاسم */
+    document.querySelectorAll('.wallet-greet [data-i18n]').forEach(x => { if (nm) x.removeAttribute('data-i18n'); });
   }
-  if (!CARDS.length) { $('#walletList').innerHTML = '<div class="empty-wallet"><div class="big">💳</div>' + t('a.noCards') + '</div>'; return; }
+  if (!CARDS.length) {
+    $('#walletList').innerHTML = '<div class="empty-wallet">'
+      + '<div class="ecard" aria-hidden="true"></div>'
+      + '<div class="et">لا توجد كروت بعد</div>'
+      + '<div class="es">اطلب رابط كرتك من متجرك المفضّل — يصل الكرت إلى محفظة جوالك في ثوانٍ.<br>أو جرّب كرتك الآن لتشوف شكله بعلامتك.</div>'
+      + '<a class="ecta" href="/try">✨ جرّب كرتك الآن</a>'
+      + '</div>';
+    return;
+  }
   $('#walletList').innerHTML = CARDS.map(c => { const req = c.stamps_required || 8, cnt = Math.min(c.stamps_count || 0, req), pct = Math.round(cnt / req * 100); return '<button class="wcard" data-id="' + c.card_id + '"><div class="m">' + esc(c.merchant_name) + '</div><div class="sub">' + esc(c.branch_name || '') + (c.branch_city ? ' · ' + esc(c.branch_city) : '') + '</div><div class="row"><span class="cnt mono">' + cnt + '/' + req + '</span><div class="pbar"><i style="width:' + pct + '%"></i></div>' + tierBadge(c.tier) + '</div><div class="reward">' + esc(c.reward_text || '') + '</div></button>'; }).join('');
   $$('#walletList .wcard').forEach(b => b.addEventListener('click', () => openCard(b.dataset.id)));
 }
