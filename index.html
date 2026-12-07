@@ -168,6 +168,54 @@ html[data-skin="luxe"] .hero-logo{filter:drop-shadow(0 10px 26px rgba(146,104,20
 .hero h1{font-size:46px;line-height:1.32;color:var(--green);font-weight:800;letter-spacing:-.5px}
 .hero h1 em{font-style:normal;color:var(--gold-deep);position:relative;white-space:nowrap}
 .hero h1 em::after{content:'';position:absolute;inset-inline:0;bottom:6px;height:12px;background:linear-gradient(90deg,rgba(224,169,59,.4),rgba(224,169,59,.18));border-radius:6px;z-index:-1}
+/* ===== الدائرة المرسومة باليد حول عبارة العنوان (بلا مكتبات: SVG + CSS) ===== */
+.hero h1 .hand-underline{position:relative;color:var(--gold-deep);white-space:nowrap;display:inline-block}
+.hand-circle{position:absolute;inset:-9px -7px -4px -7px;width:calc(100% + 14px);height:calc(100% + 13px);pointer-events:none;overflow:visible}
+.hand-path{stroke-dasharray:1000;stroke-dashoffset:1000}
+.hand-underline.drawn .hand-path{animation:handDraw 1.25s ease-in-out forwards}
+@keyframes handDraw{from{stroke-dashoffset:1000}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.hand-path{stroke-dashoffset:0;animation:none!important}}
+@media (max-width:560px){
+  .hand-underline{white-space:normal}
+  .hand-circle{inset:-7px -5px -3px -5px;width:calc(100% + 10px);height:calc(100% + 10px)}
+  .hero h1{font-size:27px;line-height:1.45}
+}
+
+/* ===== معرض المزايا (شبكة + فلاتر + نافذة تفصيل) ===== */
+.galbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0 0 22px}
+.galbar button{border:1.5px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:700;font-family:var(--font-ui);cursor:pointer;transition:.2s}
+.galbar button:hover{border-color:var(--gold);color:var(--gold-deep)}
+.galbar button[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.gal-item{position:relative;text-align:start;border:1px solid var(--line);border-radius:20px;padding:0;overflow:hidden;background:var(--card);box-shadow:var(--shadow);cursor:pointer;transition:transform .28s,box-shadow .28s,border-color .28s;font-family:var(--font-ui);display:flex;flex-direction:column}
+.gal-item:hover{transform:translateY(-5px);box-shadow:var(--shadow-lg);border-color:#D9E6DE}
+.gal-item:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.gal-item .top{height:104px;display:grid;place-items:center;font-size:38px;position:relative;overflow:hidden}
+.gal-item .top::after{content:'';position:absolute;inset:auto -20px -40px -20px;height:70px;border-radius:50%;background:rgba(255,255,255,.35)}
+.gal-item .bd{padding:16px 18px 18px;display:flex;flex-direction:column;gap:6px;flex:1}
+.gal-item .cat{font-size:11px;font-weight:800;letter-spacing:.6px;color:var(--gold-deep)}
+.gal-item h3{font-size:16.5px;color:var(--green);margin:0}
+.gal-item p{font-size:13.5px;color:var(--muted);line-height:1.75;margin:0}
+.gal-item .more{margin-top:auto;padding-top:10px;font-size:12.5px;font-weight:800;color:var(--green);display:flex;align-items:center;gap:6px}
+.gal-item .more i{width:16px;height:16px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-style:normal;font-size:10px}
+.gal-item[hidden]{display:none}
+/* نافذة التفصيل */
+.galm{position:fixed;inset:0;z-index:120;display:none;place-items:center;padding:20px}
+.galm.open{display:grid}
+.galm .veil{position:absolute;inset:0;background:rgba(14,68,54,.55);backdrop-filter:blur(6px)}
+.galm .box{position:relative;background:var(--card);border-radius:24px;max-width:560px;width:100%;box-shadow:0 30px 80px rgba(14,68,54,.35);overflow:hidden;animation:galIn .3s ease}
+@keyframes galIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.galm .hero2{height:120px;display:grid;place-items:center;font-size:46px;position:relative}
+.galm .cnt{padding:22px 24px 26px}
+.galm .cat{font-size:11.5px;font-weight:800;letter-spacing:.6px;color:var(--gold-deep)}
+.galm h3{font-size:22px;color:var(--green);margin:6px 0 10px}
+.galm p{font-size:14.5px;color:#40525C;line-height:1.95;margin:0 0 10px}
+.galm ul{margin:6px 0 0;padding-inline-start:20px;font-size:13.5px;color:var(--muted);line-height:1.9}
+.galm .x{position:absolute;top:12px;inset-inline-end:12px;width:34px;height:34px;border-radius:50%;border:none;background:rgba(255,255,255,.9);color:var(--green);font-size:17px;cursor:pointer;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.12)}
+.galm .closebar{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+@media (max-width:900px){.gal{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.gal{grid-template-columns:1fr}.gal-item .top{height:88px}}
+
 .hero p.lead{font-size:18px;color:var(--muted);margin:18px 0 26px;max-width:560px}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
 .hero-note{margin-top:18px;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -441,7 +489,7 @@ html.js .reveal.in{opacity:1;transform:none}
           <div class="hero-names"><span class="ar">بصمة إبداع</span><span class="en">IMPRINT CREATIVE</span></div>
         </div>
         <div><span class="eyebrow"><span class="pulse-dot"></span> ولاء ذكي · بدون تطبيق · خصوصية أولًا</span></div>
-        <h1>خلّي محلك <em>ينادي على عميله</em> — بدون تطبيق، وبدون إعلان يومي.</h1>
+        <h1>خلّي محلك <span class="hand-underline">ينادي على عميله<svg class="hand-circle" viewBox="0 0 286 73" preserveAspectRatio="none" fill="none" aria-hidden="true"><path class="hand-path" d="M142.293 1C106.854 16.8908 6.08202 7.17705 1.23654 43.3756C-2.10604 68.3466 29.5633 73.2652 122.688 71.7518C215.814 70.2384 316.298 70.689 275.761 38.0785C230.14 1.37835 97.0503 24.4575 52.9384 1" stroke="#C29538" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span> — بدون تطبيق، وبدون إعلان يومي.</h1>
         <p class="lead">كرت ولاء رقمي في محفظة الجوال، وحول كل فرع «دائرة ذكية» غير مرئية. أول ما يقرب عميلك، يظهر كرتُه على شاشة القفل برسالتك التي تكتبها <b>مرة واحدة</b>.</p>
         <div class="cta">
           <button class="btn btn-spot btn-glow lg" onclick="showTab('customer')">جرّب تجربة الزبون 📱</button>
@@ -499,17 +547,35 @@ html.js .reveal.in{opacity:1;transform:none}
       </div>
     </section>
 
-    <section class="block">
-      <div class="sec-head reveal"><h2 class="sec">لماذا «بصمة إبداع»؟</h2><p class="sub">الفكرة مثبتة السوق — والابتكار في الطبقات فوقها.</p></div>
-      <div class="grid3 feat">
-        <div class="card reveal"><div class="ic">🧠</div><h3>بصمة الذوق</h3><p>ذكاء اصطناعي يتعلم مشروب الزبون ووقت زيارته، ويقترح رسالة تُشبهه: «V60 على وشك؟».</p></div>
-        <div class="card reveal"><div class="ic">🗓️</div><h3>مناسبات تلقائية</h3><p>يوم التأسيس، اليوم الوطني، رمضان والعيدان، يوم الراتب، عيد ميلاد الزبون — حملات تعمل بمفتاح واحد.</p></div>
-        <div class="card reveal"><div class="ic">👥</div><h3>تحديات جماعية</h3><p>«اجمعوا 50 بصمة والقهوة على الحساب» — الولاء يتحول لتسويق فيروسي، مع إهداء ختم لصديق.</p></div>
-        <div class="card reveal"><div class="ic">🧾</div><h3>تكامل محلي</h3><p>كاشير Foodics ومتاجر سلة وزد: الختم يُضاف من الفاتورة تلقائيًا، بلا تدخل الموظف.</p></div>
-        <div class="card reveal"><div class="ic">📍</div><h3>تحويل المارّة</h3><p>شاهد كم مارًّا دخل دائرتك وكم منهم دخل فعلًا — أول مقياس حقيقي لواجهة محلك.</p></div>
-        <div class="card reveal"><div class="ic">🔒</div><h3>خصوصية أولًا</h3><p>الموقع يُراقَب على جهاز الزبون لا في خوادمنا. موافقة صريحة، حد أسبوعي، وحذف فوري — توافق PDPL.</p></div>
+    <section class="block" id="features">
+      <div class="sec-head reveal"><h2 class="sec">معرض المزايا</h2><p class="sub">كل بطاقة تفتح شرحًا موجزًا لما تعمل عليه فعلًا اليوم في المنصة — اختر التصنيف أو اضغط أي بطاقة.</p></div>
+      <div class="galbar" id="galBar" role="group" aria-label="تصنيفات المزايا">
+        <button type="button" data-f="all" aria-pressed="true">الكل</button>
+        <button type="button" data-f="cards" aria-pressed="false">الكرت</button>
+        <button type="button" data-f="circle" aria-pressed="false">الدائرة</button>
+        <button type="button" data-f="data" aria-pressed="false">البيانات</button>
+        <button type="button" data-f="growth" aria-pressed="false">النمو</button>
+        <button type="button" data-f="ops" aria-pressed="false">التشغيل</button>
       </div>
+      <div class="gal" id="gal"></div>
     </section>
+
+    <div class="galm" id="galm" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="galmTitle">
+      <div class="veil" data-close="1"></div>
+      <div class="box">
+        <div class="hero2" id="galmHero">✦<button class="x" type="button" id="galmX" aria-label="إغلاق">✕</button></div>
+        <div class="cnt">
+          <div class="cat" id="galmCat"></div>
+          <h3 id="galmTitle"></h3>
+          <p id="galmBody"></p>
+          <ul id="galmList"></ul>
+          <div class="closebar">
+            <button class="btn ghost btn-spot" type="button" id="galmClose">إغلاق</button>
+            <a class="btn btn-spot btn-glow" href="#pricing" id="galmCta">شوف الباقات ←</a>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <section class="block" id="numbers">
       <div class="sec-head reveal"><h2 class="sec">الأرقام تتكلم</h2><p class="sub">أرقام حيّة من المنصة تُحدَّث تلقائيًا، وحقائق منتج ثابتة — بلا مبالغة.</p></div>
@@ -1109,6 +1175,108 @@ setInterval(renderFeed, 30000);
   els.forEach(function(e){io.observe(e);});
   /* عدّادات الـ hero خارج .reveal */
   document.querySelectorAll('.hero-stats [data-count]').forEach(animateCount);
+})();
+
+/* ================= الدائرة المرسومة حول عبارة العنوان ================= */
+(function(){
+  var el=document.querySelector('.hand-underline'); if(!el) return;
+  var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce){el.classList.add('drawn');return;}
+  setTimeout(function(){el.classList.add('drawn');},420);
+  el.addEventListener('mouseenter',function(){el.classList.remove('drawn');void el.offsetWidth;el.classList.add('drawn');});
+})();
+
+/* ================= معرض المزايا: فلاتر + نافذة تفصيل ================= */
+(function(){
+  var DATA=[
+    {k:'cards',cat:'الكرت',ic:'💳',t:'كرت في محفظة الجوال',bg:'linear-gradient(135deg,#E7F1EC,#CFE6DA)',s:'مسحة QR واحدة، والكرت يستقر في محفظة الجوال — بلا تطبيق ولا بطاقة تُفقد.',
+      d:'عميلك يمسح QR مرة واحدة، فينزل الكرت في Samsung Wallet أو Google Wallet خلال ثوانٍ — بلا تطبيق يتعبه ولا بطاقة بلاستيك تُفقد.',
+      l:['يعمل من المتصفح والمحفظة على أندرويد وiPhone','شعار متجرك وألوانه تظهر على الكرت','رابط كرت وQR جاهز للطباعة بمقاس A5 أو مربّع']},
+    {k:'cards',cat:'الكرت',ic:'🔗',t:'روابط كروت مخصصة',bg:'linear-gradient(135deg,#FBF1DC,#F3E0B8)',s:'رابط لعميل بعينه، مع تتبّع متى فُتح، وإمكانية الإلغاء أو التجديد.',
+      d:'أرسل كرتًا لعميل بعينه برابط واحد، وتابع متى فُتح. مناسب لعميل جديد تعرفه بالاسم، أو لمن نسي جواله.',
+      l:['رابط لكل عميل مع تتبّع الفتح','إلغاء أو تجديد الرابط بضغطة','يمكن إرساله عبر واتساب أو رسالة']},
+    {k:'cards',cat:'الكرت',ic:'🏅',t:'مستويات ومكافآت',bg:'linear-gradient(135deg,#FBF1DC,#EAD9B4)',s:'فضية ← ذهبية ← بلاتينية، ومكافأة فورية عند اكتمال الأختام.',
+      d:'فضية ← ذهبية ← بلاتينية حسب عدد البصمات، ومكافأة فورية عند اكتمال الأختام. والمكافأة تُستبدل عند الكاشير بلا ورق.',
+      l:['عدد الأختام والمكافأة تكتبها أنت','العميل يرى كم ختمًا بقي على وجه الكرت','سجل استبدال واضح يمنع التكرار']},
+    {k:'circle',cat:'الدائرة',ic:'📍',t:'الدائرة الذكية حول فرعك',bg:'linear-gradient(135deg,#E8F0FE,#CFE0FB)',s:'دائرة غير مرئية حول الفرع، تنادي كرتَك على شاشة القفل عند اقتراب عميلك.',
+      d:'دائرة غير مرئية نصف قطرها 50–300 متر حول الفرع. أول ما يقرب عميلك، يظهر كرتُه على شاشة القفل برسالتك التي كتبتها مرة واحدة.',
+      l:['أنت تحدد نصف القطر ونص الرسالة','حد أسبوعي وإسكات أوقات محددة تختارها','تعمل على جهاز العميل بموافقته الصريحة']},
+    {k:'circle',cat:'الدائرة',ic:'🔔',t:'تنبيه واحد… لا مطاردة',bg:'linear-gradient(135deg,#E7F1EC,#D3E8DD)',s:'قاعدة المنتج: نداء واحد أسبوعيًا كحد أقصى — لا إشعارات تُتعب عميلك.',
+      d:'قاعدة المنتج: ننادي مرة واحدة أسبوعيًا كحد أقصى. لا إشعارات متكررة تُتعب عميلك ولا تُحرق متجرك.',
+      l:['حد أسبوعي افتراضي لا يمكن تجاوزه','ساعات هادئة قابلة للضبط لكل فرع','إيقاف فوري من العميل في أي لحظة']},
+    {k:'circle',cat:'الدائرة',ic:'🚶',t:'تحويل المارّة',bg:'linear-gradient(135deg,#FDE8EF,#F7D3DF)',s:'كم مارًّا دخل دائرتك وكم منهم اشترى فعلًا — أول مقياس حقيقي لواجهة محلك.',
+      d:'تعرف كم مارًّا دخل دائرتك وكم منهم دخل فعلًا — أول مقياس حقيقي لواجهة محلك، بدل التخمين.',
+      l:['عدّاد دخول الدائرة لكل فرع','نسبة من دخل مقابل من اشترى','يظهر في التقارير الأسبوعية']},
+    {k:'data',cat:'البيانات',ic:'👥',t:'دليل العملاء',bg:'linear-gradient(135deg,#E7F1EC,#D8EAE1)',s:'ملف لكل عميل: زياراته، آخر ختم، مكافآته — بحث وفلاتر وتصدير.',
+      d:'ملف لكل عميل: عدد زياراته، آخر ختم، مكافآته، وتاريخ ميلاده إن أدخله. بحث وفلاتر وتصدير CSV.',
+      l:['بحث فوري بالاسم والجوال','تصدير CSV لتحليله خارج المنصة','حذف بيانات العميل عند طلبه (PDPL)']},
+    {k:'data',cat:'البيانات',ic:'🧠',t:'بصمة الذوق',bg:'linear-gradient(135deg,#F0EBFD,#DED2FA)',s:'تحليل نمط الزبون ورسالة مقترحة تُشبهه، لا رسالة عامة باردة.',
+      d:'تحليل نمط الزبون: ماذا يطلب غالبًا ومتى يزور، مع رسالة مقترحة تُشبهه — «V60 على وشك؟» بدل رسالة عامة باردة.',
+      l:['مقترح نصي جاهز لكل عميل','يعمل على بيانات متجرك أنت وحدك','لا يرسل شيئًا تلقائيًا بلا موافقتك']},
+    {k:'data',cat:'البيانات',ic:'📈',t:'تقارير ومؤشرات',bg:'linear-gradient(135deg,#E8F0FE,#D6E4FB)',s:'عملاء جدد، معدل عودة، أوقات ذروة، وأداء كل فرع — بأرقام متجرك.',
+      d:'لوحة واحدة: عملاء جدد، معدل العودة، أكثر الأوقات ازدحامًا، وأداء كل فرع — بأرقام من متجرك لا تقديرات.',
+      l:['نظرة أسبوعية تُقرأ في دقيقة','مقارنة الفروع عند التعدد','تقرير أسبوعي تلقائي على بريدك (باقة إبداع)']},
+    {k:'growth',cat:'النمو',ic:'🎁',t:'النمو الفيروسي',bg:'linear-gradient(135deg,#FBF1DC,#F0DDB4)',s:'إهداء ختم وتحديات جماعية تحوّل الولاء إلى تسويق بلا ميزانية إعلان.',
+      d:'إهداء ختم لصديق، وتحديات جماعية مثل «اجمعوا 50 بصمة والقهوة على الحساب» — الولاء يتحول إلى تسويق بلا ميزانية إعلان.',
+      l:['إهداء ختم بين الأصدقاء','تحديات جماعية بتاريخ انتهاء','لوحة متصدرين اختيارية للمتجر']},
+    {k:'growth',cat:'النمو',ic:'🗓️',t:'حملات المناسبات',bg:'linear-gradient(135deg,#E7F1EC,#CDE5D9)',s:'وطنية ودينية وشخصية (الميلاد والراتب) تعمل بمفتاح واحد.',
+      d:'يوم التأسيس، اليوم الوطني، رمضان والعيدان، يوم الراتب، وعيد ميلاد العميل — حملات جاهزة تعمل بمفتاح واحد.',
+      l:['مناسبات وطنية ودينية جاهزة','قالب رسالة لكل مناسبة','تشغيل أو إيقاف لكل حملة']},
+    {k:'growth',cat:'النمو',ic:'🛍️',t:'عروض وسوق مكافآت',bg:'linear-gradient(135deg,#FDE8EF,#F6D0DC)',s:'عرض دائم وعرض خاطف لساعات محدودة، يظهر على الكرت نفسه.',
+      d:'عروض تُعرض على الكرت نفسه، وعرض خاطف لساعات محدودة، ومكافأة مقترحة حسب ذوق العميل.',
+      l:['عرض عادي وعرض خاطف','يظهر داخل صفحة الكرت بلا تطبيق','صفر عمولة على المكافآت']},
+    {k:'ops',cat:'التشغيل',ic:'🧾',t:'تكامل الكاشير',bg:'linear-gradient(135deg,#E8F0FE,#D2E2FB)',s:'الختم من الفاتورة تلقائيًا عبر Foodics وسلة وزد — بلا تدخل الموظف.',
+      d:'Foodics وسلة وزد: الختم يُضاف من الفاتورة تلقائيًا بلا تدخل الموظف، بلا أخطاء نسخ ولا ختم مكرر.',
+      l:['ربط عبر مفاتيح API (باقة سلاسل)','ختم تلقائي عند إتمام الفاتورة','منع الختم المكرر لنفس العملية']},
+    {k:'ops',cat:'التشغيل',ic:'🙋',t:'أدوار الفريق',bg:'linear-gradient(135deg,#F0EBFD,#E0D4FA)',s:'صلاحيات منفصلة للكاشير والمدير، وسجل لكل إجراء.',
+      d:'صلاحيات منفصلة للكاشير والمدير: من يختم، ومن يستبدل المكافأة، ومن يرى التقارير. الحساب لا يُشارك بكلمة مرور واحدة.',
+      l:['دور كاشير بدل الوصول الكامل','سجل عمليات لكل إجراء','إيقاف أي حساب فورًا']},
+    {k:'ops',cat:'التشغيل',ic:'🔒',t:'خصوصية أولًا',bg:'linear-gradient(135deg,#E7F1EC,#D5E9DF)',s:'الموقع يُحسب على جهاز العميل، بموافقة صريحة وحذف فوري — متوافق مع PDPL.',
+      d:'الموقع يُحسب على جهاز العميل لا في خوادمنا. موافقة صريحة، حد أسبوعي، وحذف فوري عند الطلب — بما يتوافق مع PDPL.',
+      l:['موافقة صريحة قبل أي تنبيه','لا تخزين مسار تحرّك دائم','صفحة حذف بيانات منشورة']}
+  ];
+  var gal=document.getElementById('gal'),bar=document.getElementById('galBar'),m=document.getElementById('galm');
+  if(!gal||!bar) return;
+  gal.innerHTML=DATA.map(function(x,i){
+    return '<button class="gal-item" type="button" data-k="'+x.k+'" data-i="'+i+'" aria-label="تفاصيل: '+x.t+'">'
+      +'<span class="top" style="background:'+x.bg+'">'+x.ic+'</span>'
+      +'<span class="bd"><span class="cat">'+x.cat+'</span><h3>'+x.t+'</h3><p>'+x.s+'</p>'
+      +'<span class="more"><i>↗</i> تفاصيل</span></span></button>';
+  }).join('');
+  bar.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-f]'); if(!b) return;
+    var f=b.getAttribute('data-f');
+    [].forEach.call(bar.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+    [].forEach.call(gal.children,function(it){it.hidden=!(f==='all'||it.getAttribute('data-k')===f);});
+  });
+  var lastFocus=null;
+  function open(i){
+    var x=DATA[i]; if(!x) return;
+    document.getElementById('galmHero').style.background=x.bg;
+    document.getElementById('galmHero').firstChild.nodeValue=x.ic;
+    document.getElementById('galmCat').textContent=x.cat;
+    document.getElementById('galmTitle').textContent=x.t;
+    document.getElementById('galmBody').textContent=x.d;
+    document.getElementById('galmList').innerHTML=x.l.map(function(s){return '<li>'+s+'</li>';}).join('');
+    lastFocus=document.activeElement;
+    m.classList.add('open'); m.setAttribute('aria-hidden','false');
+    document.body.style.overflow='hidden';
+    document.getElementById('galmX').focus();
+  }
+  function close(){
+    m.classList.remove('open'); m.setAttribute('aria-hidden','true');
+    document.body.style.overflow='';
+    if(lastFocus&&lastFocus.focus) lastFocus.focus();
+  }
+  gal.addEventListener('click',function(e){
+    var b=e.target.closest('.gal-item'); if(!b) return;
+    open(parseInt(b.getAttribute('data-i'),10));
+  });
+  m.addEventListener('click',function(e){ if(e.target.hasAttribute('data-close')) close(); });
+  document.getElementById('galmX').addEventListener('click',close);
+  document.getElementById('galmClose').addEventListener('click',close);
+  document.getElementById('galmCta').addEventListener('click',close);
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&m.classList.contains('open')) close(); });
 })();
 
 /* ================= شريط المحافظ: تكرار للحلقة السلسة ================= */
