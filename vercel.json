@@ -10,6 +10,14 @@
       "dest": "/preview.html"
     },
     {
+      "src": "/en",
+      "dest": "/en.html"
+    },
+    {
+      "src": "/english",
+      "dest": "/en.html"
+    },
+    {
       "src": "/(.*)",
       "headers": {
         "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://*.openstreetmap.org https://*.supabase.co; frame-ancestors 'self' https://*.e2b.app; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
