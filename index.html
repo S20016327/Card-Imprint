@@ -144,6 +144,7 @@ body{padding-bottom:132px}
 @media (max-width:560px){body{padding-bottom:104px}}
 .dock{display:flex;align-items:flex-end;gap:10px;padding:10px 14px;background:color-mix(in srgb,var(--card) 93%,transparent);backdrop-filter:blur(22px) saturate(1.5);border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow-lg)}
 .dock-item{--s:1;--base:52px;position:relative;width:calc(var(--base)*var(--s));height:calc(var(--base)*var(--s));flex:none;display:flex;align-items:center;justify-content:center;border:none;background:transparent;border-radius:16px;transition:width .18s cubic-bezier(.2,.7,.3,1.2),height .18s cubic-bezier(.2,.7,.3,1.2),transform .18s;transform:translateY(calc((var(--s) - 1)*-10px));text-decoration:none;color:var(--ink)}
+.dock-item .di-txt{display:none}
 .dock-item .di-ic{width:calc(var(--base)*var(--s)*.86);height:calc(var(--base)*var(--s)*.86);display:flex;align-items:center;justify-content:center;border-radius:15px;font-size:calc(22px*var(--s));background:var(--soft);border:1px solid var(--line);box-shadow:0 4px 12px rgba(20,40,50,.1);transition:.18s}
 .dock-item.tab .di-ic{background:var(--card)}
 .dock-item.active .di-ic{background:linear-gradient(135deg,var(--green),var(--green-2));color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(19,86,67,.35)}
