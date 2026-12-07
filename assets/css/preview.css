@@ -102,3 +102,15 @@ body{margin:0;background:var(--bg,#F5F7FA);color:var(--ink,#123A2E);font-family:
   .pv-form h1{font-size:25px}
   .pm-list{display:none}
 }
+
+/* ===== v61: زرّ العودة + إبراز «جرّب كرتك» ===== */
+.pv-back{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:var(--green);font-weight:800;font-size:13.5px;background:#fff;border:1.5px solid var(--line);border-radius:999px;padding:8px 15px;box-shadow:0 4px 14px rgba(20,40,50,.06);transition:.2s}
+.pv-back:hover{border-color:var(--gold);color:var(--gold-deep);transform:translateY(-1px)}
+.pv-top nav{display:flex;align-items:center;gap:10px}
+.pv-lead-badge{display:inline-flex;gap:8px;align-items:center;background:#FBF1DC;border:1px solid #EAD9B4;color:#8A6A22;font-size:12px;font-weight:800;border-radius:999px;padding:6px 13px;margin-bottom:10px}
+@media (max-width:560px){.pv-top nav a:not(.pv-back){display:none}}
+
+/* v61: أيقونة الكرت في يمين البطاقة (RTL) — كانت تنزلق لليسار بسبب z-index/الترتيب */
+.lc-top{display:flex!important;flex-direction:row!important;justify-content:space-between;align-items:center;gap:10px}
+.lc-top .lc-cat{order:2}
+.lc-top .lc-ic{order:1;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18);font-size:19px;line-height:1}

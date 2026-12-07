@@ -102,7 +102,18 @@ header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 8
 .hactions{margin-inline-start:auto;display:flex;align-items:center;gap:9px}
 .skin-btn{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:700;transition:.2s}
 .skin-btn:hover{border-color:var(--gold);color:var(--gold-deep)}
-.hlogin{display:inline-flex;align-items:center;gap:6px;background:var(--green);color:#fff;border-radius:999px;padding:9px 18px;font-size:13.5px;font-weight:700;text-decoration:none;transition:.2s;box-shadow:0 6px 16px rgba(19,86,67,.22)}
+.hlogin{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--green);color:#fff;border-radius:999px;padding:9px 18px;font-size:13.5px;font-weight:700;text-decoration:none;transition:.2s;box-shadow:0 6px 16px rgba(19,86,67,.22);white-space:nowrap}
+@media (max-width:560px){
+  header .wrap.hrow{gap:8px;padding:10px 0}
+  .brand img{height:38px}
+  .brand > span{display:none}
+  .hlogin{padding:8px 12px;font-size:12px}
+  .skin-btn{padding:7px 11px;font-size:12px}
+  .skin-lbl{display:none}
+  .cta-sub{font-size:12.5px;line-height:1.85}
+  .cta{flex-direction:column;align-items:stretch;gap:10px}
+  .cta .btn{width:100%}
+}
 .hlogin:hover{background:var(--dark);transform:translateY(-1px)}
 
 /* ================= الأزرار (مستوحاة من hover.dev) ================= */
@@ -127,8 +138,11 @@ header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 8
 .btn-glow:hover{box-shadow:0 16px 44px rgba(19,86,67,.42)}
 
 /* ================= شريط التنقل العائم (macOS Dock) ================= */
-.dock-wrap{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:70;max-width:calc(100vw - 24px)}
-.dock{display:flex;align-items:flex-end;gap:10px;padding:10px 14px;background:color-mix(in srgb,var(--card) 72%,transparent);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow-lg)}
+.dock-wrap{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:70;max-width:calc(100vw - 20px);overflow-x:auto;overflow-y:visible;padding:10px 4px 4px;border-radius:30px;scrollbar-width:none}
+.dock-wrap::-webkit-scrollbar{display:none}
+body{padding-bottom:132px}
+@media (max-width:560px){body{padding-bottom:104px}}
+.dock{display:flex;align-items:flex-end;gap:10px;padding:10px 14px;background:color-mix(in srgb,var(--card) 93%,transparent);backdrop-filter:blur(22px) saturate(1.5);border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow-lg)}
 .dock-item{--s:1;--base:52px;position:relative;width:calc(var(--base)*var(--s));height:calc(var(--base)*var(--s));flex:none;display:flex;align-items:center;justify-content:center;border:none;background:transparent;border-radius:16px;transition:width .18s cubic-bezier(.2,.7,.3,1.2),height .18s cubic-bezier(.2,.7,.3,1.2),transform .18s;transform:translateY(calc((var(--s) - 1)*-10px));text-decoration:none;color:var(--ink)}
 .dock-item .di-ic{width:calc(var(--base)*var(--s)*.86);height:calc(var(--base)*var(--s)*.86);display:flex;align-items:center;justify-content:center;border-radius:15px;font-size:calc(22px*var(--s));background:var(--soft);border:1px solid var(--line);box-shadow:0 4px 12px rgba(20,40,50,.1);transition:.18s}
 .dock-item.tab .di-ic{background:var(--card)}
@@ -140,9 +154,22 @@ header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 8
 .dock-item:hover .di-lbl,.dock-item:focus-visible .di-lbl{opacity:1;transform:translateX(-50%) translateY(0)}
 .dock-item .di-dot{position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);width:4px;height:4px;border-radius:50%;background:var(--gold-deep);opacity:0;transition:.2s}
 .dock-item.active .di-dot{opacity:1}
-.dock-sep{width:1px;align-self:stretch;margin:6px 4px;background:var(--line)}
+.dock-sep{width:1.5px;align-self:stretch;margin:9px 5px;background:color-mix(in srgb,var(--ink) 16%,transparent);border-radius:2px}
 @media (pointer:coarse){.dock-item{--base:48px}.dock-item .di-lbl{display:none}}
-@media (max-width:560px){.dock{gap:6px;padding:8px 10px}.dock-item{--base:44px}}
+@media (max-width:560px){
+  .dock-wrap{left:10px;right:10px;transform:none;max-width:none;overflow:visible;padding:0}
+  .dock{width:100%;justify-content:space-between;gap:2px;padding:8px 6px 6px;border-radius:20px}
+  .dock-item{--base:44px;flex-direction:column;gap:3px;width:auto;min-width:56px;height:auto;transform:none;align-items:center}
+  .dock-item .di-ic{width:38px;height:38px;font-size:19px;border-radius:12px}
+  .dock-item .di-txt{display:block;font-size:9.5px;font-weight:800;color:var(--muted);line-height:1}
+  .dock-item.active .di-txt{color:var(--green)}
+  .dock-sep{display:none}
+  .dock-item .di-lbl{display:none}
+  .dock-item.nav-extra2{display:none}
+  .dock-item{min-width:0;flex:1}
+  .dock-item .di-ic{width:34px;height:34px;font-size:17px}
+  .dock-item .di-txt{font-size:9px}
+}
 
 /* =================Hero ================= */
 .view{display:none}
@@ -157,7 +184,8 @@ header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 8
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .hero{display:grid;grid-template-columns:1.1fr .9fr;gap:44px;align-items:center;padding:60px 0 46px;position:relative}
-.hero-brand{display:flex;align-items:center;gap:18px;margin-bottom:22px}
+.hero-brand{display:flex;align-items:center;gap:18px;margin-bottom:14px}
+.hero .hero-brand{display:none!important}
 .hero-mark{height:116px;width:auto;flex:none;filter:drop-shadow(0 12px 28px rgba(19,86,67,.22));animation:floaty 6s ease-in-out infinite}
 .hero-names .ar{display:block;font-family:var(--font-display);font-weight:800;font-size:36px;color:var(--green);line-height:1.2}
 .hero-names .en{display:block;font-size:13px;letter-spacing:5px;color:var(--gold-deep);font-weight:700;margin-top:5px}
@@ -398,6 +426,10 @@ footer.site-footer .foot-grid{display:flex;align-items:center;gap:20px;flex-wrap
 html.js .reveal{opacity:0;transform:translateY(26px);transition:opacity .6s ease,transform .6s ease}
 html.js .reveal.in{opacity:1;transform:none}
 
+@media (min-width:921px){
+  /* العلامة موجودة في الترويسة — نخفي الملصق المكرر من الهيرو */
+  .hero-brand{display:none}
+}
 @media (max-width:920px){
   .hero{grid-template-columns:1fr;padding-top:36px;text-align:center}
   .hero-brand{justify-content:center}.hero-logo{margin-inline:auto}
@@ -473,8 +505,8 @@ html.js .reveal.in{opacity:1;transform:none}
     </a>
     <div class="hactions">
       <button class="skin-btn" data-skin-btn title="تبديل التصميم">🎨 <span class="skin-lbl">فاتح</span></button>
-      <a class="hlogin" href="/signup" data-analytics="signup_start" style="background:#135643;color:#fff;border-color:#135643">✍️ سجّل نشاطك</a>
-      <a class="hlogin" href="/login.html">🖥️ دخول التاجر</a>
+      <a class="hlogin" href="/signup" data-analytics="signup_start" style="background:#135643;color:#fff;border-color:#135643">سجّل نشاطك</a>
+      <a class="hlogin" href="/login.html"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>دخول التاجر</a>
     </div>
   </div>
 </header>
@@ -492,10 +524,12 @@ html.js .reveal.in{opacity:1;transform:none}
         <h1>خلّي محلك <span class="hand-underline">ينادي على عميله<svg class="hand-circle" viewBox="0 0 286 73" preserveAspectRatio="none" fill="none" aria-hidden="true"><path class="hand-path" d="M142.293 1C106.854 16.8908 6.08202 7.17705 1.23654 43.3756C-2.10604 68.3466 29.5633 73.2652 122.688 71.7518C215.814 70.2384 316.298 70.689 275.761 38.0785C230.14 1.37835 97.0503 24.4575 52.9384 1" stroke="#C29538" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span> — بدون تطبيق، وبدون إعلان يومي.</h1>
         <p class="lead">كرت ولاء رقمي في محفظة الجوال، وحول كل فرع «دائرة ذكية» غير مرئية. أول ما يقرب عميلك، يظهر كرتُه على شاشة القفل برسالتك التي تكتبها <b>مرة واحدة</b>.</p>
         <div class="cta">
-          <button class="btn btn-spot btn-glow lg" onclick="showTab('customer')">جرّب تجربة الزبون 📱</button>
-          <button class="btn ghost btn-spot lg" onclick="showTab('dash')">شاهد لوحة التاجر 📊</button>
+          <a class="btn btn-spot btn-glow lg" href="/try" data-analytics="preview_start">✨ جرّب كرتك الآن — مجانًا</a>
+          <button class="btn ghost btn-spot lg" onclick="showTab('customer')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>شاهد تجربة الزبون</button>
         </div>
-        <p class="hero-note">🔒 خصوصية بموافقة صريحة (PDPL) · <b>ننادي مرة، لا نطارد</b> · إشعار واحد أسبوعيًا كحد أقصى</p>
+        <p class="cta-sub">اكتب اسم محلك وشوف كرتك بعلامتك — بلا تسجيل، بلا بطاقة، 14 يومًا.</p>
+        <div class="cta-mini"><button class="linkbtn" type="button" onclick="showTab('dash')">أو اطّلع على لوحة التاجر</button></div>
+        <p class="hero-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none;vertical-align:-2px;margin-inline-end:4px;opacity:.85"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>خصوصية بموافقة صريحة (PDPL) · <b>ننادي مرة، لا نطارد</b> · إشعار واحد أسبوعيًا كحد أقصى</p>
         <div class="hero-stats">
           <div class="hstat"><div class="n"><span data-count="3">0</span> ثوانٍ</div><div class="l">لإضافة الكرت</div></div>
           <div class="hstat"><div class="n"><span data-count="34">0</span><small>%</small></div><div class="l">معدل العودة خلال 30 يومًا</div></div>
@@ -1094,18 +1128,21 @@ setInterval(renderFeed, 30000);
     <button class="dock-item tab" data-tab="dash" onclick="showTab('dash')" aria-label="لوحة التاجر">
       <span class="di-ic">📊</span><span class="di-lbl">لوحة التاجر</span><span class="di-dot"></span>
     </button>
-    <a class="dock-item" href="/signup" data-analytics="signup_start" aria-label="سجّل نشاطك">
-      <span class="di-ic">✍️</span><span class="di-lbl">سجّل نشاطك</span>
+    <a class="dock-item" href="/try" data-analytics="preview_start" aria-label="جرّب كرتك مجانًا">
+      <span class="di-ic">✨</span><span class="di-lbl">جرّب كرتك</span><span class="di-txt">جرّب</span>
     </a>
-    <a class="dock-item" href="/pay" data-analytics="checkout_start" aria-label="الباقات والأسعار">
-      <span class="di-ic">🏷️</span><span class="di-lbl">الباقات</span>
+    <a class="dock-item nav-extra2" href="/signup" data-analytics="signup_start" aria-label="سجّل نشاطك">
+      <span class="di-ic">✍️</span><span class="di-lbl">سجّل نشاطك</span><span class="di-txt">سجّل</span>
+    </a>
+    <a class="dock-item nav-extra2" href="/pay" data-analytics="checkout_start" aria-label="الباقات والأسعار">
+      <span class="di-ic">🏷️</span><span class="di-lbl">الباقات</span><span class="di-txt">الباقات</span>
     </a>
     <span class="dock-sep" aria-hidden="true"></span>
     <a class="dock-item portal-app" href="/app" aria-label="محفظة العميل">
-      <span class="di-ic">👛</span><span class="di-lbl">محفظة العميل</span>
+      <span class="di-ic">👛</span><span class="di-lbl">محفظة العميل</span><span class="di-txt">كرتي</span>
     </a>
     <a class="dock-item portal-merchant" href="/login.html" aria-label="بوابة التاجر">
-      <span class="di-ic">🖥️</span><span class="di-lbl">بوابة التاجر</span>
+      <span class="di-ic">🖥️</span><span class="di-lbl">بوابة التاجر</span><span class="di-txt">لوحتي</span>
     </a>
   </nav>
 </div>
