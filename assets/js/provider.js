@@ -976,7 +976,7 @@ function renderSubsTable() {
   const rows = (SUBS && SUBS.rows) || [];
   if (!rows.length) { $('#subsBody').innerHTML = '<div class="empty">لا توجد اشتراكات في هذا التصنيف</div>'; return; }
   $('#subsBody').innerHTML = `<table class="data"><thead><tr>
-    <th>التاجر</th><th>الباقة</th><th>الحالة</th><th>التوقيت</th><th>المستحق</th><th>آخر تذكير</th><th>إجراءات</th></tr></thead><tbody>
+    <th>التاجر</th><th>الباقة</th><th>العملاء / السقف</th><th>الحالة</th><th>التوقيت</th><th>المستحق</th><th>آخر تذكير</th><th>إجراءات</th></tr></thead><tbody>
     ${rows.map(r => {
       const [st, kind] = SUB_STATE_AR[r.state] || [r.state, 'neutral'];
       let when = '—';
@@ -989,6 +989,7 @@ function renderSubsTable() {
       return `<tr>
         <td class="name">${esc(r.name)}<div class="mini">${esc(r.phone || '—')}</div></td>
         <td>${esc(r.plan_name || r.plan)}<div class="mini">${r.cycle === 'yearly' ? 'سنوي' : 'شهري'}</div></td>
+        <td class="mono" style="font-size:12.5px">${r.customers_used === null || r.customers_used === undefined ? '—' : `${r.customers_used}${r.customer_cap ? ' / ' + r.customer_cap : ''}`}${r.cap_hit ? '<div class="mini" style="color:#b0453b">اكتمل</div>' : ''}</td>
         <td>${badge(st, kind)}</td>
         <td class="mini">${esc(when)}</td>
         <td class="mono">${SARv(amount)}</td>

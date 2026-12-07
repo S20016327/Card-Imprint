@@ -956,7 +956,7 @@ const SUB_STATE_AR = {
   suspended: ['موقوفة', 'warn'], archived: ['مؤرشفة', 'neutral']
 };
 const FEAT_LABEL_AR = {
-  customers: 'عملاء غير محدودين', custom_links: 'روابط مخصصة', circle_notifications: 'الدائرة الذكية',
+  customers: 'عملاء بلا حدّ (50 في المجانية)', custom_links: 'روابط مخصصة', circle_notifications: 'الدائرة الذكية',
   wallet_passes: 'كرت في محفظة الجوال', basic_reports: 'تقارير أساسية', campaigns: 'حملات المناسبات',
   ai_taste: 'الذوق الذكي', pos_integrations: 'ربط الكاشير', advanced_reports: 'تقارير متقدمة',
   api_access: 'وصول API', team_roles: 'فريق وأدوار', unlimited_branches: 'فروع غير محدودة',
@@ -1015,6 +1015,16 @@ async function renderPlan() {
     ${b.last_payment ? `<div class="mini" style="margin-top:10px">آخر دفعة مؤكدة: ${esc(b.last_payment.ref || '')} · ${SAR(b.last_payment.amount)} · ${fmtDate(b.last_payment.confirmed_at)}</div>` : ''}
     <p class="mini" style="margin-top:12px">مهلة السماح ${b.grace_days || 3} أيام بعد الانتهاء — خلالها لا يتوقف شيء إطلاقًا. وبعدها يبقى كل عميل وكل ختم محفوظًا.</p>`;
 
+  const cap = b.capacity || {};
+  if (cap.cap) {
+    const pct = Math.min(100, Math.round((cap.used / cap.cap) * 100));
+    const barColor = cap.hit ? '#b0453b' : pct >= 80 ? '#c08a2a' : 'var(--green)';
+    $('#planCard').insertAdjacentHTML('beforeend', `<div style="margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:14px">
+      <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700"><span>عملاء الباقة المجانية</span><span class="mono">${cap.used} / ${cap.cap}</span></div>
+      <div style="height:8px;background:#eef1ee;border-radius:99px;margin:8px 0;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:${barColor}"></i></div>
+      <div class="mini">${cap.hit ? 'اكتمل العدد — عملاؤك الحاليون وكروتهم تعمل كما هي بلا أي تغيير. الترقية تفتح المجال لعملاء جدد.' : `متبقٍ ${cap.left} عميلًا قبل الحد. وبعد الحد: عملاؤك الحاليون يبقون كما هم بلا أي مساس.`}</div>
+    </div>`);
+  }
   renderUpgradeCard();
   $('#featureGrid').innerHTML = Object.keys(FEAT_ICON).map(k => { const on = !!FEATURES[k]; return `<div class="feature ${on ? '' : 'locked'}"><span class="ic">${FEAT_ICON[k]}</span><div><div class="t">${t('feat.' + k)}</div><div class="d">${t('feat.' + k + 'D')}</div></div><span class="lock">${on ? '✅' : '🔒'}</span></div>`; }).join('');
 }

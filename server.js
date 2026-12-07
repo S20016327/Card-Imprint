@@ -1418,6 +1418,22 @@ async function maybeRewardReferral(mid, customerId, cardId) {
 }
 
 /* إنشاء/إيجاد عميل + كرت لروابط الإهداء/الإحالة العامة (مثل التسجيل الذاتي) */
+/* ===== v61: سقف عملاء الباقة المجانية =====
+   المنطق في customer-cap.js (نقي ومُختبر)، وهنا الغلاف الذي يقرأ العدّ من قاعدة البيانات. */
+const capRule = require('./customer-cap.js');
+function freeCapOf() { return capRule.freeCapOf(); }
+function planHasCustomerCap(merchant) { return capRule.planHasCustomerCap(merchant); }
+async function customerCount(merchantId) {
+  const rows = await one(`customers?merchant_id=eq.${merchantId}&status=neq.deleted&select=id&limit=100000`).catch(() => []);
+  return (rows || []).length;
+}
+/* كم عميلًا متبقيًا قبل السقف (للعدّاد في البوابتين) */
+async function capInfo(merchant) {
+  const cap = planHasCustomerCap(merchant);
+  if (!cap) return { cap: null, used: null, left: null, hit: false };
+  const used = await customerCount(merchant.id);
+  return { cap, used, left: Math.max(0, cap - used), hit: used >= cap };
+}
 async function viralEnsureCard(mid, firstName, phone, email, source, birthday) {
   const bd = normBirthday(birthday); /* تاريخ الميلاد اختياري — يُجمع عند تسجيل العميل عبر الهدية/الإحالة */
   const merchant = await merchantOr404(mid);
@@ -1429,6 +1445,11 @@ async function viralEnsureCard(mid, firstName, phone, email, source, birthday) {
   let cust = null;
   if (phone_hash) { const ex = await one(`customers?merchant_id=eq.${mid}&phone_hash=eq.${phone_hash}&select=*`); cust = ex && ex[0]; }
   if (!cust && email) { const ex = await one(`customers?merchant_id=eq.${mid}&email=ilike.${encodeURIComponent(email)}&select=*`); cust = ex && ex[0]; }
+  /* v61: لا عميل جديد فوق سقف الباقة المجانية — والقائم يمرّ دائمًا */
+  if (!cust) {
+    const cap = planHasCustomerCap(merchant);
+    if (cap && (await customerCount(mid)) >= cap) { const e = new Error(`اكتمل عدد الكروت في الباقة المجانية (${cap}). يمكن لصاحب المتجر الترقية لفتح المجال.`); e.status = 409; e.code = 'cap_reached'; throw e; }
+  }
   let isNew = false;
   if (!cust) {
     isNew = true;
@@ -1838,7 +1859,8 @@ async function api(req, res, u) {
         pending_requests: pending || [],
         last_payment: (lastPaid || [])[0] || null,
         contact_whatsapp: process.env.SALES_WHATSAPP || null,
-        grace_days: subs.GRACE_DAYS
+        grace_days: subs.GRACE_DAYS,
+        capacity: await capInfo(merchant).catch(() => ({ cap: null, used: null, left: null, hit: false }))
       });
     }
     if (p === '/api/merchant/upgrade/request' && method === 'POST') {
@@ -2092,6 +2114,16 @@ async function api(req, res, u) {
       const programs = await scoped(mid, `loyalty_programs?merchant_id=eq.${mid}&select=id&order=created_at.asc&limit=1`);
       if (!programs.length) return json(res, 400, { error: 'لا يوجد برنامج ولاء' });
       const origin_branch_id = b.origin_branch_id || null;
+      /* v61: سقف عملاء الباقة المجانية — يخصّ العملاء الجدد فقط، ولا يمسّ عميلًا قائمًا */
+      {
+        const mch = await merchantOr404(mid);
+        const cap = planHasCustomerCap(mch);
+        if (cap) {
+          const used = await customerCount(mid);
+          if (used >= cap) return json(res, 409, { code: 'cap_reached', cap, used,
+            error: `اكتمل عدد العملاء في الباقة المجانية (${cap}). الترقية تفتح المجال فورًا، وعملاؤك الحاليون يعملون كما هم.` });
+        }
+      }
       const cust = (await scoped(mid, 'customers', { method: 'POST', prefer: 'return=representation', body: {
         merchant_id: mid, first_name, phone, email, phone_hash, origin_branch_id,
         favorite_item: b.favorite_item || null, birthday: normBirthday(b.birthday),
@@ -2807,6 +2839,18 @@ async function api(req, res, u) {
           last_reminder: null
         };
       });
+      /* v61: استخدم/السقف لكل تاجر في نفس الاستدعاء (استعلام واحد للجميع) */
+      const capsActive = freeCapOf();
+      const custRows = capsActive ? ((await one('customers?select=merchant_id,status&status=neq.deleted&limit=100000').catch(() => [])) || []) : [];
+      const custByM = {};
+      for (const c of custRows) custByM[c.merchant_id] = (custByM[c.merchant_id] || 0) + 1;
+      const byId = {};
+      for (const mm of ms) byId[mm.id] = mm;
+      for (const r of rows) {
+        /* نفس قاعدة البوابة: السقف يخصّ من لا اشتراك مدفوع ساريًا (مجانية أو منتهية) */
+        const cap = planHasCustomerCap(byId[r.id]) || null;
+        r.customer_cap = cap; r.customers_used = custByM[r.id] ?? 0; r.cap_hit = !!(cap && r.customers_used >= cap);
+      }
       const reminders = (await one('subscription_reminders?select=merchant_id,stage,sent_at,channel&order=sent_at.desc&limit=500').catch(() => [])) || [];
       const byM = {}; for (const r of reminders) { if (!byM[r.merchant_id]) byM[r.merchant_id] = r; }
       for (const r of rows) { const x = byM[r.id]; if (x) { r.last_reminder = { stage: x.stage, at: x.sent_at, channel: x.channel }; r.reminder_stage = Math.max(r.reminder_stage || 0, stageIndex(x.stage)); } }
@@ -4413,7 +4457,10 @@ function cityCoords(city) {
     const merchant = await merchantOr404(branch.merchant_id); if (merchant.status === 'suspended') return json(res, 403, { error: 'المتجر غير متاح حاليًا' });
     const programs = await one(`loyalty_programs?merchant_id=eq.${merchant.id}&select=*&order=created_at.asc&limit=1`);
     const program = programs[0] || null;
-    if (method === 'GET') return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, address: branch.address || null, lat: branch.lat, lng: branch.lng, circle_message: branch.circle_message, logo_url: branch.logo_url || null }, program });
+    if (method === 'GET') {
+      const cinfo = await capInfo(merchant).catch(() => ({ cap: null, used: null, left: null, hit: false }));
+      return json(res, 200, { merchant: publicMerchant(merchant), branch: { id: branch.id, name: branch.name, city: branch.city, address: branch.address || null, lat: branch.lat, lng: branch.lng, circle_message: branch.circle_message, logo_url: branch.logo_url || null }, program, capacity: cinfo });
+    }
     if (method === 'POST') {
       guardCsrf(req); const b = await readBody(req); const first_name = String(b.first_name || '').trim().slice(0, 80); if (!first_name) return json(res, 400, { error: 'الاسم مطلوب' });
       const phone = normPhone(b.phone); const email = normEmail(b.email);
@@ -4422,6 +4469,20 @@ function cityCoords(city) {
       let cust = null;
       if (phone_hash) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&phone_hash=eq.${phone_hash}&select=*`); cust = ex && ex[0]; }
       if (!cust && email) { const ex = await one(`customers?merchant_id=eq.${merchant.id}&email=ilike.${encodeURIComponent(email)}&select=*`); cust = ex && ex[0]; }
+      /* v61: السقف يخصّ الجديد فقط — من عنده كرت سابق يدخل دائمًا ولو امتلأ العدد. */
+      if (!cust) {
+        const cap = planHasCustomerCap(merchant);
+        if (cap) {
+          const used = await customerCount(merchant.id);
+          if (used >= cap) {
+            return json(res, 409, {
+              error: `اكتمل عدد الكروت في هذه الباقة (${cap} عميلًا). صاحب المتجر يستطيع الترقية لفتح المجال — كرتك السابق (إن وُجد) يعمل دائمًا.`,
+              code: 'cap_reached', cap, used,
+              merchant: publicMerchant(merchant)
+            });
+          }
+        }
+      }
       const birthday = normBirthday(b.birthday);
       if (!cust) {
         cust = (await one('customers', { method: 'POST', prefer: 'return=representation', body: { merchant_id: merchant.id, first_name, phone, email, phone_hash, origin_branch_id: branch.id, birthday, location_consent: !!b.location_consent, push_consent: !!b.location_consent, contact_consent: !!b.contact_consent, source: 'self_signup', status: 'invited' } }))[0];

@@ -64,7 +64,29 @@ $('#appLogout').addEventListener('click', async () => { await api('/api/customer
 $('#cardBack').addEventListener('click', () => { renderWallet(WNAME); show('wallet'); if (window.BasmaPush) BasmaPush.refresh(); });
 function renderWallet(name) {
   WNAME = name;
-  $('#wGreet').textContent = t('a.hi') + ' ' + (name || '👋');
+  /* الترحيب بصاحب الكرت نفسه: اسمه + متاجره + عدد كروته — لا ترحيب عام */
+  {
+    const nm = String(name || '').trim();
+    const shops = [...new Set((CARDS || []).map(c => c.merchant_name).filter(Boolean))];
+    const greet = nm ? `${t('a.hi')} ${nm} 👋` : `${t('a.hi')} 👋`;
+    $('#wGreet').textContent = greet;
+    const subEl = document.querySelector('.wallet-greet p');
+    if (subEl) {
+      if (shops.length) {
+        const list = shops.slice(0, 3).join(' · ');
+        const many = CARDS.length;
+        subEl.textContent = many === 1 ? `كرتك جاهزة عند ${list}`
+          : many === 2 ? `لديك كرتان — عند ${list}${shops.length > 3 ? ' وغيرها' : ''}`
+          : `لديك ${many} كروت عند ${list}${shops.length > 3 ? ' وغيرها' : ''}`;
+      } else {
+        subEl.textContent = t('a.noCards').replace('<br>', ' ');
+      }
+    }
+    /* اسم صاحب الكرت يظهر في الشريط العلوي وفي عنوان الصفحة */
+    const top = document.querySelector('#appUser, .app-user, #appName');
+    if (top && nm) top.textContent = nm;
+    if (nm) { try { document.title = `${greet.trim()} · بصمتي`; } catch (e) {} }
+  }
   if (!CARDS.length) { $('#walletList').innerHTML = '<div class="empty-wallet"><div class="big">💳</div>' + t('a.noCards') + '</div>'; return; }
   $('#walletList').innerHTML = CARDS.map(c => { const req = c.stamps_required || 8, cnt = Math.min(c.stamps_count || 0, req), pct = Math.round(cnt / req * 100); return '<button class="wcard" data-id="' + c.card_id + '"><div class="m">' + esc(c.merchant_name) + '</div><div class="sub">' + esc(c.branch_name || '') + (c.branch_city ? ' · ' + esc(c.branch_city) : '') + '</div><div class="row"><span class="cnt mono">' + cnt + '/' + req + '</span><div class="pbar"><i style="width:' + pct + '%"></i></div>' + tierBadge(c.tier) + '</div><div class="reward">' + esc(c.reward_text || '') + '</div></button>'; }).join('');
   $$('#walletList .wcard').forEach(b => b.addEventListener('click', () => openCard(b.dataset.id)));

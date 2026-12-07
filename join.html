@@ -73,7 +73,15 @@ async function load() {
   try {
     JOIN = await api(`/api/public/join/${slug}`);
     renderJoin();
-    $('#jLoading').classList.add('hidden'); $('#jForm').classList.remove('hidden');
+    const cap = JOIN.capacity || {};
+    if (cap.hit) {
+      /* لا نُخفي النموذج فقط — نشرح بلطف وبدون إحراج للتاجر */
+      $('#jForm').classList.add('hidden');
+      $('#jAlert').innerHTML = `<div class="alert warn">🤍 وصلنا إلى الحد الأقصى للكروت في هذه الباقة (${cap.cap} عميلًا).<br>إن كان لديك كرت سابق فافتحه من رابطك المعتاد — ما زال يعمل كما هو.<br><span class="mini">صاحب المتجر يستطيع رفع الحدّ بترقية الباقة.</span></div>`;
+    }
+    $('#jLoading').classList.add('hidden');
+    /* v61: عند بلوغ السقف لا نُظهر النموذج أصلًا (كان يُعاد إظهاره سهوًا) */
+    if (!cap.hit) $('#jForm').classList.remove('hidden');
   } catch (e) { $('#jLoading').classList.add('hidden'); $('#jAlert').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
 }
 $('#jForm').addEventListener('submit', async e => {

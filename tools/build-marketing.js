@@ -13,7 +13,7 @@ const PLANS = {
   seed:   { ar: 'بذرة', en: 'Seed',   m: 0,   y: 0,    branches: '1',  hot: false, tag_ar: 'للانطلاق المجاني', tag_en: 'Free to start',
     desc_ar: 'ابدأ مجانًا بكرت ولاء رقمي في محفظة الجوال ودائرة ذكية حول فرعك — بلا تطبيق وبلا بطاقة.',
     desc_en: 'Start free with a digital loyalty card in the mobile wallet and a smart circle around your branch — no app, no card.',
-    hi_ar: ['كرت ولاء في محفظة الجوال (Google / Samsung)', 'عملاء غير محدودين', 'الدائرة الذكية حول فرعك', 'روابط كروت مخصصة', 'فرع واحد'],
+    hi_ar: ['كرت ولاء في محفظة الجوال (Google / Samsung)', 'حتى 50 عميلًا (قابل للرفع بالترقية)', 'الدائرة الذكية حول فرعك', 'روابط كروت مخصصة', 'فرع واحد'],
     hi_en: ['Loyalty card in the mobile wallet (Google / Samsung)', 'Unlimited customers', 'Smart circle around your branch', 'Custom card links', 'One branch'] },
   athar:  { ar: 'أثر', en: 'Athar',  m: 149, y: 1490, branches: '3',  hot: false, tag_ar: 'للمتاجر النامية', tag_en: 'For growing stores',
     desc_ar: 'كل مزايا بذرة + تقارير أساسية وحتى 3 فروع — افهم زياراتك ووسّع حضورك.',
@@ -34,7 +34,7 @@ const PLANS = {
 const ORDER = ['seed', 'athar', 'ibdaa', 'chains'];
 
 const FEATURES = [
-  { ar: 'عملاء غير محدودين', en: 'Unlimited customers', k: 'customers' },
+  { ar: 'عدد العملاء', en: 'Customers', k: 'customers' },
   { ar: 'كرت محفظة الجوال', en: 'Mobile wallet card', k: 'wallet_passes' },
   { ar: 'الدائرة الذكية', en: 'Smart circle', k: 'circle_notifications' },
   { ar: 'روابط مخصصة', en: 'Custom links', k: 'custom_links' },
