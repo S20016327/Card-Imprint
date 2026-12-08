@@ -110,7 +110,24 @@
       <section class="page active" id="page-overview">
         <!-- ═══ v68: قيادة الاشتراكات والإيرادات ═══ -->
         <style>
-          .rev-hero{background:linear-gradient(135deg,#0E4436,#1A6B54 70%,#227c62);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;position:relative;overflow:hidden}
+          .rev-watch{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.watch-card{position:relative;display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid #e6e0d6;border-inline-start:4px solid #9aa7b5;border-radius:14px;padding:12px 14px;transition:transform .15s ease, box-shadow .15s ease}
+.watch-card:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(18,22,31,.08)}
+.watch-card.bad{border-inline-start-color:#c0392b}
+.watch-card.warn{border-inline-start-color:#c08a2b}
+.watch-card.ok{border-inline-start-color:#1c7a57}
+.wc-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wc-ico{font-size:16px}
+.wc-n{font-size:26px;line-height:1.1;font-weight:800;color:#12161f}
+.wc-t{font-size:13px;font-weight:700;margin-top:2px;color:#1d2a36}
+.wc-s{font-size:11.5px;color:#6b7684;line-height:1.6;margin-top:2px}
+.wc-go{display:inline-block;margin-top:6px;font-size:11.5px;font-weight:700;color:#0f3d2e;text-decoration:none;border-bottom:1px dashed #b9c6bd}
+@media(max-width:1050px){.rev-watch{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.rev-watch{grid-template-columns:1fr}.wc-n{font-size:22px}}
+.btn.tiny{padding:4px 9px;font-size:11.5px;border-radius:8px;line-height:1.5}
+          table.data td .btn.tiny{display:inline-block;white-space:nowrap;min-width:64px;text-align:center}
+          table.data td:last-child{white-space:nowrap}
+.rev-hero{background:linear-gradient(135deg,#0E4436,#1A6B54 70%,#227c62);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;position:relative;overflow:hidden}
           .rev-hero::after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(242,196,106,.28),transparent 70%);inset-inline-start:-70px;top:-120px;pointer-events:none}
           .rev-hero .rt{font-size:13px;opacity:.8;font-weight:700}
           .rev-hero .rv{font-size:34px;font-weight:900;letter-spacing:-1px;line-height:1.15;margin:2px 0 6px}
@@ -139,7 +156,7 @@
           .pill-x.ok{background:#eaf7f0;color:#137a4b}.pill-x.warn{background:#fdf6e6;color:#8a6a22}.pill-x.bad{background:#fdeceb;color:#b4232a}.pill-x.info{background:#eef0fa;color:#3f4a7a}
         </style>
 
-        <div class="rev-hero">
+      <div class="rev-hero">
           <div class="rt" data-i18n="rev.mrrLabel">الإيراد الشهري المتكرر (عقود سارية فقط)</div>
           <div class="rv"><span id="revMrr" class="mono-x">—</span> <span style="font-size:16px;font-weight:700;opacity:.85">ر.س</span></div>
           <div class="rs" data-i18n="rev.heroSub">التوقع = مجموع الاشتراكات السارية فعليًا فقط. لا يدخل فيه التجريبي ولا المنتهي ولا من لم يدفع. الأرقام مشتقة من بيانات المنصة الآن، لا تقديرات.</div>
@@ -150,6 +167,9 @@
             <div class="rg"><b class="mono-x" id="revPending">—</b><span data-i18n="rev.pendingPay">طلب دفع معلّق</span></div>
           </div>
         </div>
+
+        <div id="revDataErr"></div>
+        <div id="revWatch" class="rev-watch"></div>
 
         <div class="card" style="margin-bottom:16px">
           <div class="hd"><h3>🔁 <span data-i18n="rev.lifeTitle">دورة حياة الاشتراك — التجربة ١٤ يومًا ثم ٣ أيام سماح</span></h3></div>
@@ -464,7 +484,7 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
 <script src="/assets/js/console.js?v=68b"></script>
 <script src="/assets/js/cardface.js?v=60"></script>
 <script src="/assets/js/geo.js?v=60"></script>
-<script src="/assets/js/provider.js?v=68b"></script>
+<script src="/assets/js/provider.js?v=69b"></script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

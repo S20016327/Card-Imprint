@@ -791,6 +791,66 @@ const STATE_META = {
 };
 function stPill(s) { const m = STATE_META[s] || { label: s, cls: 'neutral' }; return `<span class="pill-x ${m.cls}">${esc(m.label)}</span>`; }
 function fmtShort(d) { return d ? new Date(d).toLocaleDateString(dateLoc(), { month: 'short', day: 'numeric' }) : '—'; }
+
+/* ═══ v69: «انتبه لي» — ثلاث بطاقات تنفيذية أعلى اللوحة:
+   ١) منتهٍ ولم يدفع  ٢) تجربة تنتهي خلال ٧ أيام  ٣) عقد ساري ينتهي خلال ١٤ يومًا. ═══ */
+function renderWatch(r) {
+  const box = $('#revWatch');
+  if (!box) return;
+  const T = r.totals || {};
+  const cards = [
+    { n: (r.overdue || []).length, icon: '⛔', title: 'منتهٍ ولم يدفع', sub: 'أوقف الميزات المدفوعة — البيانات سليمة', tone: 'bad', href: '#revOverdue' },
+    { n: (r.trials_ending || []).length, icon: '⏳', title: 'تجربة تنتهي خلال ٧ أيام', sub: `فترة السماح ${num(r.grace_days)} أيام بعدها`, tone: 'warn', href: '#revTrials' },
+    { n: T.renewals_14d || 0, icon: '🔁', title: 'عقد ساري ينتهي خلال ١٤ يومًا', sub: 'جدّده قبل الانقطاع', tone: 'ok', href: '#revRenewals' }
+  ];
+  box.innerHTML = cards.map(c => `
+    <a class="watch-card ${c.tone}" href="${c.href}" data-jump>
+      <div class="wc-top"><span class="wc-ico">${c.icon}</span><b class="wc-n">${num(c.n)}</b></div>
+      <div class="wc-t">${esc(c.title)}</div>
+      <div class="wc-s">${esc(c.sub)}</div>
+      <span class="wc-go">عرض ↓</span>
+    </a>`).join('')
+    + `<div class="watch-card neutral"><div class="wc-top"><span class="wc-ico">📨</span><b class="wc-n">${num((T.pending_requests || 0))}</b></div>
+        <div class="wc-t">طلب دفع معلّق</div><div class="wc-s">لم يُؤكَّد بعد — لن يدخل الإيراد قبل التأكيد</div>
+        <a class="wc-go" href="#subs" data-goto="subs">فتح الاشتراكات ←</a></div>`;
+  box.querySelectorAll('[data-jump]').forEach(a => a.addEventListener('click', ev => {
+    ev.preventDefault(); const el = $(a.getAttribute('href')); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
+  const go = box.querySelector('[data-goto]'); if (go) go.addEventListener('click', ev => { ev.preventDefault(); location.hash = '#subs'; showPage('subs'); });
+}
+/* تنفيذ الإجراءات من الجداول: تذكير فوري أو تمديد عقد */
+function bindRevActions() {
+  const root = $('#page-overview');
+  if (!root || root.__revBound) return; root.__revBound = true;
+  root.addEventListener('click', async ev => {
+    const rem = ev.target.closest('[data-remind]'), ren = ev.target.closest('[data-renew]');
+    if (!rem && !ren) return;
+    ev.preventDefault();
+    const btn = rem || ren;
+    const id = btn.dataset.remind || btn.dataset.renew;
+    btn.disabled = true; const old = btn.textContent;
+    try {
+      if (rem) {
+        btn.textContent = '…يُرسل';
+        const stage = await (async () => {
+          const rw = await api('/api/provider/revenue');
+          const row = (rw.rows || []).find(x => x.id === id);
+          if (!row) return 'expired_1';
+          return row.state === 'trial' ? (row.days_left <= 1 ? 'trial_1' : 'trial_7') : row.days_since <= 2 ? 'expired_1' : row.days_since <= 8 ? 'expired_7' : 'expired_14';
+        })();
+        const out = await api('/api/provider/reminders/send', { method: 'POST', body: { merchant_id: id, stage, channel: 'email' } });
+        toast(out.email === 'sent' ? 'أُرسل التذكير بالبريد ✅' : (out.email ? `البريد: ${out.email}` : 'لم يُرسل — راجع بريد التاجر'), out.email === 'sent' ? 'ok' : 'warn');
+        if (out.whatsapp_link) window.__lastWa = out.whatsapp_link;
+      } else {
+        btn.textContent = '…يُمدّد';
+        const days = Number(btn.dataset.days || 30);
+        const out = await api('/api/provider/merchants/renew', { method: 'POST', body: { merchant_id: id, days, from: 'end' } });
+        toast(`مُدّد العقد ${num(out.days)} يومًا — ينتهي ${fmtShort(out.ends)}`, 'ok');
+      }
+    } catch (e) { toast(e.message || 'تعذّر التنفيذ', 'bad'); }
+    finally { btn.disabled = false; btn.textContent = old; await loadRevenue().catch(() => {}); }
+  });
+}
 async function loadRevenue() {
   let r;
   try { r = await api('/api/provider/revenue'); }
@@ -799,6 +859,10 @@ async function loadRevenue() {
     ['revFunnel','revMonths','revOverdue','revTrials','revReminders','revRenewals'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = `<div class="mini">${esc(e.message || 'تعذّر التحميل')}</div>`; });
     return;
   }
+  if (r.data_error) {
+    const box = $('#revDataErr');
+    if (box) box.innerHTML = `<div class="alert bad">⚠️ تعذّر قراءة بعض البيانات (${esc(r.data_error)}) — الأرقام أدناه ناقصة وليست صفرًا حقيقيًا.</div>`;
+  } else { const box = $('#revDataErr'); if (box) box.innerHTML = ''; }
   const T = r.totals, S = T.by_state || {};
   const set = (id, v) => { const el = $('#' + id); if (el) el.textContent = v; };
   set('revMrr', num(T.mrr)); set('revForecast', num(T.forecast)); set('revCollected', num(T.collected_total));
@@ -829,12 +893,12 @@ async function loadRevenue() {
 
   /* منتهٍ ولم يدفع */
   $('#revOverdue').innerHTML = (r.overdue || []).length
-    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>منذ</th><th>قيمة شهرية</th></tr></thead><tbody>${r.overdue.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_since)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td></tr>`).join('')}</tbody></table></div>`
+    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>منذ</th><th>قيمة شهرية</th><th>إجراء</th></tr></thead><tbody>${r.overdue.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_since)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td><td style="white-space:nowrap;min-width:150px"><button class="btn tiny ghost" data-remind="${x.id}" data-stage="expired">✉ تذكير</button> <button class="btn tiny" data-renew="${x.id}" data-days="30">＋ ٣٠ يومًا</button></td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty" style="padding:14px 0">✅ لا أحد متأخر بلا دفع الآن</div>`;
 
   /* تجارب تنتهي قريبًا */
   $('#revTrials').innerHTML = (r.trials_ending || []).length
-    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتبقى</th><th>تنتهي</th></tr></thead><tbody>${r.trials_ending.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mini">${fmtShort(x.ends_at)}</td></tr>`).join('')}</tbody></table></div>`
+    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتبقى</th><th>تنتهي</th><th>إجراء</th></tr></thead><tbody>${r.trials_ending.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mini">${fmtShort(x.ends_at)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty" style="padding:14px 0">لا تجارب تنتهي خلال ٧ أيام</div>`;
 
   /* جدول التنبيهات */
@@ -857,7 +921,7 @@ async function loadRevenue() {
     neBox.innerHTML = noEnd.length
       ? `<div class="alert warn" style="align-items:flex-start"><div style="font-size:18px">⚠️</div><div style="flex:1;min-width:200px"><b style="display:block;margin-bottom:3px">${num(noEnd.length)} حساب «نشط» بلا تاريخ انتهاء مسجّل — غير محسوب في الإيراد</b>
          <span style="font-size:12.5px;line-height:1.7">حساب نشط بلا تاريخ انتهاء ولا دفعة مؤكدة لا يدخل في التوقع، لأن مدته غير معروفة. اضبط تاريخ الانتهاء من بيانات التاجر ليظهر رقمه الفعلي.</span>
-         <div class="mini" style="margin-top:6px">${noEnd.map(x => `${esc(x.name)} — ${num(x.amount_monthly)} ر.س/شهر (${x.ever_paid ? 'دُفع سابقًا' : 'لا دفعة مؤكدة'})`).join(' · ')}</div></div></div>`
+         <div class="mini" style="margin-top:6px">${noEnd.map(x => `<span style="display:inline-block;margin:2px 0 2px 10px">${esc(x.name)} — ${num(x.amount_monthly)} ر.س/شهر (${x.ever_paid ? 'دُفع سابقًا' : 'لا دفعة مؤكدة'}) <button class="btn tiny" data-renew="${x.id}" data-days="30">＋ اضبط ٣٠ يومًا</button></span>`).join('')}</div></div></div>`
       : '';
   }
 
@@ -865,6 +929,8 @@ async function loadRevenue() {
   $('#revRenewals').innerHTML = (r.renewals || []).length
     ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتجدد</th><th>يتبقى</th><th>القيمة</th></tr></thead><tbody>${r.renewals.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mini">${fmtShort(x.ends_at)}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty" style="padding:14px 0">لا عقود مدفوعة سارية بعد — أول تجديد سيظهر هنا تلقائيًا</div>`;
+  renderWatch(r);
+  bindRevActions();
 }
 function mRow(x) { return `<tr data-id="${x.id}" style="cursor:pointer${x.archived ? ';opacity:.62' : ''}"><td class="name">${esc(x.name)}${x.archived ? ' 🗄️' : ''}</td><td>${badge(planName(x.plan), 'gold')}</td><td>${x.archived ? badge(t('mstatus.archived'), 'neutral') : badge(merchantStatus(x.status)[0], merchantStatus(x.status)[1])}</td><td class="mono">${num(x.customers_total)}</td><td class="mono">${num(x.cards_active)}</td><td class="mono">${num(x.stamps_today)}</td><td class="mono">${num(x.links_activated)}</td><td class="mini">${fmtDate(x.created_at)}</td><td class="rowactions"><button class="btn xs ghost">${t('action.open')}</button></td></tr>`; }
 function mHead() { return `<thead><tr><th>${t('th.merchant')}</th><th>${t('th.plan')}</th><th>${t('th.status')}</th><th>${t('th.customers')}</th><th>${t('th.activeCards')}</th><th>${t('th.stampsToday')}</th><th>${t('th.linksActivated')}</th><th>${t('th.joined')}</th><th></th></tr></thead>`; }

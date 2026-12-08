@@ -357,6 +357,34 @@ const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لك
 /* ---------------- v60: تذكيرات الاشتراك (بريد + واتساب) ---------------- */
 const REMINDER_STAGES = ['trial_7', 'trial_1', 'expired_1', 'expired_7', 'expired_14'];
 function stageIndex(stage) { const i = REMINDER_STAGES.indexOf(stage); return i < 0 ? 0 : i + 1; }
+/* v69: تشغيل التذكيرات المستحقة — مصدر واحد للزر اليدوي وللمهمة اليومية (cron).
+   المراحل مرتّبة في REMINDER_STAGES؛ نرفع المؤشر فقط إلى الأمام (لا نرسل مرحلة أدنى بعد أن أُرسلت الأعلى). */
+async function runDueReminders(base) {
+  const ms = (await one('merchants?select=*&status=in.(trial,active)&limit=500').catch(() => [])) || [];
+  const sent = [], skipped = [];
+  for (const mm of ms) {
+    const sub = subs.computeSubscription(mm);
+    const stage = stageFor(sub);
+    if (!stage) continue;
+    const cur = Number(mm.renewal_reminder_stage || 0);
+    if (cur >= stageIndex(stage)) { skipped.push({ id: mm.id, name: mm.name, stage, reason: 'already' }); continue; }
+    const already = (await one(`subscription_reminders?merchant_id=eq.${mm.id}&stage=eq.${stage}&select=id&limit=1`).catch(() => [])) || [];
+    if (already.length) { await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {}); continue; }
+    const accts = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&email=not.is.null&select=email&order=created_at.asc&limit=1`).catch(() => [])) || [];
+    if (!accts.length) { skipped.push({ id: mm.id, name: mm.name, stage, reason: 'no_email' }); continue; }
+    const tpl = pickTemplate(mm, sub, stage);
+    try { await sendEmailLogged(accts[0].email, tpl.subject(mm, sub), tpl.html(mm, sub, base), tpl.body(mm, sub, base), 'renewal', mm.id); }
+    catch (e) {
+      const msg = String((e && e.message) || e).slice(0, 80);
+      skipped.push({ id: mm.id, name: mm.name, stage, reason: /cap/.test(msg) ? 'cap' : /configured/.test(msg) ? 'email_off' : 'send_failed:' + msg });
+      continue;
+    }
+    await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel: 'email', meta: { auto: true } } }).catch(() => {});
+    await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {});
+    sent.push({ id: mm.id, name: mm.name, stage, email: accts[0].email.replace(/^(.).*(@.*)$/, '$1***$2') });
+  }
+  return { sent, skipped };
+}
 function stageFor(sub) {
   if (sub.state === 'trial') { if (sub.days_left === 7) return 'trial_7'; if (sub.days_left === 1) return 'trial_1'; return null; }
   if (sub.state === 'expired') { if (sub.days_since <= 2) return 'expired_1'; if (sub.days_since <= 8) return 'expired_7'; if (sub.days_since <= 15) return 'expired_14'; return null; }
@@ -1723,6 +1751,14 @@ async function api(req, res, u) {
     await sb(`analytics_events?day=lt.${cutoff}`, { method: 'DELETE' }).catch(() => {});
     return json(res, 200, out);
   }
+  /* v69: مهمة الإشعارات اليومية — تذكيرات الاشتراك (تجربة/سماح/منتهٍ) قبل 06:00 UTC لتقرير الأحد */
+  if (p === '/api/cron/reminders' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    if (!secret || !(auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret)) return json(res, 401, { error: 'unauthorized' });
+    const out = await runDueReminders(baseUrl(req));
+    return json(res, 200, { ok: true, sent: out.sent.length, skipped: out.skipped.length, details: out.sent });
+  }
   /* الدفعة 3: تقرير أسبوعي لكل متجر (الأحد 06:00 UTC = 09:00 الرياض) */
   if (p === '/api/cron/reports' && (method === 'GET' || method === 'POST')) {
     const secret = process.env.CRON_SECRET || '';
@@ -1840,7 +1876,7 @@ async function api(req, res, u) {
         return Math.round((amt - off) * 100) / 100;
       };
       const pending = await one(`payment_requests?merchant_id=eq.${mid}&status=eq.pending&select=id,ref,amount,plan,billing_cycle,created_at&order=created_at.desc&limit=3`).catch(() => []);
-      const lastPaid = await one(`payment_requests?merchant_id=eq.${mid}&status=eq.confirmed&select=id,ref,amount,plan,billing_cycle,confirmed_at&order=confirmed_at.desc&limit=1`).catch(() => []);
+      const lastPaid = await one(`payment_requests?merchant_id=eq.${mid}&status=eq.confirmed&select=id,ref,amount,plan,billing_cycle,reviewed_at,created_at&order=reviewed_at.desc&limit=1`).catch(() => []);
       return json(res, 200, {
         subscription: sub,
         current: { plan, name: PLANS[plan] ? PLANS[plan].ar : plan, monthly: priceOf(plan, 'monthly'), yearly: priceOf(plan, 'yearly'), cycle: merchant.subscription_cycle || 'monthly' },
@@ -2893,21 +2929,8 @@ async function api(req, res, u) {
     }
     if (p === '/api/provider/reminders/auto' && method === 'POST') {
       guardCsrf(req);
-      const ms = (await one('merchants?select=*&status=in.(trial,active)&limit=500')) || [];
-      const sent = []; 
-      for (const mm of ms) {
-        const sub = subs.computeSubscription(mm); const stage = stageFor(sub); if (!stage) continue;
-        const already = await one(`subscription_reminders?merchant_id=eq.${mm.id}&stage=eq.${stage}&select=id`).catch(() => []);
-        if (already && already.length) continue;
-        const accts = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&email=not.is.null&select=email&limit=1`).catch(() => [])) || [];
-        if (!accts.length) continue;
-        const tpl = pickTemplate(mm, sub, stage);
-        try { await sendEmailLogged(accts[0].email, tpl.subject(mm, sub), tpl.html(mm, sub, baseUrl(req)), tpl.body(mm, sub, baseUrl(req)), 'renewal', mm.id); } catch { continue; }
-        await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel: 'email', meta: { auto: true } } }).catch(() => {});
-        await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {});
-        sent.push({ id: mm.id, name: mm.name, stage });
-      }
-      return json(res, 200, { ok: true, sent, count: sent.length });
+      const out = await runDueReminders(baseUrl(req));
+      return json(res, 200, { ok: true, sent: out.sent, skipped: out.skipped, count: out.sent.length });
     }
     if (p === '/api/provider/overview' && method === 'GET') {
       await purgeExpiredArchived().catch(() => {}); /* احتفاظ 30 يومًا: تنظيف آمن للمؤرشفات المنتهية */
@@ -2924,10 +2947,11 @@ async function api(req, res, u) {
        قاعدة الحساب واحدة مع بوابة التاجر: حالة الاشتراك تأتي من subs.computeSubscription. */
     if (p === '/api/provider/revenue' && method === 'GET') {
       const DAY = 864e5, now = Date.now();
+      let dataError = null;
       const [ms, prs, signups] = await Promise.all([
-        one('merchants?select=id,name,plan,status,trial_ends_at,subscription_ends_at,subscription_cycle,subscription_started_at,created_at,archived_at,renewal_reminder_stage&limit=1000').catch(() => []),
-        one('payment_requests?select=id,merchant_id,plan,billing_cycle,amount,status,created_at,confirmed_at,reviewed_at&order=created_at.desc&limit=1000').catch(() => []),
-        one('merchant_signups?select=id,status,created_at,plan').catch(() => [])
+        one('merchants?select=id,name,plan,status,trial_ends_at,subscription_ends_at,subscription_cycle,subscription_started_at,created_at,archived_at,renewal_reminder_stage&limit=1000').catch(e => { dataError = 'merchants:' + (e.message || 'fail'); return []; }),
+        one('payment_requests?select=id,merchant_id,plan,billing_cycle,amount,status,created_at,reviewed_at&order=created_at.desc&limit=1000').catch(e => { dataError = 'payment_requests:' + (e.message || 'fail'); return []; }),
+        one('merchant_signups?select=id,status,created_at,plan').catch(e => { dataError = 'merchant_signups:' + (e.message || 'fail'); return []; })
       ]);
       const price = (plan, cycle) => { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; };
       /* من دفع فعليًا (طلبات مؤكدة) — لا اعتماد على حالة التاجر وحدها */
@@ -2966,14 +2990,15 @@ async function api(req, res, u) {
         const key = d.toISOString().slice(0, 7);
         months.push({
           month: key,
-          collected: confirmedRows.filter(r => String(r.confirmed_at || r.reviewed_at || r.created_at || '').slice(0, 7) === key).reduce((a, r) => a + Number(r.amount || 0), 0),
-          confirmed_count: confirmedRows.filter(r => String(r.confirmed_at || r.reviewed_at || r.created_at || '').slice(0, 7) === key).length,
+          collected: confirmedRows.filter(r => String(r.reviewed_at || r.created_at || '').slice(0, 7) === key).reduce((a, r) => a + Number(r.amount || 0), 0),
+          confirmed_count: confirmedRows.filter(r => String(r.reviewed_at || r.created_at || '').slice(0, 7) === key).length,
           joined: (ms || []).filter(m => String(m.created_at || '').slice(0, 7) === key).length
         });
       }
       const collectedTotal = confirmedRows.reduce((a, r) => a + Number(r.amount || 0), 0);
       return json(res, 200, {
         generated_at: new Date(now).toISOString(),
+        data_error: dataError,
         grace_days: subs.GRACE_DAYS,
         trial_days: TRIAL_DAYS,
         currency: 'SAR',
@@ -2998,8 +3023,24 @@ async function api(req, res, u) {
         no_end: rows.filter(r => r.no_end).map(r => ({ id: r.id, name: r.name, plan_name: r.plan_name, amount_monthly: r.amount_monthly, ever_paid: r.ever_paid })),
         renewals: renewals.map(r => ({ id: r.id, name: r.name, plan_name: r.plan_name, ends_at: r.ends_at, days_left: r.days_left, amount_monthly: r.amount_monthly })),
         /* جدول التذكيرات الفعلي: نفس المراحل التي يستخدمها الخادم */
+        /* v69: الأقرب للحركة — تجديدات خلال ١٤ يومًا */
+        renewals_14d: renewals.filter(r => (r.days_left ?? 999) <= 14).length,
         reminders: REMINDER_STAGES.map(k => ({ stage: k, index: stageIndex(k), subject: (() => { try { return reminderTemplates()[k].subject({ name: '…' }, { days_left: 7, days_since: 1 }, ''); } catch (e) { return ''; } })() }))
       });
+    }
+    /* v69: تجديد/تمديد عقد دون دفعة جديدة (تجربة، ترحيل عقد، تصحيح) — يضبط نهاية الاشتراك صراحةً.
+       نستخدمه من لوحة القيادة لتصحيح حساب «نشط بلا تاريخ انتهاء» بضغطة واحدة. */
+    if (p === '/api/provider/merchants/renew' && method === 'POST') {
+      guardCsrf(req); const b = await readBody(req);
+      const mm = await merchantOr404(String(b.merchant_id || ''));
+      const days = Math.max(1, Math.min(400, Math.round(Number(b.days || 30))));
+      const nowISO = new Date().toISOString();
+      const baseDate = (b.from === 'end' && mm.subscription_ends_at && new Date(mm.subscription_ends_at) > new Date(nowISO)) ? new Date(mm.subscription_ends_at) : new Date(nowISO);
+      const ends = new Date(baseDate.getTime() + days * 864e5).toISOString();
+      const rows = await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'active', subscription_ends_at: ends, subscription_started_at: mm.subscription_started_at || nowISO, subscription_cycle: b.cycle === 'yearly' ? 'yearly' : (mm.subscription_cycle || 'monthly'), renewal_reminder_stage: 0 } });
+      await logAccountEvent(mm.id, 'renewed', `provider:${ps.sub}`, null, { days, ends, manual: true, note: String(b.note || '').slice(0, 200) }).catch(() => {});
+      await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'subscription_renewed', entity: 'merchants', entity_id: mm.id, merchant_id: mm.id, details: { days, ends } } }).catch(() => {});
+      return json(res, 200, { ok: true, merchant: rows[0], ends, days });
     }
     if (p === '/api/provider/backup' && method === 'GET') {
       const [merchants, branches, programs, features, audit, counts] = await Promise.all([
