@@ -2942,7 +2942,10 @@ async function api(req, res, u) {
           state: st, days_left: sub.days_left ?? null, grace_left: sub.grace_left ?? null, days_since: sub.days_since ?? null,
           ends_at: sub.ends_at || null, cycle: m.subscription_cycle || 'monthly',
           amount_monthly: amount, amount_yearly: PLANS[m.plan] ? PLANS[m.plan].yearly : 0,
-          mrr: (st === 'active' || st === 'grace') ? (m.subscription_cycle === 'yearly' ? Math.round(amount / 12) : amount) : 0,
+          /* الإيراد يدخل الحساب فقط بعقد له تاريخ انتهاء مسجّل (أي: اشتراك مُفعَّل فعليًا).
+             حساب «نشط» بلا تاريخ انتهاء ولا دفعة مؤكدة لا يُحتسب — لأننا لا نعرف مدته ولا أنه دُفع. */
+          mrr: ((st === 'active' || st === 'grace') && m.subscription_ends_at) ? (m.subscription_cycle === 'yearly' ? Math.round(amount / 12) : amount) : 0,
+          no_end: st === 'active' && !m.subscription_ends_at,
           ever_paid: paidIds.has(m.id), reminder_stage: m.renewal_reminder_stage || 0, created_at: m.created_at
         };
       });
@@ -2982,6 +2985,8 @@ async function api(req, res, u) {
           confirmed_requests: confirmedRows.length,
           pending_requests: (prs || []).filter(r => r.status === 'pending').length,
           unpaid_expired: overdue.length,
+          active_without_end: rows.filter(r => r.no_end).length,
+          contracts_dated: rows.filter(r => (r.state === 'active' || r.state === 'grace') && r.ends_at).length,
           trials_ending_7d: trialEnding.length,
           signups_total: (signups || []).length,
           signups_by_status: (signups || []).reduce((a, r) => { a[r.status] = (a[r.status] || 0) + 1; return a; }, {})
@@ -2990,6 +2995,7 @@ async function api(req, res, u) {
         rows: rows.sort((a, b) => (b.mrr - a.mrr) || String(a.name).localeCompare(String(b.name), 'ar')),
         overdue: overdue.map(r => ({ id: r.id, name: r.name, plan: r.plan, plan_name: r.plan_name, days_since: r.days_since, amount_monthly: r.amount_monthly })),
         trials_ending: trialEnding.map(r => ({ id: r.id, name: r.name, plan: r.plan, plan_name: r.plan_name, days_left: r.days_left, ends_at: r.ends_at })),
+        no_end: rows.filter(r => r.no_end).map(r => ({ id: r.id, name: r.name, plan_name: r.plan_name, amount_monthly: r.amount_monthly, ever_paid: r.ever_paid })),
         renewals: renewals.map(r => ({ id: r.id, name: r.name, plan_name: r.plan_name, ends_at: r.ends_at, days_left: r.days_left, amount_monthly: r.amount_monthly })),
         /* جدول التذكيرات الفعلي: نفس المراحل التي يستخدمها الخادم */
         reminders: REMINDER_STAGES.map(k => ({ stage: k, index: stageIndex(k), subject: (() => { try { return reminderTemplates()[k].subject({ name: '…' }, { days_left: 7, days_since: 1 }, ''); } catch (e) { return ''; } })() }))

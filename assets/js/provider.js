@@ -850,6 +850,17 @@ async function loadRevenue() {
   }).join('')}</tbody></table></div>
   <div class="mini" style="margin-top:8px">التذكيرات تُرسل تلقائيًا عبر المهمة اليومية (06:00) لمن دخل مرحلته فعلًا. البريد والواتساب حسب ما هو مضبوط للمنصة.</div>`;
 
+  /* ⚠️ عقود «نشطة» بلا تاريخ انتهاء: لا تُحتسب في الإيراد حتى يُضبط تاريخها */
+  const noEnd = r.no_end || [];
+  const neBox = $('#revNoEnd');
+  if (neBox) {
+    neBox.innerHTML = noEnd.length
+      ? `<div class="alert warn" style="align-items:flex-start"><div style="font-size:18px">⚠️</div><div style="flex:1;min-width:200px"><b style="display:block;margin-bottom:3px">${num(noEnd.length)} حساب «نشط» بلا تاريخ انتهاء مسجّل — غير محسوب في الإيراد</b>
+         <span style="font-size:12.5px;line-height:1.7">حساب نشط بلا تاريخ انتهاء ولا دفعة مؤكدة لا يدخل في التوقع، لأن مدته غير معروفة. اضبط تاريخ الانتهاء من بيانات التاجر ليظهر رقمه الفعلي.</span>
+         <div class="mini" style="margin-top:6px">${noEnd.map(x => `${esc(x.name)} — ${num(x.amount_monthly)} ر.س/شهر (${x.ever_paid ? 'دُفع سابقًا' : 'لا دفعة مؤكدة'})`).join(' · ')}</div></div></div>`
+      : '';
+  }
+
   /* التجديدات */
   $('#revRenewals').innerHTML = (r.renewals || []).length
     ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتجدد</th><th>يتبقى</th><th>القيمة</th></tr></thead><tbody>${r.renewals.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mini">${fmtShort(x.ends_at)}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td></tr>`).join('')}</tbody></table></div>`
