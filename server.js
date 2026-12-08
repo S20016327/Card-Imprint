@@ -393,9 +393,10 @@ function stageForAny(sub) {
   const D = (sub.days_left === null || sub.days_left === undefined) ? null : sub.days_left;
   if (sub.state === 'trial') {
     if (D === null) return null;
+    /* نوافذ لا لحظات: لو فات يومٌ بسبب تعطّل أو نشر، يبقى التذكير مستحقًا بدل أن يضيع */
     if (D <= 1) return 'trial_1';
-    if (D === 7) return 'trial_7';
-    if (D === 3) return 'trial_3';
+    if (D <= 3) return 'trial_3';
+    if (D <= 7) return 'trial_7';
     return null;
   }
   if (sub.state === 'active') {

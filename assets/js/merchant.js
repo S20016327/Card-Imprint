@@ -215,6 +215,15 @@ function renderSubBanner(ov) {
   const pn = $('#ovPlanName'); if (pn) pn.textContent = planName(MERCHANT && MERCHANT.plan);
   const mb = $('#ovMiniBar'); if (mb) mb.style.display = 'flex';
   const sub = ov.subscription || (ov.stats && ov.stats.subscription) || null;
+  /* v71: طلب التجديد الذي أنشأته الأتمتة يظهر للتاجر فورًا — لا يبقى في الخلفية */
+  const pend = (ov.billing && ov.billing.pending && ov.billing.pending[0]) || null;
+  if (pend && $('#ovAutoPay')) {
+    const box = $('#ovAutoPay');
+    box.style.display = 'flex';
+    box.innerHTML = `<span style="font-size:16px">🧾</span>
+      <span style="font-size:12.5px;flex:1;min-width:200px">طلب تجديد جاهز — باقة <b>${esc(pend.plan)}</b> · <b>${num(pend.amount)}</b> ر.س · المرجع <b dir="ltr">${esc(pend.ref || '')}</b></span>
+      <a class="btn xs" href="#plan">أكمل الدفع</a>`;
+  }
   const st = sub && sub.state ? sub.state : null;
   const box = (kind, icon, title, body, ctaLabel, ctaHref) => `<div class="alert ${kind}" style="margin-bottom:14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
       <div style="font-size:20px;line-height:1">${icon}</div>
