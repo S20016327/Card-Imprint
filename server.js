@@ -2919,6 +2919,82 @@ async function api(req, res, u) {
       const plans = {}; for (const x of merchants) plans[x.plan] = (plans[x.plan] || 0) + 1;
       return json(res, 200, { totals, plans, merchants });
     }
+    /* ═══ v68: لوحة قيادة الاشتراكات — كل رقم مشتق من البيانات الفعلية، بلا تقدير ═══
+       المصادر: merchants + trial_ends_at/subscription_ends_at (subscription.js) + payment_requests + merchant_signups.
+       قاعدة الحساب واحدة مع بوابة التاجر: حالة الاشتراك تأتي من subs.computeSubscription. */
+    if (p === '/api/provider/revenue' && method === 'GET') {
+      const DAY = 864e5, now = Date.now();
+      const [ms, prs, signups] = await Promise.all([
+        one('merchants?select=id,name,plan,status,trial_ends_at,subscription_ends_at,subscription_cycle,subscription_started_at,created_at,archived_at,renewal_reminder_stage&limit=1000').catch(() => []),
+        one('payment_requests?select=id,merchant_id,plan,billing_cycle,amount,status,created_at,confirmed_at,reviewed_at&order=created_at.desc&limit=1000').catch(() => []),
+        one('merchant_signups?select=id,status,created_at,plan').catch(() => [])
+      ]);
+      const price = (plan, cycle) => { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; };
+      /* من دفع فعليًا (طلبات مؤكدة) — لا اعتماد على حالة التاجر وحدها */
+      const paidIds = new Set((prs || []).filter(r => r.status === 'confirmed' && r.merchant_id).map(r => r.merchant_id));
+      const confirmedRows = (prs || []).filter(r => r.status === 'confirmed');
+      const rows = (ms || []).filter(m => !m.archived_at).map(m => {
+        const sub = subs.computeSubscription(m);
+        const st = sub.state;                       /* trial | active | grace | expired | free | suspended | archived */
+        const amount = price(m.plan, m.subscription_cycle || 'monthly');
+        return {
+          id: m.id, name: m.name, plan: m.plan, plan_name: PLANS[m.plan] ? PLANS[m.plan].ar : m.plan,
+          state: st, days_left: sub.days_left ?? null, grace_left: sub.grace_left ?? null, days_since: sub.days_since ?? null,
+          ends_at: sub.ends_at || null, cycle: m.subscription_cycle || 'monthly',
+          amount_monthly: amount, amount_yearly: PLANS[m.plan] ? PLANS[m.plan].yearly : 0,
+          mrr: (st === 'active' || st === 'grace') ? (m.subscription_cycle === 'yearly' ? Math.round(amount / 12) : amount) : 0,
+          ever_paid: paidIds.has(m.id), reminder_stage: m.renewal_reminder_stage || 0, created_at: m.created_at
+        };
+      });
+      const byState = {}; for (const r of rows) byState[r.state] = (byState[r.state] || 0) + 1;
+      const mrr = rows.reduce((a, r) => a + (r.mrr || 0), 0);
+      /* التوقع الشهري = MRR الحالي (عقود سارية فقط). سنوي بلا تجديد = 0 لأنه لن يُحصَّل شهريًا. */
+      const forecast = mrr;
+      /* منتهية فعليًا ولم يدفع: تجاوزت فترة السماح */
+      const overdue = rows.filter(r => r.state === 'expired');
+      /* تجارب تنتهي خلال 7 أيام */
+      const trialEnding = rows.filter(r => r.state === 'trial' && (r.days_left ?? 99) <= 7);
+      /* تجديدات: من له اشتراك مدفوع نشط + موعد انتهائه */
+      const renewals = rows.filter(r => r.state === 'active' && r.ends_at).sort((a, b) => new Date(a.ends_at) - new Date(b.ends_at));
+      /* سلسلة آخر 6 أشهر: محصّل مؤكد لكل شهر + تجار جدد */
+      const months = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
+        const key = d.toISOString().slice(0, 7);
+        months.push({
+          month: key,
+          collected: confirmedRows.filter(r => String(r.confirmed_at || r.reviewed_at || r.created_at || '').slice(0, 7) === key).reduce((a, r) => a + Number(r.amount || 0), 0),
+          confirmed_count: confirmedRows.filter(r => String(r.confirmed_at || r.reviewed_at || r.created_at || '').slice(0, 7) === key).length,
+          joined: (ms || []).filter(m => String(m.created_at || '').slice(0, 7) === key).length
+        });
+      }
+      const collectedTotal = confirmedRows.reduce((a, r) => a + Number(r.amount || 0), 0);
+      return json(res, 200, {
+        generated_at: new Date(now).toISOString(),
+        grace_days: subs.GRACE_DAYS,
+        trial_days: TRIAL_DAYS,
+        currency: 'SAR',
+        totals: {
+          merchants: rows.length, paying: rows.filter(r => r.ever_paid || r.state === 'active').length,
+          by_state: byState,
+          mrr, forecast,
+          collected_total: collectedTotal,
+          confirmed_requests: confirmedRows.length,
+          pending_requests: (prs || []).filter(r => r.status === 'pending').length,
+          unpaid_expired: overdue.length,
+          trials_ending_7d: trialEnding.length,
+          signups_total: (signups || []).length,
+          signups_by_status: (signups || []).reduce((a, r) => { a[r.status] = (a[r.status] || 0) + 1; return a; }, {})
+        },
+        months,
+        rows: rows.sort((a, b) => (b.mrr - a.mrr) || String(a.name).localeCompare(String(b.name), 'ar')),
+        overdue: overdue.map(r => ({ id: r.id, name: r.name, plan: r.plan, plan_name: r.plan_name, days_since: r.days_since, amount_monthly: r.amount_monthly })),
+        trials_ending: trialEnding.map(r => ({ id: r.id, name: r.name, plan: r.plan, plan_name: r.plan_name, days_left: r.days_left, ends_at: r.ends_at })),
+        renewals: renewals.map(r => ({ id: r.id, name: r.name, plan_name: r.plan_name, ends_at: r.ends_at, days_left: r.days_left, amount_monthly: r.amount_monthly })),
+        /* جدول التذكيرات الفعلي: نفس المراحل التي يستخدمها الخادم */
+        reminders: REMINDER_STAGES.map(k => ({ stage: k, index: stageIndex(k), subject: (() => { try { return reminderTemplates()[k].subject({ name: '…' }, { days_left: 7, days_since: 1 }, ''); } catch (e) { return ''; } })() }))
+      });
+    }
     if (p === '/api/provider/backup' && method === 'GET') {
       const [merchants, branches, programs, features, audit, counts] = await Promise.all([
         one('merchants?select=*&order=created_at.asc'),
@@ -4324,7 +4400,9 @@ function cityCoords(city) {
     if (logoIn) { try { const lg = await brandart.upload({ sbUrl: SB_URL, sbKey: SB_KEY, ownerType: 'signup', ownerId: row.id, dataUrl: logoIn }); row.logo_url = lg.url; row.logo_path = lg.path; await sb(`merchant_signups?id=eq.${row.id}`, { method: 'PATCH', body: { logo_url: lg.url, logo_path: lg.path } }); } catch (e) { console.warn('signup logo skipped', e.message); } }
     let provisioned;
     try {
-      provisioned = await provisionMerchant({ sg: row, body: { ...b, category: b.category }, actor: 'self_activate', city, geo: {}, baseUrlStr: baseUrl(req) });
+      /* v68: الموقع صار اختياريًا في نموذج التجربة — يُمرَّر فقط إن حُدِّد فعلًا */
+    const geoIn = parseGeoBody(b, { required: false });
+    provisioned = await provisionMerchant({ sg: row, body: { ...b, category: b.category }, actor: 'self_activate', city, geo: (geoIn && !geoIn.error && geoIn.geo) ? geoIn.geo : {}, baseUrlStr: baseUrl(req) });
     } catch (e) {
       /* تراجع: لا نترك طلبًا معلّقًا إن فشل التجهيز — يمنع تكرار البريد */
       await sb(`merchant_signups?id=eq.${row.id}`, { method: 'DELETE' }).catch(() => {});

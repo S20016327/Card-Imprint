@@ -209,9 +209,51 @@ function maybeSpotlight(x) {
   ov.addEventListener('click', e => { if (e.target === ov) close(); });
   const cta = ov.querySelector('#promoSpotCta'); if (cta) cta.onclick = () => { close(); if (x.link_url) location.href = x.link_url; };
 }
+/* ═══ v68: التاجر يعرف حالته بلا سؤال + تثبيت موقع الفرع + نسخ رابط الزبائن ═══ */
+function renderSubBanner(ov) {
+  const host = $('#ovSubBanner'); if (!host) return;
+  const sub = ov.subscription || (ov.stats && ov.stats.subscription) || null;
+  const st = sub && sub.state ? sub.state : null;
+  const box = (kind, icon, title, body, ctaLabel, ctaHref) => `<div class="alert ${kind}" style="margin-bottom:14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div style="font-size:20px;line-height:1">${icon}</div>
+      <div style="flex:1;min-width:220px"><b style="display:block;margin-bottom:3px">${title}</b><span style="font-size:12.5px;opacity:.9;line-height:1.75">${body}</span></div>
+      ${ctaLabel ? `<a class="btn xs" href="${ctaHref}">${ctaLabel}</a>` : ''}
+    </div>`;
+  if (!st || st === 'active' || st === 'free') { host.innerHTML = ''; return; }
+  if (st === 'trial') {
+    host.innerHTML = box('', '🧪', `تجربتك سارية — يتبقى ${num(sub.days_left || 0)} ${(sub.days_left || 0) <= 2 ? 'يوم' : 'أيام'}`,
+      'كل الميزات مفتوحة. لن يُخصم شيء تلقائيًا، ولن يُحذف شيء بعد التجربة.', 'اختر باقتك', '/merchant.html#plan');
+  } else if (st === 'grace') {
+    host.innerHTML = box('warn', '⏳', `فترة سماح — يتبقى ${num(sub.grace_left || 0)} ${(sub.grace_left || 0) <= 2 ? 'يوم' : 'أيام'}`,
+      'كل شيء يعمل الآن. بعد انتهاء السماح تُقفل الميزات المدفوعة فقط — عملاؤك وكروتهم وأختامهم تبقى تعمل دائمًا.', 'جدّد الآن', '/merchant.html#plan');
+  } else if (st === 'expired') {
+    host.innerHTML = box('bad', '⛔', `اشتراكك انتهى منذ ${num(sub.days_since || 0)} ${(sub.days_since || 0) <= 2 ? 'يوم' : 'أيام'}`,
+      'كرت عملائك ما زال يعمل والأختام تُسجَّل — لم يتأثر أحد. المقفلة هي التقارير وبصمة الذوق وربط الكاشير والفروع الإضافية.', 'أعد الميزات الآن', '/merchant.html#plan');
+  } else if (st === 'suspended') {
+    host.innerHTML = box('bad', '🚫', 'الحساب موقوف', 'تواصل مع الدعم لإعادة التفعيل.', 'الدعم', '/merchant.html#tickets');
+  } else { host.innerHTML = ''; }
+}
+function renderLocNudge(ov) {
+  const host = $('#ovLocNudge'); if (!host) return;
+  host.innerHTML = '';
+  const bs = (ov.branches || []).filter(b => b.active !== false);
+  if (!bs.length) return;
+  const unverified = bs.filter(b => !b.lat || !b.lng || b.location_source === 'city_default' || b.location_source === 'unverified' || (b.name || '').includes('الفرع الرئيسي') && b.location_source === 'manual');
+  if (!unverified.length) return;
+  const el = document.createElement('div');
+  el.className = 'alert warn';
+  el.style.cssText = 'margin-bottom:14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap';
+  el.innerHTML = `<div style="font-size:20px;line-height:1">📍</div>
+    <div style="flex:1;min-width:220px"><b style="display:block;margin-bottom:3px">تثبيت موقع فرعك — خطوة واحدة</b>
+    <span style="font-size:12.5px;opacity:.9;line-height:1.75">الدائرة الذكية لا تنادي عميلك قبل أن تحدّد مكان فرعك بدقة. اضغط «ثبّت الموقع» واسحب الدبوس على باب محلك.</span></div>
+    <a class="btn xs" href="/merchant.html#branches">ثبّت الموقع</a>`;
+  host.appendChild(el);
+}
 async function loadOverview() {
   loadPromo();
   const [ov, an] = await Promise.all([api('/api/merchant/overview'), api('/api/merchant/analytics')]);
+  renderSubBanner(ov);
+  renderLocNudge(ov);
   ANALYTICS = an; const st = ov.stats || {}; const spark = an.days.map(d => d.stamps);
   $('#ovStats').innerHTML =
     statCard(t('ov.customers'), st.customers_total, `${num(st.customers_active)} ${t('ov.active')}`, '👥') +
@@ -227,7 +269,8 @@ async function loadOverview() {
   if (advOn) { try { const adv = await api('/api/merchant/analytics/advanced'); $('#ovAdvanced').innerHTML = renderAdvanced(adv); } catch (e) { $('#ovAdvanced').innerHTML = `<div class="mini">${esc(e.message)}</div>`; } }
   const icons = { stamp: mCatIcon(), redeem: '🎁', link: '🔗', circle: '📍' };
   $('#ovActivity').innerHTML = (ov.activity || []).length ? ov.activity.map(a => `<li><span class="ic">${icons[a.kind] || '•'}</span><span class="t">${esc(a.text)}</span><span class="at">${rel(a.at)}</span></li>`).join('') : `<li class="mini">${t('ov.noActivity')}</li>`;
-  $('#ovBranchLinks').innerHTML = BRANCHES.map(b => `<div class="copybox" style="margin-bottom:8px"><code>${location.origin}/join/${b.join_slug}</code><button class="btn xs ghost" onclick="copyText('${location.origin}/join/${b.join_slug}')">${t('action.copy')}</button></div>`).join('') || `<div class="mini">${t('ov.noBranches')}</div>`;
+  $('#ovBranchLinks').innerHTML = BRANCHES.map(b => { const u = `${location.origin}/join/${b.join_slug}`; return `<div class="copybox" style="margin-bottom:8px"><code style="direction:ltr">${u}</code><button class="btn xs" data-copy="${u}">📋 ${t('action.copy')}</button><a class="btn xs ghost" href="${u}" target="_blank" rel="noopener">↗ ${t('action.open')}</a></div>`; }).join('') || `<div class="mini">${t('ov.noBranches')}</div>`;
+  $$('#ovBranchLinks [data-copy]').forEach(btn => btn.addEventListener('click', () => copyText(btn.dataset.copy)));
 }
 function renderAdvanced(a) {
   const r = a.retention || {}, tot = a.totals || {};

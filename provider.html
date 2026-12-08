@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="brand.provider">لوحة المزود · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
-<link rel="stylesheet" href="/assets/css/console.css?v=67">
+<link rel="stylesheet" href="/assets/css/console.css?v=68b">
 <link rel="stylesheet" href="/assets/css/skin.css?v=67">
 <link rel="stylesheet" href="/assets/css/geo.css?v=60">
 <link rel="stylesheet" href="/assets/css/wallet.css?v=60">
@@ -108,7 +108,77 @@
     </header>
     <div class="content">
       <section class="page active" id="page-overview">
-        <div class="stats" id="pvStats"></div>
+        <!-- ═══ v68: قيادة الاشتراكات والإيرادات ═══ -->
+        <style>
+          .rev-hero{background:linear-gradient(135deg,#0E4436,#1A6B54 70%,#227c62);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;position:relative;overflow:hidden}
+          .rev-hero::after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(242,196,106,.28),transparent 70%);inset-inline-start:-70px;top:-120px;pointer-events:none}
+          .rev-hero .rt{font-size:13px;opacity:.8;font-weight:700}
+          .rev-hero .rv{font-size:34px;font-weight:900;letter-spacing:-1px;line-height:1.15;margin:2px 0 6px}
+          .rev-hero .rs{font-size:12.5px;opacity:.85;max-width:640px;line-height:1.7}
+          .rev-hero .rgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px;position:relative;z-index:2}
+          @media(max-width:820px){.rev-hero .rgrid{grid-template-columns:repeat(2,1fr)}}
+          .rev-hero .rg{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:9px 12px}
+          .rev-hero .rg b{display:block;font-size:19px;font-weight:900}
+          .rev-hero .rg span{font-size:11px;opacity:.82}
+          .life{display:flex;gap:0;align-items:stretch;margin:4px 0 6px;flex-wrap:wrap}
+          .life-step{flex:1 1 130px;min-width:120px;position:relative;padding:11px 12px 11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 4px 8px 0}
+          .life-step .h{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:var(--muted);margin-bottom:4px}
+          .life-step .n{font-size:24px;font-weight:900;line-height:1;font-family:inherit}
+          .life-step .d{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.6}
+          .life-step.t1{border-color:#cfe6dc;background:#f4faf7}.life-step.t1 .n{color:#137a4b}
+          .life-step.t2{border-color:#f0dfb8;background:#fdfaf2}.life-step.t2 .n{color:#8a6a22}
+          .life-step.t3{border-color:#f6cfcd;background:#fdf5f5}.life-step.t3 .n{color:#b4232a}
+          .life-step.t4{border-color:#d9def0;background:#f6f7fc}.life-step.t4 .n{color:#3f4a7a}
+          .funnel-row{display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:7px}
+          .funnel-row .fl{flex:0 0 108px;font-weight:700;color:var(--muted)}
+          .funnel-row .ft{flex:1;height:16px;border-radius:9px;background:var(--soft,#eef1f6);overflow:hidden}
+          .funnel-row .ff{height:100%;border-radius:9px;background:linear-gradient(90deg,#1A6B54,#3f9a78)}
+          .funnel-row .fn{flex:0 0 46px;text-align:end;font-weight:800}
+          .mono-x{font-family:ui-monospace,Menlo,monospace;direction:ltr;display:inline-block}
+          .pill-x{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:#eef1f6;color:#44505f}
+          .pill-x.ok{background:#eaf7f0;color:#137a4b}.pill-x.warn{background:#fdf6e6;color:#8a6a22}.pill-x.bad{background:#fdeceb;color:#b4232a}.pill-x.info{background:#eef0fa;color:#3f4a7a}
+        </style>
+
+        <div class="rev-hero">
+          <div class="rt" data-i18n="rev.mrrLabel">الإيراد الشهري المتكرر (عقود سارية فقط)</div>
+          <div class="rv"><span id="revMrr" class="mono-x">—</span> <span style="font-size:16px;font-weight:700;opacity:.85">ر.س</span></div>
+          <div class="rs" data-i18n="rev.heroSub">التوقع = مجموع الاشتراكات السارية فعليًا فقط. لا يدخل فيه التجريبي ولا المنتهي ولا من لم يدفع. الأرقام مشتقة من بيانات المنصة الآن، لا تقديرات.</div>
+          <div class="rgrid">
+            <div class="rg"><b class="mono-x" id="revForecast">—</b><span data-i18n="rev.forecast">التوقع الشهري</span></div>
+            <div class="rg"><b class="mono-x" id="revCollected">—</b><span data-i18n="rev.collected">محصّل مؤكد (كل الوقت)</span></div>
+            <div class="rg"><b class="mono-x" id="revPaying">—</b><span data-i18n="rev.paying">تاجر يدفع</span></div>
+            <div class="rg"><b class="mono-x" id="revPending">—</b><span data-i18n="rev.pendingPay">طلب دفع معلّق</span></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3>🔁 <span data-i18n="rev.lifeTitle">دورة حياة الاشتراك — التجربة ١٤ يومًا ثم ٣ أيام سماح</span></h3></div>
+          <div class="bd">
+            <div class="life">
+              <div class="life-step t4"><div class="h">🧪 <span data-i18n="rev.stTrial">تجربة سارية</span></div><div class="n mono-x" id="lsTrial">—</div><div class="d" data-i18n="rev.stTrialD">١٤ يومًا بكل الميزات. لا يُحصَّل منه شيء.</div></div>
+              <div class="life-step t1"><div class="h">✅ <span data-i18n="rev.stActive">مدفوع ساري</span></div><div class="n mono-x" id="lsActive">—</div><div class="d" data-i18n="rev.stActiveD">عقد ساري — يدخل في التوقع الشهري.</div></div>
+              <div class="life-step t2"><div class="h">⏳ <span data-i18n="rev.stGrace">فترة سماح</span></div><div class="n mono-x" id="lsGrace">—</div><div class="d" data-i18n="rev.stGraceD">٣ أيام بعد الانتهاء: كل شيء يعمل مع تنبيه، ثم يُقفل المدفوع.</div></div>
+              <div class="life-step t3"><div class="h">⛔ <span data-i18n="rev.stExpired">منتهٍ ولم يدفع</span></div><div class="n mono-x" id="lsExpired">—</div><div class="d" data-i18n="rev.stExpiredD">انتهت مهلته. الكرت والأختام تبقى — تُقفل الميزات المدفوعة فقط.</div></div>
+            </div>
+            <div class="mini" data-i18n="rev.keepNote">🔒 عند الانتهاء لا يُحذف شيء: عملاء التاجر وكروتهم وأختامهم تبقى تعمل. المقفل هو التقارير وبصمة الذوق وربط الكاشير والفروع الإضافية حسب الباقة.</div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card"><div class="hd"><h3 data-i18n="rev.funnel">قُمع التحويل</h3></div><div class="bd" id="revFunnel"></div></div>
+          <div class="card"><div class="hd"><h3 data-i18n="rev.months">آخر ٦ أشهر</h3></div><div class="bd" id="revMonths"></div></div>
+        </div>
+
+        <div class="grid2" style="margin-top:16px">
+          <div class="card"><div class="hd"><h3>⛔ <span data-i18n="rev.overdueTitle">انتهت تجربتهم/اشتراكهم ولم يدفعوا</span></h3></div><div class="bd" id="revOverdue"></div></div>
+          <div class="card"><div class="hd"><h3>🧪 <span data-i18n="rev.trialsTitle">تجارب تنتهي خلال ٧ أيام</span></h3></div><div class="bd" id="revTrials"></div></div>
+        </div>
+
+        <div class="card" style="margin-top:16px"><div class="hd"><h3>🔔 <span data-i18n="rev.remTitle">التنبيهات: لمن ومتى وبأي نص</span></h3><div class="spacer" style="flex:1"></div><span class="mini" id="revRemSub"></span></div><div class="bd" id="revReminders"></div></div>
+
+        <div class="card" style="margin-top:16px"><div class="hd"><h3>💳 <span data-i18n="rev.renewTitle">تجديدات قادمة (مدفوع ساري)</span></h3></div><div class="bd" id="revRenewals"></div></div>
+
+        <div class="stats" id="pvStats" style="margin-top:16px"></div>
         <div class="grid2">
           <div class="card"><div class="hd"><h3 data-i18n="pv.plans">توزيع الباقات</h3></div><div class="bd" id="pvPlans"></div></div>
           <div class="card"><div class="hd"><h3 data-i18n="pv.totals">إجماليات المنصة</h3></div><div class="bd" id="pvTotals"></div></div>
@@ -389,10 +459,10 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
 </aside>
 <div id="toast"></div>
 <script src="/assets/js/categories.js?v=60"></script>
-<script src="/assets/js/console.js?v=60"></script>
+<script src="/assets/js/console.js?v=68b"></script>
 <script src="/assets/js/cardface.js?v=60"></script>
 <script src="/assets/js/geo.js?v=60"></script>
-<script src="/assets/js/provider.js?v=60"></script>
+<script src="/assets/js/provider.js?v=68"></script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

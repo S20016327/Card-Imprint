@@ -67,6 +67,11 @@
           <label class="fld"><span>بريدك الإلكتروني</span><input id="fEmail" type="email" maxlength="120" placeholder="you@shop.com" autocomplete="email" dir="ltr"></label>
         </div>
         <label class="fld"><span>كلمة المرور</span><input id="fPassword" type="password" maxlength="72" placeholder="8 أحرف على الأقل" autocomplete="new-password" dir="ltr"></label>
+        <div class="fld">
+          <span>موقع فرعك <em>(اختياري الآن — تضبطه لاحقًا بزر واحد من لوحتك)</em></span>
+          <div id="fGeo" style="border:1.5px solid #DDE4E0;border-radius:11px;overflow:hidden;background:#fff"></div>
+          <div id="fGeoState" class="hint" style="text-align:right;margin-top:6px;color:#8a6a22">لم يُحدَّد موقع — الدائرة الذكية تبقى معطّلة حتى تحدّده.</div>
+        </div>
         <button id="goBtn" class="go" disabled>ابدأ 14 يومًا مجانًا</button>
         <div class="hint" id="goHint">أكمل: اسم المحل · المدينة · بريدك · كلمة مرور 8 أحرف</div>
         <div class="err" id="goErr"></div>
@@ -83,7 +88,11 @@
       <div class="okrow"><span>رابط انضمام عملائك</span><code id="okJoin" dir="ltr"></code></div>
       <div class="okbtns">
         <a id="okLogin" class="go" href="/login.html">ادخل إلى لوحتك الآن</a>
-        <a id="okDash" class="ghost" href="/merchant.html">لوحة التاجر</a>
+        <a id="okDash" class="ghost" href="/plans/seed.html">أو اعرف باقتك (بذرة مجانية)</a>
+      </div>
+      <div id="okNext" style="margin-top:14px;background:#f4faf7;border:1px solid #cfe6dc;border-radius:12px;padding:12px 14px;text-align:right">
+        <b style="display:block;font-size:13.5px;margin-bottom:4px">خطوتك التالية داخل اللوحة</b>
+        <span style="font-size:12.5px;color:#4a5a52;line-height:1.8">ثبّت موقع فرعك على الخريطة (تظهر لك دعوة مباشرة)، ثم انسخ رابط الزبائن ووزّعه.</span>
       </div>
       <p class="fine">الدخول بالبريد وكلمة المرور التي اخترتها. احتفظ بالمرجع للمتابعة.</p>
     </div>
@@ -149,6 +158,7 @@
   <span><a href="/privacy.html">الخصوصية</a> · <a href="/terms.html">الشروط</a> · <a href="/pricing.html">الباقات</a></span>
 </footer>
 
-<script src="/assets/js/preview.js?v=67b"></script>
+<script src="/assets/js/geo.js?v=68"></script>
+<script src="/assets/js/preview.js?v=68"></script>
 </body>
 </html>

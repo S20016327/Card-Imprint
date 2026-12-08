@@ -46,7 +46,7 @@ async function showPage(page) {
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $('#pageTitle').textContent = t('nav.' + page);
   try { history.replaceState(null, '', '#' + page); } catch {}
-  if (page === 'overview') await loadOverview();
+  if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue()]); }
   if (page === 'merchants') await loadMerchants();
   if (page === 'plans') await loadPlans();
   if (page === 'audit') await loadAudit();
@@ -685,7 +685,12 @@ async function loadSignups() {
   try {
     const r = await api('/api/provider/signups' + (signupStatus ? '?status=' + signupStatus : '')); SIGNUPS = r.signups || [];
     const pending = SIGNUPS.filter(x => x.status === 'pending').length, approved = SIGNUPS.filter(x => x.status === 'approved').length;
-    $('#signupStats').innerHTML = stat(t('signups.statTotal'), SIGNUPS.length, t('signups.sub'), '📝') + stat(t('signups.statPending'), pending, t('signups.pending'), '⏳') + stat(t('signups.statApproved'), approved, t('signups.approved'), '✅');
+    const selfActivated = SIGNUPS.filter(x => x.status === 'approved' && x.merchant_id).length;
+  const autoInMerchants = (window.__pvAutoCount != null ? window.__pvAutoCount : null);
+  $('#signupStats').innerHTML = stat(t('signups.statTotal'), SIGNUPS.length, t('signups.sub'), '📝')
+    + stat(t('signups.statPending'), pending, t('signups.pending'), '⏳')
+    + stat(t('signups.statApproved'), approved, t('signups.approved'), '✅')
+    + stat('انضموا ذاتيًا', autoInMerchants != null ? autoInMerchants : selfActivated, 'بدأوا التجربة فورًا بلا موافقة', '⚡');
     renderSignups();
   } catch (e) { $('#signupBody').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
 }
@@ -699,7 +704,10 @@ function renderSignups() {
     const ver = x.email_verified ? ' <span class="mini" style="color:var(--ok,#1A7A52)">✓</span>' : '';
     return `<tr><td class="mono">${esc(x.ref)}</td><td class="name">${esc(x.business_name)}<div class="mini ltr">${esc(x.email)}${ver}</div>${x.owner_name ? '<div class="mini">' + esc(x.owner_name) + '</div>' : ''}</td><td class="mini">${esc(x.city)}</td><td>${badge(planName(x.plan), 'info')}<div class="mini">${x.billing_cycle === 'yearly' ? t('bill.cycleYearly') : t('bill.cycleMonthly')}</div></td><td>${stBadge(x)}</td><td class="mini">${fmtDateTime(x.created_at)}</td><td class="rowactions">${actions}</td></tr>`;
   }).join('');
-  $('#signupBody').innerHTML = `<table class="data" style="min-width:880px">${head}<tbody>${body || `<tr><td colspan="7"><div class="empty">${t('signups.noSignups')}</div></td></tr>`}</tbody></table>`;
+  /* v68: توضيح صريح — التسجيل الذاتي لا يخلّف طلبًا معلّقًا؛ التجربة تبدأ فورًا */
+  const pendingN = SIGNUPS.filter(x => x.status === 'pending').length;
+  const _self = `<div class="alert ok" style="margin-bottom:12px">⚡ <b>التسجيل الذاتي يبدأ التجربة فورًا</b> — لا يمرّ بحالة «معلّق» ولا يحتاج موافقة. الطلبات المعلّقة تظهر هنا فقط إن أُوقف التفعيل الذاتي أو أُنشئ طلب من نموذج «تسجيل تاجر» اليدوي. المعلّق الآن: <b class="mono">${num(pendingN)}</b></div>`;
+  $('#signupBody').innerHTML = _self + `<table class="data" style="min-width:880px">${head}<tbody>${body || `<tr><td colspan="7"><div class="empty">${t('signups.noSignups')}</div></td></tr>`}</tbody></table>`;
   $$('#signupBody .sg-approve').forEach(b => b.onclick = () => { const x = SIGNUPS.find(rr => rr.id === b.dataset.id); if (x) showApproveForm(x); });
   $$('#signupBody .sg-reject').forEach(b => b.onclick = () => rejectSignup(b.dataset.id));
 }
@@ -761,12 +769,91 @@ async function loadAnalytics() {
 }
 async function loadOverview() {
   const r = await api('/api/provider/overview'); const x = r.totals;
+  /* عدد من انضم ذاتيًا (بلا موافقة) — يُستخدم في صفحة الطلبات */
+  window.__pvAutoCount = (r.merchants || []).filter(m => String(m.provider_notes || '').includes('تسجيل ذاتي')).length;
   $('#pvStats').innerHTML = stat(t('pv.merchants'), x.merchants, t('pv.activeTrial', { a: num(x.active), t: num(x.trial) }), '🏬') + stat(t('pv.customers'), x.customers, t('pv.acrossPlatform'), '👥') + stat(t('pv.activeCards'), x.cards, t('pv.walletCards'), '💳') + stat(t('pv.stampsToday'), x.stamps_today, t('pv.allMerchants'), '🔖') + stat(t('pv.linksActivated'), x.links_activated, t('pv.cardsLive'), '🔗');
   $('#pvPlans').innerHTML = hbars(r.plans, { seed: planName('seed'), athar: planName('athar'), ibdaa: planName('ibdaa'), chains: planName('chains') });
   $('#pvTotals').innerHTML = `<div class="kv"><span class="k">${t('pv.active')}</span><span class="v mono">${num(x.active)}</span><span class="k">${t('pv.trial')}</span><span class="v mono">${num(x.trial)}</span><span class="k">${t('pv.suspended')}</span><span class="v mono">${num(x.suspended)}</span><span class="k">${t('pv.customers')}</span><span class="v mono">${num(x.customers)}</span><span class="k">${t('pv.activeCards')}</span><span class="v mono">${num(x.cards)}</span></div>`;
   $('#pvMerchants').innerHTML = merchantTable(r.merchants); bindMerchantRows('#pvMerchants');
   const bk = $('#pvBackup'); if (bk) bk.onclick = async () => { try { const rr = await fetch('/api/provider/backup', { headers: { 'X-Basma-Client': 'portal' }, credentials: 'same-origin' }); if (!rr.ok) throw new Error('fail'); const blob = await rr.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'basma-backup-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove(); toast(t('pv.backupDone'), 'ok'); } catch (e) { toast(t('toast.loadFail'), 'bad'); } };
   const pg = $('#pvPurge'); if (pg) pg.onclick = async () => { if (!confirm(t('pv.purgeConfirm'))) return; try { const rr = await api('/api/provider/purge-expired', { method: 'POST', body: {} }); toast(t('pv.purged', { n: num(rr.count) }), 'ok'); loadOverview(); loadMerchants(); } catch (e) { toast(e.message, 'bad'); } };
+}
+/* ═══ v68: لوحة قيادة الاشتراكات ═══ */
+const SAR = n => `${num(Math.round(Number(n) || 0))} ر.س`;
+const STATE_META = {
+  trial:   { label: 'تجربة سارية',  cls: 'info' },
+  active:  { label: 'مدفوع ساري',   cls: 'ok' },
+  grace:   { label: 'فترة سماح',    cls: 'warn' },
+  expired: { label: 'منتهٍ بلا دفع', cls: 'bad' },
+  free:    { label: 'بذرة مجانية',  cls: 'ok' },
+  suspended: { label: 'موقوف',      cls: 'bad' },
+  archived: { label: 'مؤرشف',       cls: 'neutral' }
+};
+function stPill(s) { const m = STATE_META[s] || { label: s, cls: 'neutral' }; return `<span class="pill-x ${m.cls}">${esc(m.label)}</span>`; }
+function fmtShort(d) { return d ? new Date(d).toLocaleDateString(dateLoc(), { month: 'short', day: 'numeric' }) : '—'; }
+async function loadRevenue() {
+  let r;
+  try { r = await api('/api/provider/revenue'); }
+  catch (e) {
+    const hero = $('#revMrr'); if (hero) hero.textContent = '—';
+    ['revFunnel','revMonths','revOverdue','revTrials','revReminders','revRenewals'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = `<div class="mini">${esc(e.message || 'تعذّر التحميل')}</div>`; });
+    return;
+  }
+  const T = r.totals, S = T.by_state || {};
+  const set = (id, v) => { const el = $('#' + id); if (el) el.textContent = v; };
+  set('revMrr', num(T.mrr)); set('revForecast', num(T.forecast)); set('revCollected', num(T.collected_total));
+  set('revPaying', num(T.paying)); set('revPending', num(T.pending_requests));
+  set('lsTrial', num(S.trial || 0)); set('lsActive', num(S.active || 0)); set('lsGrace', num(S.grace || 0)); set('lsExpired', num(S.expired || 0));
+
+  /* القُمع: زوّار التسجيل ← تسجيلات ← تجار فعليون ← دافعون ← سارٍ الآن */
+  const sTotal = T.signups_total || 0, mm = T.merchants || 0;
+  const approved = (T.signups_by_status && T.signups_by_status.approved) || 0;
+  const funnel = [
+    ['طلبات تسجيل', sTotal, '#1A6B54'],
+    ['حساب مُنشأ', mm, '#227c62'],
+    ['بدأ دفعًا', T.paying, '#3f9a78'],
+    ['دفع مؤكد', T.confirmed_requests, '#5cb894'],
+    ['عقد ساري الآن', (S.active || 0) + (S.grace || 0), '#8ad0b2']
+  ];
+  const fmax = Math.max(1, ...funnel.map(f => f[1]));
+  $('#revFunnel').innerHTML = funnel.map(([l, v, c]) => `<div class="funnel-row"><span class="fl">${l}</span><div class="ft"><div class="ff" style="width:${Math.round(v / fmax * 100)}%;background:${c}"></div></div><span class="fn mono-x">${num(v)}</span></div>`).join('')
+    + `<div class="mini" style="margin-top:8px">طلبات معلّقة الآن: <b class="mono-x">${num(T.pending_requests)}</b> · بانتظار المراجعة: <b class="mono-x">${num((T.signups_by_status && T.signups_by_status.pending) || 0)}</b> · مقبولة: <b class="mono-x">${num(approved)}</b></div>`;
+
+  /* آخر ٦ أشهر: محصّل مقابل تجار جدد */
+  const months = r.months || [];
+  const mmax = Math.max(1, ...months.map(m => Math.max(m.collected, m.joined)));
+  $('#revMonths').innerHTML = months.map(m => {
+    const lbl = new Date(m.month + '-01').toLocaleDateString(dateLoc(), { month: 'short' });
+    return `<div class="funnel-row"><span class="fl">${esc(lbl)}</span><div class="ft"><div class="ff" style="width:${Math.round(m.collected / mmax * 100)}%"></div></div><span class="fn mono-x">${num(m.collected)}</span></div>`;
+  }).join('') + `<div class="mini" style="margin-top:8px">الأعمدة = المبالغ المحصّلة المؤكدة. تجار جدد في نفس الفترة: <b class="mono-x">${num(months.reduce((a, m) => a + (m.joined || 0), 0))}</b></div>`;
+
+  /* منتهٍ ولم يدفع */
+  $('#revOverdue').innerHTML = (r.overdue || []).length
+    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>منذ</th><th>قيمة شهرية</th></tr></thead><tbody>${r.overdue.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_since)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty" style="padding:14px 0">✅ لا أحد متأخر بلا دفع الآن</div>`;
+
+  /* تجارب تنتهي قريبًا */
+  $('#revTrials').innerHTML = (r.trials_ending || []).length
+    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتبقى</th><th>تنتهي</th></tr></thead><tbody>${r.trials_ending.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mini">${fmtShort(x.ends_at)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty" style="padding:14px 0">لا تجارب تنتهي خلال ٧ أيام</div>`;
+
+  /* جدول التنبيهات */
+  const REM_HELP = {
+    trial_7: 'قبل الانتهاء بـ٧ أيام', trial_1: 'قبل الانتهاء بيوم',
+    expired_1: 'أول ٣ أيام سماح', expired_7: 'بعد أسبوع', expired_14: 'بعد أسبوعين',
+    seed_upgrade: 'باقة بذرة — لا انتهاء'
+  };
+  $('#revRemSub').textContent = `فترة السماح الفعلية: ${r.grace_days} أيام · التجربة: ${r.trial_days} يومًا`;
+  $('#revReminders').innerHTML = `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>المرحلة</th><th>متى تُرسل</th><th>الموضوع</th><th>التجار الآن</th></tr></thead><tbody>${(r.reminders || []).map(x => {
+    const cnt = (r.rows || []).filter(w => w.state === 'trial' && x.stage === (w.days_left === 7 ? 'trial_7' : w.days_left === 1 ? 'trial_1' : '')).length;
+    return `<tr><td><code>${esc(x.stage)}</code></td><td class="mini">${esc(REM_HELP[x.stage] || '—')}</td><td class="mini">${esc(x.subject || '—')}</td><td class="mono-x">${x.stage.startsWith('trial') ? num(cnt) : '—'}</td></tr>`;
+  }).join('')}</tbody></table></div>
+  <div class="mini" style="margin-top:8px">التذكيرات تُرسل تلقائيًا عبر المهمة اليومية (06:00) لمن دخل مرحلته فعلًا. البريد والواتساب حسب ما هو مضبوط للمنصة.</div>`;
+
+  /* التجديدات */
+  $('#revRenewals').innerHTML = (r.renewals || []).length
+    ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>الباقة</th><th>يتجدد</th><th>يتبقى</th><th>القيمة</th></tr></thead><tbody>${r.renewals.map(x => `<tr><td class="name">${esc(x.name)}</td><td>${badge(x.plan_name, 'gold')}</td><td class="mini">${fmtShort(x.ends_at)}</td><td class="mono-x">${num(x.days_left)} يوم</td><td class="mono-x">${num(x.amount_monthly)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty" style="padding:14px 0">لا عقود مدفوعة سارية بعد — أول تجديد سيظهر هنا تلقائيًا</div>`;
 }
 function mRow(x) { return `<tr data-id="${x.id}" style="cursor:pointer${x.archived ? ';opacity:.62' : ''}"><td class="name">${esc(x.name)}${x.archived ? ' 🗄️' : ''}</td><td>${badge(planName(x.plan), 'gold')}</td><td>${x.archived ? badge(t('mstatus.archived'), 'neutral') : badge(merchantStatus(x.status)[0], merchantStatus(x.status)[1])}</td><td class="mono">${num(x.customers_total)}</td><td class="mono">${num(x.cards_active)}</td><td class="mono">${num(x.stamps_today)}</td><td class="mono">${num(x.links_activated)}</td><td class="mini">${fmtDate(x.created_at)}</td><td class="rowactions"><button class="btn xs ghost">${t('action.open')}</button></td></tr>`; }
 function mHead() { return `<thead><tr><th>${t('th.merchant')}</th><th>${t('th.plan')}</th><th>${t('th.status')}</th><th>${t('th.customers')}</th><th>${t('th.activeCards')}</th><th>${t('th.stampsToday')}</th><th>${t('th.linksActivated')}</th><th>${t('th.joined')}</th><th></th></tr></thead>`; }

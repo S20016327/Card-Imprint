@@ -162,6 +162,14 @@ document.addEventListener('DOMContentLoaded', () => {
   /* التنزيل كصورة — يُرسل عبر واتساب كبطاقة عرض */
   el('dlBtn').addEventListener('click', downloadCard);
 
+  /* خريطة الموقع (اختيارية): تُحمَّل عند وجود المكوّن فقط */
+  if (window.BasmaGeo && el('fGeo')) {
+    try {
+      state.geo = BasmaGeo.mount(el('fGeo'), {});
+      setTimeout(() => { try { state.geo.refresh(); } catch (e) {} }, 120);
+    } catch (e) { state.geo = null; }
+  }
+
   syncPills(); applyTheme(state.cat); paint();
   if (state.name) el('fEmail').focus();
 });
@@ -201,6 +209,14 @@ async function go() {
     billing_cycle: 'monthly',
     category: state.cat
   };
+  /* الموقع إن حُدِّد فعلًا — لا نرسل إحداثيات وهمية */
+  try {
+    const g = state.geo && state.geo.get ? state.geo.get() : null;
+    if (g && g.lat != null && g.lng != null) {
+      body.lat = g.lat; body.lng = g.lng; body.address = g.address || '';
+      body.location_source = g.location_source || 'map';
+    }
+  } catch (e) {}
   try {
     const r = await fetch('/api/public/signup/auto', {
       method: 'POST',
@@ -216,7 +232,8 @@ async function go() {
     el('okJoin').textContent = d.join_url || '';
     el('okMail').textContent = d.email && d.email.sent ? 'أرسلنا بيانات الدخول إلى بريدك ✓' : 'الحساب جاهز — بيانات الدخول هي التي اخترتها (البريد لم يُرسل الآن)';
     el('okLogin').href = d.login_url || '/login.html';
-    el('okDash').href = d.dashboard || '/merchant.html';
+    el('okDash').href = '/plans/seed.html';
+    el('okDash').textContent = 'أو اعرف باقتك (بذرة مجانية)';
     el('okBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) {
     el('goErr').textContent = e.message || 'حدث خطأ';
