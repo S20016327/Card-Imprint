@@ -110,7 +110,15 @@
       <section class="page active" id="page-overview">
         <!-- ═══ v68: قيادة الاشتراكات والإيرادات ═══ -->
         <style>
-          .rev-watch{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+          .rev-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #e6e0d6;border-radius:14px;padding:10px 14px;margin-bottom:14px}
+          .rf-step{display:flex;align-items:center;gap:7px;background:#f5f7f5;border:1px solid #e3e9e3;border-radius:10px;padding:6px 11px}
+          .rf-n{width:20px;height:20px;border-radius:50%;background:#0f3d2e;color:#fff;font-size:11.5px;font-weight:800;display:grid;place-items:center}
+          .rf-step b{font-size:12.5px;font-weight:800;color:#16241d}
+          .rf-step i{font-size:11px;color:#6b7684;font-style:normal}
+          .rf-arrow{color:#9fb0a6;font-weight:800;font-size:13px}
+          .rf-note{font-size:11.5px;color:#6b7684;margin-inline-start:auto}
+          @media(max-width:700px){.rf-note{margin-inline-start:0;width:100%}.rf-arrow{display:none}}
+          .rev-watch{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
 .watch-card{position:relative;display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid #e6e0d6;border-inline-start:4px solid #9aa7b5;border-radius:14px;padding:12px 14px;transition:transform .15s ease, box-shadow .15s ease}
 .watch-card:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(18,22,31,.08)}
 .watch-card.bad{border-inline-start-color:#c0392b}
@@ -122,7 +130,8 @@
 .wc-t{font-size:13px;font-weight:700;margin-top:2px;color:#1d2a36}
 .wc-s{font-size:11.5px;color:#6b7684;line-height:1.6;margin-top:2px}
 .wc-go{display:inline-block;margin-top:6px;font-size:11.5px;font-weight:700;color:#0f3d2e;text-decoration:none;border-bottom:1px dashed #b9c6bd}
-@media(max-width:1050px){.rev-watch{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:1200px){.rev-watch{grid-template-columns:repeat(3,1fr)}}
+          @media(max-width:820px){.rev-watch{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.rev-watch{grid-template-columns:1fr}.wc-n{font-size:22px}}
 .btn.tiny{padding:4px 9px;font-size:11.5px;border-radius:8px;line-height:1.5}
           table.data td .btn.tiny{display:inline-block;white-space:nowrap;min-width:64px;text-align:center}
@@ -168,6 +177,17 @@
           </div>
         </div>
 
+        <div class="rev-flow">
+          <div class="rf-step"><span class="rf-n">1</span><b>تجربة</b><i>١٤ يومًا</i></div>
+          <div class="rf-arrow">←</div>
+          <div class="rf-step"><span class="rf-n">2</span><b>فترة سماح</b><i>٣ أيام</i></div>
+          <div class="rf-arrow">←</div>
+          <div class="rf-step"><span class="rf-n">3</span><b>الدفع</b><i>تأكيد ← عقد</i></div>
+          <div class="rf-arrow">←</div>
+          <div class="rf-step"><span class="rf-n">4</span><b>منتهٍ</b><i>الكرت يبقى</i></div>
+          <div class="rf-note">كل انتقال تلقائي — ولا يُحذف شيء عند أي مرحلة.</div>
+        </div>
+
         <div id="revDataErr"></div>
         <div id="revWatch" class="rev-watch"></div>
 
@@ -178,6 +198,7 @@
               <div class="life-step t4"><div class="h">🧪 <span data-i18n="rev.stTrial">تجربة سارية</span></div><div class="n mono-x" id="lsTrial">—</div><div class="d" data-i18n="rev.stTrialD">١٤ يومًا بكل الميزات. لا يُحصَّل منه شيء.</div></div>
               <div class="life-step t1"><div class="h">✅ <span data-i18n="rev.stActive">مدفوع ساري</span></div><div class="n mono-x" id="lsActive">—</div><div class="d" data-i18n="rev.stActiveD">عقد ساري — يدخل في التوقع الشهري.</div></div>
               <div class="life-step t2"><div class="h">⏳ <span data-i18n="rev.stGrace">فترة سماح</span></div><div class="n mono-x" id="lsGrace">—</div><div class="d" data-i18n="rev.stGraceD">٣ أيام بعد الانتهاء: كل شيء يعمل مع تنبيه، ثم يُقفل المدفوع.</div></div>
+              <div class="life-step pay"><div class="h">💳 <span>الدفع ← عقد</span></div><div class="n" style="font-size:15px">طلب ← تأكيد ← نهاية العقد</div><div style="font-size:11.5px;color:#6b7684;line-height:1.7">المحصّل المؤكد فقط هو إيراد. التأكيد يفعّل العقد فورًا.</div></div>
               <div class="life-step t3"><div class="h">⛔ <span data-i18n="rev.stExpired">منتهٍ ولم يدفع</span></div><div class="n mono-x" id="lsExpired">—</div><div class="d" data-i18n="rev.stExpiredD">انتهت مهلته. الكرت والأختام تبقى — تُقفل الميزات المدفوعة فقط.</div></div>
             </div>
             <div class="mini" data-i18n="rev.keepNote">🔒 عند الانتهاء لا يُحذف شيء: عملاء التاجر وكروتهم وأختامهم تبقى تعمل. المقفل هو التقارير وبصمة الذوق وربط الكاشير والفروع الإضافية حسب الباقة.</div>
@@ -484,7 +505,7 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_JSON=&lt;محتوى ملف JSON أو base64&gt;</d
 <script src="/assets/js/console.js?v=68b"></script>
 <script src="/assets/js/cardface.js?v=60"></script>
 <script src="/assets/js/geo.js?v=60"></script>
-<script src="/assets/js/provider.js?v=69b"></script>
+<script src="/assets/js/provider.js?v=70"></script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

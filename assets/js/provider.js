@@ -812,7 +812,10 @@ function renderWatch(r) {
     </a>`).join('')
     + `<div class="watch-card neutral"><div class="wc-top"><span class="wc-ico">📨</span><b class="wc-n">${num((T.pending_requests || 0))}</b></div>
         <div class="wc-t">طلب دفع معلّق</div><div class="wc-s">لم يُؤكَّد بعد — لن يدخل الإيراد قبل التأكيد</div>
-        <a class="wc-go" href="#subs" data-goto="subs">فتح الاشتراكات ←</a></div>`;
+        <a class="wc-go" href="#subs" data-goto="subs">فتح الاشتراكات ←</a></div>`
+    + `<div class="watch-card neutral"><div class="wc-top"><span class="wc-ico">🧪</span><b class="wc-n" style="font-size:15px">تجربة كاملة</b></div>
+        <div class="wc-t">اختبر المسار بنفسك</div><div class="wc-s">تسجيل → تجربة → حساب → نسخ رابط → طلب دفع</div>
+        <div style="display:flex;gap:6px;margin-top:6px"><a class="wc-go" href="/try?plan=athar" target="_blank" rel="noopener">/try</a><a class="wc-go" href="/merchant.html#plan" target="_blank" rel="noopener">بوابة التاجر</a><a class="wc-go" href="/provider-login.html" target="_blank" rel="noopener">دخول المزوّد</a></div></div>`;
   box.querySelectorAll('[data-jump]').forEach(a => a.addEventListener('click', ev => {
     ev.preventDefault(); const el = $(a.getAttribute('href')); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }));

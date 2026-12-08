@@ -212,6 +212,8 @@ function maybeSpotlight(x) {
 /* ═══ v68: التاجر يعرف حالته بلا سؤال + تثبيت موقع الفرع + نسخ رابط الزبائن ═══ */
 function renderSubBanner(ov) {
   const host = $('#ovSubBanner'); if (!host) return;
+  const pn = $('#ovPlanName'); if (pn) pn.textContent = planName(MERCHANT && MERCHANT.plan);
+  const mb = $('#ovMiniBar'); if (mb) mb.style.display = 'flex';
   const sub = ov.subscription || (ov.stats && ov.stats.subscription) || null;
   const st = sub && sub.state ? sub.state : null;
   const box = (kind, icon, title, body, ctaLabel, ctaHref) => `<div class="alert ${kind}" style="margin-bottom:14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">

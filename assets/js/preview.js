@@ -190,6 +190,18 @@ function checkReady() {
 }
 
 /* الوصف المختصر يُبنى مرة واحدة — يُستخدم في العرض والتسجيل (لون واحد على الخادم: لا نص حر يُنفَّذ) */
+/* v70: زر نسخ رابط الزبائن مباشرة بعد النجاح — لا يحتاج الدخول أولًا */
+function wireJoinCopy() {
+  const btn = document.getElementById('okCopyJoin'); if (!btn || btn.__wired) return; btn.__wired = true;
+  btn.addEventListener('click', async ev => {
+    ev.preventDefault();
+    const url = (document.getElementById('okJoin') || {}).textContent || '';
+    if (!url) return;
+    try { await navigator.clipboard.writeText(url.trim()); btn.textContent = '✅ نُسخ'; }
+    catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('okJoin')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); btn.textContent = 'حدّده وانسخه'; }
+    setTimeout(() => { btn.textContent = '📋 نسخ رابط الزبائن'; }, 2200);
+  });
+}
 function planFromUrl() {
   const p = new URLSearchParams(location.search).get('plan');
   return ['seed', 'athar', 'ibdaa', 'chains'].includes(p) ? p : 'seed';
@@ -234,6 +246,7 @@ async function go() {
     el('okLogin').href = d.login_url || '/login.html';
     el('okDash').href = '/plans/seed.html';
     el('okDash').textContent = 'أو اعرف باقتك (بذرة مجانية)';
+    wireJoinCopy();
     el('okBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) {
     el('goErr').textContent = e.message || 'حدث خطأ';
