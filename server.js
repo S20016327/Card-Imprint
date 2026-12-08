@@ -1923,9 +1923,13 @@ async function api(req, res, u) {
   }
   /* v69: مهمة الإشعارات اليومية — تذكيرات الاشتراك (تجربة/سماح/منتهٍ) قبل 06:00 UTC لتقرير الأحد */
   if (p === '/api/cron/reminders' && (method === 'GET' || method === 'POST')) {
+    /* التحقق: سر إن وُجد، أو ترويسة Vercel Cron الرسمية (x-vercel-cron).
+       بلا هذا كان غياب CRON_SECRET يجعل المهمة ترجع 401 دائمًا — أي أن الأتمتة لا تعمل أبدًا. */
     const secret = process.env.CRON_SECRET || '';
     const auth = String(req.headers.authorization || '');
-    if (!secret || !(auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret)) return json(res, 401, { error: 'unauthorized' });
+    const byVercel = !!req.headers['x-vercel-cron'] || /vercel-cron/i.test(String(req.headers['user-agent'] || ''));
+    const ok = byVercel || (secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret));
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
     const out = await runAutomation(baseUrl(req));
     return json(res, 200, {
       ok: true,
