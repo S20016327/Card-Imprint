@@ -44,7 +44,8 @@ async function showPage(page) {
   currentPage = page;
   $$('.page').forEach(p => p.classList.remove('active')); $('#page-' + page).classList.add('active');
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
-  $('#pageTitle').textContent = page === 'studio' ? 'استوديو الإنتاج' : t('nav.' + page);
+  const ptitle = t('nav.' + page);
+  $('#pageTitle').textContent = (page === 'studio' && (!ptitle || ptitle === 'nav.studio')) ? 'استوديو الإنتاج' : ptitle;
   try { history.replaceState(null, '', '#' + page); } catch {}
   if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue(), Promise.resolve().then(addAutoToOverview)]); }
   if (page === 'merchants') await loadMerchants();
@@ -1513,7 +1514,17 @@ async function deleteMerchantOffer(id) {
 /* ═══ استوديو الإنتاج — يُحمّل داخل إطار بعد التحقق من الجلسة ═══ */
 function loadStudioFrame() {
   const f = $('#stFrame'); if (!f) return;
-  if (f.dataset.loaded === '1') return;      /* يُحمّل مرة واحدة فقط */
-  f.src = '/provider-studio.html';
-  f.dataset.loaded = '1';
+  const wrap = $('#stFrameWrap');
+  if (wrap && !$('#stFrameMsg')) {
+    const msg = document.createElement('div');
+    msg.id = 'stFrameMsg';
+    msg.style.cssText = 'text-align:center;color:#6B7C86;font-size:13px;padding:40px 16px;line-height:1.9';
+    msg.innerHTML = '⏳ جارٍ تحميل الاستوديو…';
+    wrap.appendChild(msg);
+    const t = setTimeout(() => {
+      if (f.dataset.ok !== '1') msg.innerHTML = 'تعذّر تحميل الاستوديو.<br><a href="/provider-studio.html" target="_blank" style="color:#135643;font-weight:800">افتحه في نافذة مستقلة</a> أو حدّث الصفحة (F5).';
+    }, 12000);
+    f.addEventListener('load', () => { f.dataset.ok = '1'; clearTimeout(t); msg.remove(); });
+  }
+  if (f.dataset.loaded !== '1') { f.src = '/provider-studio.html'; f.dataset.loaded = '1'; }
 }
