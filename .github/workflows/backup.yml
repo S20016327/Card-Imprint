@@ -1,0 +1,41 @@
+name: نسخة احتياطية أسبوعية
+
+# كل يوم أحد 03:00 صباحًا بتوقيت UTC (06:00 بتوقيت الرياض)
+# ملاحظة: GitHub يؤخّر الجداول أحيانًا 10–30 دقيقة عند الزحام.
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch: {}   # للتشغيل اليدوي عند الحاجة
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: إنشاء النسخة
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BACKUP_DIR: backups
+        run: node tools/backup.js
+
+      - name: رفع النسخة كأثر (يحفظها GitHub ٩٠ يومًا)
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_number }}
+          path: backups/backup-*.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: تنبيه عند الفشل
+        if: failure()
+        run: echo "::error::فشلت النسخة الاحتياطية الأسبوعية — راجع السجل قبل أن تتراكم الأسابيع الفائتة."
