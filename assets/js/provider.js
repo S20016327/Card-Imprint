@@ -44,7 +44,7 @@ async function showPage(page) {
   currentPage = page;
   $$('.page').forEach(p => p.classList.remove('active')); $('#page-' + page).classList.add('active');
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
-  $('#pageTitle').textContent = t('nav.' + page);
+  $('#pageTitle').textContent = page === 'studio' ? 'استوديو الإنتاج' : t('nav.' + page);
   try { history.replaceState(null, '', '#' + page); } catch {}
   if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue(), Promise.resolve().then(addAutoToOverview)]); }
   if (page === 'merchants') await loadMerchants();
@@ -63,9 +63,10 @@ async function showPage(page) {
   if (page === 'accounts') await loadAccounts();
   if (page === 'tickets') await loadProviderTickets();
   if (page === 'analytics') await loadAnalytics();
+  if (page === 'studio') loadStudioFrame();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'subs', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'subs', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics', 'studio'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -1507,4 +1508,12 @@ async function deleteMerchantOffer(id) {
   const ok = await confirmDialog({ title: t('offers.delete'), body: t('offers.deleteConfirm'), okLabel: t('offers.delete'), danger: true });
   if (!ok.ok) return;
   try { await api('/api/provider/merchants/' + CURRENT.id + '/offers/' + id, { method: 'DELETE' }); toast(t('offers.deleted'), 'ok'); await loadMerchantOffers(); } catch (e) { toast(e.message, 'bad'); }
+}
+
+/* ═══ استوديو الإنتاج — يُحمّل داخل إطار بعد التحقق من الجلسة ═══ */
+function loadStudioFrame() {
+  const f = $('#stFrame'); if (!f) return;
+  if (f.dataset.loaded === '1') return;      /* يُحمّل مرة واحدة فقط */
+  f.src = '/provider-studio.html';
+  f.dataset.loaded = '1';
 }
