@@ -8,6 +8,26 @@
 <link rel="icon" href="/logo-icon.png">
 <link rel="stylesheet" href="/assets/css/console.css?v=67">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
+<style id="stEntryCSS">
+.studio-entry{margin:16px 0 6px;border:1px solid #DCEAE3;background:linear-gradient(160deg,#F4FAF7,#FFFFFF);
+  border-radius:16px;padding:14px 15px 13px;text-align:start}
+.se-top{display:flex;gap:11px;align-items:flex-start}
+.se-ico{width:40px;height:40px;flex:0 0 auto;border-radius:11px;background:#0E4436;display:grid;place-items:center;
+  box-shadow:0 6px 16px rgba(14,68,54,.22);overflow:hidden}
+.se-ico img{width:74%;height:auto;display:block}
+.se-top b{display:block;font-family:'Cairo','IBM Plex Sans Arabic',system-ui,sans-serif;font-weight:800;
+  font-size:14.5px;color:#0E4436;line-height:1.4}
+.se-top span{display:block;font-size:11.5px;color:#6B7C86;line-height:1.65;margin-top:2px}
+.se-btn{margin-top:11px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+  background:#0E4436;color:#fff !important;text-decoration:none;font-weight:800;font-size:13.5px;
+  border-radius:11px;padding:11px 14px;transition:.16s}
+.se-btn:hover{background:#135643;transform:translateY(-1px)}
+.se-arrow{transition:.16s}.se-btn:hover .se-arrow{transform:translateX(-3px)}
+.se-note{font-size:10.8px;color:#8A9AA2;margin-top:8px;text-align:center;line-height:1.6}
+.se-skip{margin-top:10px;text-align:center;font-size:11.5px;color:#6B7C86}
+.se-skip a{color:#135643;font-weight:800;text-decoration:none;margin-inline-start:5px}
+html[dir=ltr] .se-arrow{transform:scaleX(-1)}
+</style>
 </head>
 <body>
 <div class="login-wrap provider">
@@ -31,6 +51,26 @@
       <div class="field"><label data-i18n="login.code">رمز الدخول</label><input type="password" id="code" autocomplete="off" placeholder="basma-provider-…" dir="ltr" required></div>
       <button class="btn gold block" id="loginBtn" type="submit" data-i18n="login.signin">دخول</button>
     </form>
+
+    <div class="studio-entry">
+      <div class="se-top">
+        <span class="se-ico"><img src="/logo-mark-white.png" alt=""></span>
+        <div>
+          <b>استوديو الإنتاج</b>
+          <span>دليل إنتاج الفيديو والمحتوى — الهوية، الشعار، الصوت، السيناريو، الستوري بورد، والمكتبة.</span>
+        </div>
+      </div>
+      <a class="se-btn" id="studioBtn" href="/provider-studio.html">
+        <span>افتح الاستوديو</span>
+        <span class="se-arrow">←</span>
+      </a>
+      <div class="se-note">يدخل بنفس بيانات المزوّد — صفحة مستقلة، لا تفتح داخل اللوحة.</div>
+    </div>
+
+    <div class="se-skip" id="seSkip" hidden>
+      <span>من دون تسجيل دخول</span>
+      <a href="/provider-studio.html">الاستوديو</a>
+    </div>
     <div class="login-note" data-i18n="login.unifiedNote">🔒 دخول موحّد عبر الداتابيس. كلمة المرور مخزّنة مُجزّأة (scrypt) خادميًا فقط، والرمز يبقى بديلًا.</div>
     <div class="divider" data-i18n="login.or">أو</div>
     <div class="login-foot"><a href="/login.html" data-i18n="plogin.backMerchant">← دخول التاجر</a></div>
@@ -60,6 +100,26 @@ async function doLogin(body,btn){
 $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value,portal:'provider'},$('#emailBtn'));});
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'provider'},$('#loginBtn'));});
 api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href='/provider.html'; }).catch(function(){});
+</script>
+<script id="stEntryJS">
+/* زر الاستوديو: يفتح الصفحة المستقلة مباشرة — وإن لم تكن هناك جلسة مزوّد
+   تُحوّل صفحة الاستوديو نفسها إلى الدخول مع next=/provider-studio.html */
+(function(){
+  function wire(){
+    var b = document.getElementById('studioBtn');
+    if (b) b.addEventListener('click', function(){
+      try{ b.querySelector('span').textContent = 'جارٍ الفتح…'; }catch(e){}
+    });
+    /* من لديه جلسة فعلية: يظهر رابط مباشر بلا كلمة دخول */
+    api('/api/auth/me').then(function(r){
+      if (r && r.role === 'provider') {
+        var sk = document.getElementById('seSkip');
+        if (sk) { sk.hidden = false; sk.firstElementChild.textContent = 'أنت مسجّل الدخول —'; }
+      }
+    }).catch(function(){});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+})();
 </script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>

@@ -193,7 +193,15 @@ td.t{font-family:ui-monospace,Menlo,monospace;direction:ltr;color:var(--gold-dee
 </head>
 <body>
 <script>
-/* حماية: لا تُعرض الصفحة إلا لمزوّد خدمة بجلسة صالحة */
+/* حماية ١: لا تُفتح الصفحة داخل أي إطار — تفتح نفسها في نافذة مستقلة */
+(function(){
+  try{
+    if (window.top !== window.self) { window.top.location = location.href; return; }
+  }catch(e){ location.href = location.href; }
+})();
+</script>
+<script>
+/* حماية ٢: لا تُعرض الصفحة إلا لمزوّد خدمة بجلسة صالحة */
 (async function(){
   try{
     const r = await fetch('/api/auth/me', {credentials:'same-origin', headers:{'Accept':'application/json'}});

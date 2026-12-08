@@ -44,8 +44,7 @@ async function showPage(page) {
   currentPage = page;
   $$('.page').forEach(p => p.classList.remove('active')); $('#page-' + page).classList.add('active');
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
-  const ptitle = t('nav.' + page);
-  $('#pageTitle').textContent = (page === 'studio' && (!ptitle || ptitle === 'nav.studio')) ? 'استوديو الإنتاج' : ptitle;
+  $('#pageTitle').textContent = t('nav.' + page);
   try { history.replaceState(null, '', '#' + page); } catch {}
   if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue(), Promise.resolve().then(addAutoToOverview)]); }
   if (page === 'merchants') await loadMerchants();
@@ -64,10 +63,9 @@ async function showPage(page) {
   if (page === 'accounts') await loadAccounts();
   if (page === 'tickets') await loadProviderTickets();
   if (page === 'analytics') await loadAnalytics();
-  if (page === 'studio') loadStudioFrame();
 }
 /* فتح صفحة مباشرة عبر الرابط: ‎/provider.html#onboard‎ */
-const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'subs', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics', 'studio'];
+const PROVIDER_PAGES = ['overview', 'merchants', 'accounts', 'onboard', 'wallets', 'cardart', 'banners', 'plans', 'subs', 'billing', 'discounts', 'signups', 'users', 'tickets', 'audit', 'deletions', 'analytics'];
 function initialPage() {
   const h = String(location.hash || '').replace('#', '').trim();
   return PROVIDER_PAGES.includes(h) ? h : 'overview';
@@ -1509,22 +1507,4 @@ async function deleteMerchantOffer(id) {
   const ok = await confirmDialog({ title: t('offers.delete'), body: t('offers.deleteConfirm'), okLabel: t('offers.delete'), danger: true });
   if (!ok.ok) return;
   try { await api('/api/provider/merchants/' + CURRENT.id + '/offers/' + id, { method: 'DELETE' }); toast(t('offers.deleted'), 'ok'); await loadMerchantOffers(); } catch (e) { toast(e.message, 'bad'); }
-}
-
-/* ═══ استوديو الإنتاج — يُحمّل داخل إطار بعد التحقق من الجلسة ═══ */
-function loadStudioFrame() {
-  const f = $('#stFrame'); if (!f) return;
-  const wrap = $('#stFrameWrap');
-  if (wrap && !$('#stFrameMsg')) {
-    const msg = document.createElement('div');
-    msg.id = 'stFrameMsg';
-    msg.style.cssText = 'text-align:center;color:#6B7C86;font-size:13px;padding:40px 16px;line-height:1.9';
-    msg.innerHTML = '⏳ جارٍ تحميل الاستوديو…';
-    wrap.appendChild(msg);
-    const t = setTimeout(() => {
-      if (f.dataset.ok !== '1') msg.innerHTML = 'تعذّر تحميل الاستوديو.<br><a href="/provider-studio.html" target="_blank" style="color:#135643;font-weight:800">افتحه في نافذة مستقلة</a> أو حدّث الصفحة (F5).';
-    }, 12000);
-    f.addEventListener('load', () => { f.dataset.ok = '1'; clearTimeout(t); msg.remove(); });
-  }
-  if (f.dataset.loaded !== '1') { f.src = '/provider-studio.html'; f.dataset.loaded = '1'; }
 }
