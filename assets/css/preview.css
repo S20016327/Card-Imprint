@@ -95,7 +95,7 @@ body{margin:0;background:var(--bg,#F5F7FA);color:var(--ink,#123A2E);font-family:
 .pv-foot a{color:#6C7A74;text-decoration:none;font-weight:700}
 .pv-foot a:hover{color:var(--green,#135643)}
 
-@media(max-width:900px){
+@media(max-width:1000px){
   .pv-wrap{grid-template-columns:1fr;gap:28px;padding-top:22px}
   .pv-card{position:static;order:-1}
   .phone-mini{max-width:400px;margin:0 auto}
@@ -117,8 +117,9 @@ body{margin:0;background:var(--bg,#F5F7FA);color:var(--ink,#123A2E);font-family:
 
 /* ═════ v67: علامة مائية + أدوات الكرت (شعار / لون) ═════ */
 .lcard .lc-mark{position:absolute;top:52%;inset-inline-end:16px;width:96px;height:96px;object-fit:contain;
-  opacity:.12;transform:translateY(-50%) rotate(-8deg);pointer-events:none;z-index:1;filter:grayscale(1) brightness(3)}
-.lcard.has-mark .lc-mark{opacity:.22;filter:none}
+  opacity:.12;transform:translateY(-50%) rotate(-8deg);pointer-events:none;z-index:1;filter:grayscale(1) brightness(3);
+  max-width:21%;max-height:30%}
+.lcard.has-mark .lc-mark{opacity:.13;filter:none;max-width:19%;max-height:28%}
 
 .pm-tools{margin-top:11px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.13);border-radius:13px;padding:11px 12px;display:flex;flex-direction:column;gap:10px}
 .pm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -136,4 +137,5 @@ body{margin:0;background:var(--bg,#F5F7FA);color:var(--ink,#123A2E);font-family:
 .sw.on{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.22)}
 .sw.on::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;font-weight:900;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 .pm-note{font-size:10.5px;color:rgba(255,255,255,.5);margin:0;line-height:1.6}
-@media (max-width:420px){.lcard .lc-mark{width:84px;height:84px}}
+@media (max-width:420px){.lcard .lc-mark{width:62px;height:62px;inset-inline-end:12px}}
+/* الحماية الحقيقية: الصورة لا تتجاوز نسبة من الكرت مهما كان حجمها */
