@@ -1238,7 +1238,7 @@ async function activationStages() {
   const [merchants, progs, cards, stamps, branches, accounts] = await Promise.all([
     one('merchants?select=id,name,plan,status,created_at,trial_ends_at,subscription_ends_at,archived_at&order=created_at.desc'),
     one('loyalty_programs?select=merchant_id,stamps_required'),
-    one('cards?select=merchant_id,created_at'),
+    one('wallet_cards?select=id,merchant_id,created_at'),
     one('stamps?select=merchant_id,created_at,voided_at'),
     one('branches?select=merchant_id,join_slug'),
     one('portal_accounts?select=merchant_id,role,active,last_login_at'),
@@ -1400,7 +1400,7 @@ async function runSelfChecks() {
   await probe('برامج الولاء', async () => { const r = await one('loyalty_programs?select=id&limit=1'); return Array.isArray(r); });
   await probe('روابط الانضمام', async () => { const r = await one('branches?select=id,join_slug&join_slug=not.is.null&limit=1'); return Array.isArray(r); });
   await probe('الأختام', async () => { const r = await one('stamps?select=id&limit=1'); return Array.isArray(r); });
-  await probe('الكروت', async () => { const r = await one('cards?select=id&limit=1'); return Array.isArray(r); });
+  await probe('الكروت', async () => { const r = await one('wallet_cards?select=id&limit=1'); return Array.isArray(r); });
   await probe('التذاكر', async () => { const r = await one('support_tickets?select=id&limit=1'); return Array.isArray(r); });
   await probe('أكواد الخصم', async () => { const r = await one('discount_codes?select=id&limit=1'); return Array.isArray(r); });
   await probe('سجل البريد', async () => { const r = await one('email_sends?select=id&limit=1'); return Array.isArray(r); });

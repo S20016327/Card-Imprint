@@ -15,13 +15,16 @@ const db = {
   merchants: [{ id: MERCH_ID, name: 'كافيه الموج', plan: 'ibdaa', status: 'active', archived_at: null, created_at: '2026-01-05T08:00:00.000Z', subscription_ends_at: '2027-01-05T08:00:00.000Z', phone: '0555555555', email: 'm@example.sa', city: 'الدمام', logo_url: null }],
   branches: [{ id: BRANCH_ID, merchant_id: MERCH_ID, name: 'الفرع الرئيسي', city: 'الدمام', join_slug: 'al-mawj-main', active: true, created_at: '2026-01-05T08:10:00.000Z', radius_m: 120 }],
   loyalty_programs: [{ id: 'p1', merchant_id: MERCH_ID, stamps_required: 8, reward_text: 'قهوة مجانية', active: true }],
-  stamps: [{ id: 's1', merchant_id: MERCH_ID, created_at: NOW, branch_id: BRANCH_ID }],
-  cards: [{ id: 'k1', merchant_id: MERCH_ID, created_at: NOW }],
+  stamps: [{ id: 's1', merchant_id: MERCH_ID, created_at: NOW, branch_id: BRANCH_ID, card_id: 'k1', voided_at: null }],
+  wallet_cards: [{ id: 'k1', merchant_id: MERCH_ID, created_at: NOW, customer_id: 'c1' }],
   customers: [{ id: 'c1', merchant_id: MERCH_ID, created_at: NOW }],
   support_tickets: [], discount_codes: [], email_sends: [], daily_reports: [], self_checks: [],
   merchant_welcome: [], payment_requests: [], audit_log: [], circle_events: [], redemptions: [], merchant_stats: [], account_events: [],
   ticket_templates: [{ id: 't1', category: 'billing', body_ar: 'نموذج', body_en: 'template' }],
 };
+/* كل الجداول الحقيقية (58) موجودة في المخطط — تُضاف فارغة حتى تبقى الصرامة على الأسماء الخاطئة. */
+for (const t of ["account_events", "analytics_events", "audit_log", "bank_accounts", "birthday_gifts", "branches", "campaign_deliveries", "campaigns", "card_links", "card_poster_requests", "challenge_members", "challenges", "circle_events", "customer_directory", "customer_item_counts", "customer_otps", "customer_wallet", "customers", "daily_reports", "deletion_requests", "discount_codes", "email_daily", "email_sends", "flash_claims", "gift_stamps", "loyalty_programs", "merchant_api_keys", "merchant_feature_overrides", "merchant_offers", "merchant_reports", "merchant_signups", "merchant_stats", "merchant_welcome", "merchants", "paylink_requests", "payment_links", "payment_requests", "plan_features", "portal_accounts", "pos_connections", "pos_orders", "promo_banners", "provider_alerts", "push_log", "push_subscriptions", "redemptions", "referrals", "reward_items", "reward_redemptions", "self_checks", "site_promos", "stamps", "subscription_reminders", "support_tickets", "ticket_messages", "ticket_templates", "wallet_cards"]) if (!(t in db)) db[t] = [];
+
 const sbHits = [];
 
 /* قاعدة البيانات الوهمية تُركَّب داخل العملية — نفس fetch الذي يستدعيه server.js */
@@ -36,7 +39,13 @@ global.fetch = async (url, opts = {}) => {
   sbHits.push((opts.method || 'GET') + ' ' + pathname.slice(0, 60));
   if (pathname.startsWith('rpc/')) return new Response(JSON.stringify(null), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-  const rows = db[table] || [];
+  /* صرامة: PostgREST يرجع 404 لجدول غير موجود. القاعدة الوهمية يجب أن تفعل مثله،
+     وإلا يمرّ استدعاء جدول وهمي هنا ويفشل في الإنتاج (حدث فعلًا مع جدول cards). */
+  if (!Object.prototype.hasOwnProperty.call(db, table)) {
+    return new Response(JSON.stringify({ code: '42P01', message: `relation "public.${table}" does not exist` }),
+      { status: 404, headers: { 'Content-Type': 'application/json' } });
+  }
+  const rows = db[table];
   const q = u.searchParams;
   let out = rows.slice();
   for (const [k, v] of q.entries()) {
@@ -121,7 +130,7 @@ const call = async (method, path, opts = {}) => {
   await test('حراسة · كوكي مزوّد مزوّر', 401, () => call('GET', '/api/provider/activation', { headers: { Cookie: 'basma_portal_provider=x.y' } }));
   await test('حراسة · كرون بلا سر', 401, () => call('GET', '/api/cron/daily'));
   await test('حراسة · كرون بسر خاطئ', 401, () => call('GET', '/api/cron/daily', { headers: { Authorization: 'Bearer wrong' } }));
-  await test('كرون · بسر صحيح', [200, 500], () => call('GET', '/api/cron/daily', { headers: { Authorization: 'Bearer cron-test-secret' } }));
+  await test('كرون · بسر صحيح', [200], () => call('GET', '/api/cron/daily', { headers: { Authorization: 'Bearer cron-test-secret' } }));
   await test('صفحة · provider-auto.html', 200, () => call('GET', '/provider-auto.html'));
   await test('صفحة · provider.html', 200, () => call('GET', '/provider.html'));
 
