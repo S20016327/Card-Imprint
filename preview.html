@@ -9,7 +9,7 @@
 <meta property="og:title" content="جرّب كرتك الآن — بصمة إبداع">
 <meta property="og:description" content="اكتب اسم محلك ⇒ يظهر كرتك. بلا تسجيل. تجربة 14 يومًا مجانًا.">
 <link rel="icon" href="/أيقونة-البصمة.svg">
-<link rel="stylesheet" href="/assets/css/skin.css?v=60">
+<link rel="stylesheet" href="/assets/css/skin.css?v=67">
 <link rel="stylesheet" href="/assets/css/preview.css?v=60">
 </head>
 <body data-skin="clean">
@@ -94,11 +94,35 @@
     <div class="phone-mini">
       <div class="pm-top"><span>9:41</span><span>بصمتي</span></div>
       <div class="lcard" id="cardLive">
+        <img id="cardMark" class="lc-mark" alt="" aria-hidden="true" hidden>
         <div class="lc-top"><span class="lc-cat" id="cardCat">قهوة مختصة</span><span class="lc-ic" id="cardIcon">☕</span></div>
         <h3 id="cardName">اسم محلك هنا</h3>
         <p class="lc-reward" id="cardReward">قهوتك المختصة مجانًا</p>
         <div class="lc-dots" id="cardDots"></div>
         <div class="lc-foot"><span id="cardCount" dir="ltr">5 / 8</span><span class="lc-brand">بصمة إبداع</span></div>
+      </div>
+
+      <!-- أدوات الكرت: الشعار واللون -->
+      <div class="pm-tools">
+        <div class="pm-row">
+          <span class="pm-lbl">شعارك داخل الكرت</span>
+          <div class="pm-logo">
+            <input id="fLogo" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <button id="logoBtn" class="pm-btn" type="button">ارفع شعارك</button>
+            <button id="logoClr" class="pm-x" type="button" hidden>إزالة</button>
+          </div>
+        </div>
+        <div class="pm-row">
+          <span class="pm-lbl">لون الكرت</span>
+          <div class="swatches" id="swatches" role="group" aria-label="لون الكرت">
+            <button type="button" class="sw on" data-c1="#1A6B54" data-c2="#0B3529" data-ac="#F2C46A" style="--s:#1A6B54" aria-label="أخضر" title="أخضر"></button>
+            <button type="button" class="sw" data-c1="#1F5B8C" data-c2="#123A5C" data-ac="#9ED3F5" style="--s:#1F5B8C" aria-label="أزرق" title="أزرق"></button>
+            <button type="button" class="sw" data-c1="#6E4E8C" data-c2="#3E2A56" data-ac="#EBD9F5" style="--s:#6E4E8C" aria-label="بنفسجي" title="بنفسجي"></button>
+            <button type="button" class="sw" data-c1="#B4703F" data-c2="#6F3F1C" data-ac="#F7DFA8" style="--s:#B4703F" aria-label="كراميلي" title="كراميلي"></button>
+            <button type="button" class="sw" data-c1="#8C3F52" data-c2="#57222F" data-ac="#F5C6D1" style="--s:#8C3F52" aria-label="خمري" title="خمري"></button>
+            <button type="button" class="sw" data-c1="#3C4650" data-c2="#20262C" data-ac="#C9D6E2" style="--s:#3C4650" aria-label="جرافيت" title="جرافيت"></button>
+          </div>
+        </div>
       </div>
 
       <div class="pm-join">
@@ -125,6 +149,6 @@
   <span><a href="/privacy.html">الخصوصية</a> · <a href="/terms.html">الشروط</a> · <a href="/pricing.html">الباقات</a></span>
 </footer>
 
-<script src="/assets/js/preview.js?v=60"></script>
+<script src="/assets/js/preview.js?v=67"></script>
 </body>
 </html>

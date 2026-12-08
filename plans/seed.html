@@ -28,7 +28,19 @@
 <link rel="stylesheet" href="/assets/fonts/fonts-local.css?v=56">
 <link rel="stylesheet" href="/assets/css/landing.css?v=56">
 </head>
-<body><header><div class="wrap hrow">
+<body>
+<style>
+/* v67: بانر الترقية — يعيش هنا فقط (باقات بذرة)، لا على الرئيسية */
+#sitePromo{max-width:1120px;margin:14px auto 0;padding:0 16px}
+#sitePromo .pv-inner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:linear-gradient(120deg,#0f3d2e,#1c7a58);color:#fff;border-radius:16px;padding:12px 18px;box-shadow:0 8px 26px rgba(12,40,30,.18)}
+#sitePromo .pv-t{font-weight:800;font-size:14px}
+#sitePromo .pv-b{font-size:13px;opacity:.92;flex:1;min-width:180px}
+#sitePromo a.pv-cta{background:#e8c37a;color:#12211b;font-weight:800;text-decoration:none;padding:9px 16px;border-radius:10px;font-size:13px;white-space:nowrap}
+#sitePromo button.pv-x{background:transparent;border:0;color:#cfe0d7;font-size:16px;cursor:pointer}
+@media(max-width:560px){#sitePromo{margin-top:10px}#sitePromo .pv-inner{gap:9px;padding:11px 14px}#sitePromo .pv-b{font-size:12px}}
+</style>
+<div data-promo="seed_upgrade"></div>
+<header><div class="wrap hrow">
   <a class="brand" href="/"><img src="/logo-mark.png" alt="بصمة إبداع"><span><span class="bt">بصمة إبداع</span><span class="bs">IMPRINT CREATIVE</span></span></a>
   <nav class="hnav"><a href="/pricing.html"><span data-ar>الباقات</span><span data-en>Pricing</span></a><a href="/blog/"><span data-ar>المدونة</span><span data-en>Blog</span></a><a href="/#faq"><span data-ar>الأسئلة</span><span data-en>FAQ</span></a></nav>
   <div class="hactions"><button class="lang-btn" id="langBtn">EN</button><a class="hlogin" href="/signup" data-analytics="signup_start"><span data-ar>سجّل نشاطك</span><span data-en>Sign up</span></a></div>
@@ -81,4 +93,5 @@
 </div></footer>
 <script src="/assets/js/analytics.js?v=56"></script>
 <script src="/assets/js/landing.js?v=56"></script>
+<script src="/assets/js/promo.js?v=67"></script>
 </body></html>

@@ -59,3 +59,12 @@ html[data-skin="clean"] .basma-wm{opacity:.045}
 .shell,.app-top,.staff-top,.app-main,.card-wrap,.join-wrap,main{position:relative;z-index:1}
 @media(max-width:760px){.basma-wm{width:220px;height:220px;inset-inline-end:-40px;bottom:-40px;opacity:.04}}
 @media print{.basma-wm{opacity:.06}}
+
+/* v67: الشعار يعود للصفحة الرئيسية من كل صفحة */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{text-decoration:none;cursor:pointer}
+a.logo-home{display:inline-flex;align-items:center}
+a.logo-home:hover img,a.side-brand:hover img,a.st-brand:hover img,a.login-logo:hover img{filter:drop-shadow(0 0 0 2px rgba(194,149,56,.35));transition:filter .2s}
+
+/* لون النص يجب أن يبقى كما كان رغم أن الشعار صار رابطًا */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{color:inherit}
+a.foot-brand .fb-nm,a.side-brand .t,a.st-brand .t{color:inherit}

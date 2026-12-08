@@ -134,3 +134,12 @@ html[lang="en"] [data-en]{display:inline}
 .push-toggle .pi{font-size:19px;line-height:1}
 .push-toggle .pi.ic-svg{display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border-radius:9px;background:#FFF3DA}
 @media (max-width:430px){.push-toggle .pt small{font-size:11.5px}}
+
+/* v67: الشعار يعود للصفحة الرئيسية من كل صفحة */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{text-decoration:none;cursor:pointer}
+a.logo-home{display:inline-flex;align-items:center}
+a.logo-home:hover img,a.side-brand:hover img,a.st-brand:hover img,a.login-logo:hover img{filter:drop-shadow(0 0 0 2px rgba(194,149,56,.35));transition:filter .2s}
+
+/* لون النص يجب أن يبقى كما كان رغم أن الشعار صار رابطًا */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{color:inherit}
+a.foot-brand .fb-nm,a.side-brand .t,a.st-brand .t{color:inherit}

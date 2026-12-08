@@ -23,7 +23,7 @@ const THEMES = {
 
 const $ = s => document.querySelector(s);
 const el = id => document.getElementById(id);
-const state = { name: '', cat: 'cafe', stamps: 8, reward: '' };
+const state = { name: '', cat: 'cafe', stamps: 8, reward: '', logo: null, color: null };
 
 /* تخمين الفئة من الاسم — نفس منطق guessCategory في الخادم (بسيط ومتوقع) */
 const CAT_WORDS = [
@@ -44,12 +44,26 @@ function guessCat(text) {
   return 'custom';
 }
 
+/* اللون الفعلي: اختيار التاجر أولًا، ثم لون فئة النشاط */
+function themeNow() {
+  const th = THEMES[state.cat] || THEMES.custom;
+  return state.color ? { ...th, ...state.color } : th;
+}
 function applyTheme(cat) {
-  const th = THEMES[cat] || THEMES.custom;
-  const root = document.documentElement;
-  root.style.setProperty('--c1', th.c1);
-  root.style.setProperty('--c2', th.c2);
-  root.style.setProperty('--accent', th.accent);
+  const th = themeNow();
+  /* الكرت يعرّف متغيّراته محليًا، فتُضبط عليه مباشرةً (وليس على الجذر فقط) */
+  const card = el('cardLive');
+  [document.documentElement, card].forEach(t => {
+    if (!t) return;
+    t.style.setProperty('--c1', th.c1);
+    t.style.setProperty('--c2', th.c2);
+    t.style.setProperty('--accent', th.accent);
+  });
+  /* مزامنة دوائر اللون مع الحالة: لا اختيار يدوي = لون النشاط يتحكم */
+  document.querySelectorAll('.sw').forEach(b => {
+    const same = state.color && b.dataset.c1.toLowerCase() === String(state.color.c1).toLowerCase();
+    b.classList.toggle('on', !!same);
+  });
   if (el('catIcon')) el('catIcon').textContent = th.icon;
   if (el('catDef')) el('catDef').textContent = th.def;
   if (!state.reward || el('fReward').dataset.auto !== '0') {
@@ -60,6 +74,7 @@ function applyTheme(cat) {
 
 /* رسم الكرت — كل شيء من الحالة، بلا خادم */
 function paint() {
+  const th = themeNow();
   const name = (state.name || '').trim() || 'اسم محلك هنا';
   el('cardName').textContent = name;
   el('cardIcon').textContent = (THEMES[state.cat] || THEMES.custom).icon;
@@ -75,6 +90,16 @@ function paint() {
   }
   if (el('cardCount')) el('cardCount').textContent = `${Math.max(1, Math.ceil(n * 0.6))} / ${n}`;
   if (el('joinSlug')) el('joinSlug').textContent = '/' + slugify(name);
+  /* العلامة المائية: شعار التاجر إن رفعه، وإلا شعار بصمة إبداع */
+  const mark = el('cardMark');
+  if (mark) {
+    const src = state.logo || '/logo-mark-white.png';
+    if (mark.getAttribute('src') !== src) mark.setAttribute('src', src);
+    mark.hidden = false;
+    el('cardLive').classList.toggle('has-mark', !!state.logo);
+  }
+  if (el('logoClr')) el('logoClr').hidden = !state.logo;
+  if (el('logoBtn')) { el('logoBtn').textContent = state.logo ? 'شعارك ✓' : 'ارفع شعارك'; el('logoBtn').classList.toggle('ok', !!state.logo); }
 }
 
 function slugify(s) {
@@ -112,6 +137,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   ['fCity', 'fEmail', 'fPassword'].forEach(id => el(id).addEventListener('input', checkReady));
   el('goBtn').addEventListener('click', go);
+
+  /* رفع شعار التاجر — يبقى في المتصفح فقط (لا يُرسل لأي خادم) */
+  el('logoBtn').addEventListener('click', () => el('fLogo').click());
+  el('fLogo').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { alert('اختر صورة PNG أو JPG أو WebP'); return; }
+    if (f.size > 3 * 1024 * 1024) { alert('حجم الشعار أكبر من 3 ميجابايت — اختر صورة أصغر'); return; }
+    const r = new FileReader();
+    r.onload = () => { state.logo = String(r.result); paint(); };
+    r.readAsDataURL(f);
+  });
+  el('logoClr').addEventListener('click', () => { state.logo = null; el('fLogo').value = ''; paint(); });
+
+  /* اختيار لون الكرت */
+  document.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.sw').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    state.color = { c1: b.dataset.c1, c2: b.dataset.c2, accent: b.dataset.ac };
+    applyTheme(state.cat); paint();
+  }));
 
   /* التنزيل كصورة — يُرسل عبر واتساب كبطاقة عرض */
   el('dlBtn').addEventListener('click', downloadCard);
@@ -178,10 +224,50 @@ async function go() {
   }
 }
 
+/* العلامة المائية داخل صورة الكرت: شعار التاجر، وإلا شعار بصمة إبداع */
+function finishWithMarked(cv, W, H) {
+  const x = cv.getContext('2d');
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const done = () => {
+    x.save();
+    x.fillStyle = 'rgba(255,255,255,.16)';
+    x.fillRect(0, H - 96, W, 96);
+    x.font = '800 28px "Segoe UI", Tahoma, Arial';
+    x.fillStyle = '#fff';
+    x.textAlign = 'right'; x.direction = 'rtl';
+    x.fillText('بصمة إبداع · Imprint Creative', W - 70, H - 44);
+    x.font = '600 24px "Segoe UI", Tahoma, Arial';
+    x.fillStyle = 'rgba(255,255,255,.7)';
+    x.direction = 'ltr'; x.textAlign = 'left';
+    x.fillText('imprint-cr.com', 70, H - 44);
+    x.restore();
+    cv.toBlob(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = `card-${slugify(state.name || 'my-shop')}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, 'image/png');
+  };
+  img.onload = () => {
+    const size = 300;                     /* زاوية سفلية يسرى — لا تزاحم الاسم ولا الأختام */
+    x.save();
+    x.globalAlpha = state.logo ? 0.26 : 0.16;
+    x.translate(70 + size / 2, H - 130 - size / 2);
+    x.rotate(-8 * Math.PI / 180);
+    x.drawImage(img, -size / 2, -size / 2, size, size);
+    x.restore();
+    done();
+  };
+  img.onerror = done;
+  img.src = state.logo || '/logo-mark-white.png';
+}
+
 /* تنزيل الكرت كصورة PNG عبر canvas — بلا مكتبات خارجية */
 function downloadCard() {
   const name = (state.name || '').trim() || 'اسم محلك هنا';
-  const th = THEMES[state.cat] || THEMES.custom;
+  const th = themeNow();
   const W = 1080, H = 680;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -220,22 +306,6 @@ function downloadCard() {
   x.font = '600 28px "Segoe UI", Tahoma, Arial';
   x.fillStyle = 'rgba(255,255,255,.9)';
   x.fillText('🎁 ' + (state.reward || th.reward), W - 70, 500);
-  /* التذييل */
-  x.fillStyle = 'rgba(255,255,255,.16)';
-  x.fillRect(0, H - 96, W, 96);
-  x.font = '800 28px "Segoe UI", Tahoma, Arial';
-  x.fillStyle = '#fff';
-  x.fillText('بصمة إبداع · Imprint Creative', W - 70, H - 44);
-  x.font = '600 24px "Segoe UI", Tahoma, Arial';
-  x.fillStyle = 'rgba(255,255,255,.7)';
-  x.direction = 'ltr'; x.textAlign = 'left';
-  x.fillText('imprint-cr.com', 70, H - 44);
-
-  cv.toBlob(b => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(b);
-    a.download = `card-${slugify(name)}.png`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }, 'image/png');
+  /* التذييل بعد العلامة المائية حتى يبقى واضحًا */
+  finishWithMarked(cv, W, H);
 }

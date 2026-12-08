@@ -395,3 +395,12 @@ html[data-theme="dark"] .codeblock{background:#0d1f1e;color:#d8e6e4}
   .bulkbar label,.bulkbar .check,label:has(#exportAll){min-height:44px;display:inline-flex;align-items:center;gap:10px;padding:6px 0}
   #exportAll{width:22px;height:22px}
 }
+
+/* v67: الشعار يعود للصفحة الرئيسية من كل صفحة */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{text-decoration:none;cursor:pointer}
+a.logo-home{display:inline-flex;align-items:center}
+a.logo-home:hover img,a.side-brand:hover img,a.st-brand:hover img,a.login-logo:hover img{filter:drop-shadow(0 0 0 2px rgba(194,149,56,.35));transition:filter .2s}
+
+/* لون النص يجب أن يبقى كما كان رغم أن الشعار صار رابطًا */
+a.logo-home,a.side-brand,a.st-brand,a.login-logo,a.foot-brand{color:inherit}
+a.foot-brand .fb-nm,a.side-brand .t,a.st-brand .t{color:inherit}
