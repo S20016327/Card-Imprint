@@ -342,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v80';
+const APP_VERSION = 'v81';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -1550,25 +1550,62 @@ async function onboardingChecklist(merchantId) {
 }
 
 /* ─────────── D15: أرقام التاجر الشهرية (تُستخدم في التقرير والتقرير الشهري) ─────────── */
+/* v80 · D15 — أرقام الفترة + مقارنة بالفترة التي قبلها.
+   ما كانت تنقصه النسخة الأولى: لا مقارنة، فالسؤال الحقيقي للتاجر ليس
+   «كم ختمًا؟» بل «هل أنا أفضل من الشهر الماضي؟».
+   المقارنة تُقرأ من نفس الجداول بنافذة مُزاحة — لا جدول جديد ولا ترحيل. */
 async function merchantMonthlyStats(merchantId, days = 30) {
-  const since = daysAgo(days);
-  const [stamps, custs, redemptions] = await Promise.all([
-    one(`stamps?merchant_id=eq.${merchantId}&voided_at=is.null&select=id,created_at&created_at=gte.${since}`),
+  const DAY = 86400000;
+  const sinceNow = daysAgo(days);
+  const sincePrev = daysAgo(days * 2);
+  const [stamps, prevStamps, custs, redemptions, prevRedemptions] = await Promise.all([
+    one(`stamps?merchant_id=eq.${merchantId}&voided_at=is.null&select=id,created_at&created_at=gte.${sinceNow}`),
+    one(`stamps?merchant_id=eq.${merchantId}&voided_at=is.null&select=id,created_at&created_at=gte.${sincePrev}&created_at=lt.${sinceNow}`).catch(() => []),
     one(`customers?merchant_id=eq.${merchantId}&select=id,last_visit_at,created_at`),
-    one(`redemptions?merchant_id=eq.${merchantId}&select=id,created_at&created_at=gte.${since}`).catch(() => []),
+    one(`redemptions?merchant_id=eq.${merchantId}&select=id,created_at&created_at=gte.${sinceNow}`).catch(() => []),
+    one(`redemptions?merchant_id=eq.${merchantId}&select=id,created_at&created_at=gte.${sincePrev}&created_at=lt.${sinceNow}`).catch(() => []),
   ]);
   const byDay = {};
   (stamps || []).forEach(s => { const d = String(s.created_at).slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; });
   const days7 = Object.entries(byDay).sort((a, b) => b[1] - a[1]).slice(0, 7);
-  const returning = (custs || []).filter(c => c.last_visit_at && (custs || []).length && new Date(c.last_visit_at).getTime() > Date.now() - days * 86400000).length;
+  const returning = (custs || []).filter(c => c.last_visit_at && (custs || []).length && new Date(c.last_visit_at).getTime() > Date.now() - days * DAY).length;
+  /* عملاء جدد في الفترة الحالية مقابل السابقة */
+  const newNow = (custs || []).filter(c => c.created_at && new Date(c.created_at).getTime() >= Date.now() - days * DAY).length;
+  const newPrev = (custs || []).filter(c => c.created_at && new Date(c.created_at).getTime() >= Date.now() - 2 * days * DAY
+    && new Date(c.created_at).getTime() < Date.now() - days * DAY).length;
+
+  const now = { stamps: (stamps || []).length, redemptions: (redemptions || []).length, new_customers: newNow };
+  const prev = { stamps: (prevStamps || []).length, redemptions: (prevRedemptions || []).length, new_customers: newPrev };
+  /* نسبة التغيّر: null لا صفر-كذبًا حين لا توجد فترة سابقة تُقارَن بها */
+  const delta = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : (a > 0 ? null : 0));
+  const trend = (a, b) => (b === 0 && a === 0 ? 'flat' : b === 0 ? 'new' : a > b ? 'up' : a < b ? 'down' : 'flat');
+
   return {
     days,
-    stamps: (stamps || []).length,
-    redemptions: (redemptions || []).length,
+    ...now,
     customers_total: (custs || []).length,
     customers_active: returning,
     peak_days: days7.map(([d, n]) => ({ day: d, stamps: n })),
     best_day: days7[0] ? days7[0][0] : null,
+    /* المقارنة — جاهزة للرسم بلا حساب إضافي في المتصفح */
+    compare: {
+      previous: prev,
+      stamps_pct: delta(now.stamps, prev.stamps),
+      redemptions_pct: delta(now.redemptions, prev.redemptions),
+      new_customers_pct: delta(now.new_customers, prev.new_customers),
+      stamps_trend: trend(now.stamps, prev.stamps),
+      redemptions_trend: trend(now.redemptions, prev.redemptions),
+      new_customers_trend: trend(now.new_customers, prev.new_customers),
+      /* جملة واحدة يفهمها التاجر — لا نسبة صمّاء */
+      verdict: (() => {
+        const d = now.stamps - prev.stamps;
+        if (prev.stamps === 0 && now.stamps === 0) return 'لا حركة أختام في الفترتين — ابدأ بتشجيع أول ٥ عملاء على الانضمام.';
+        if (prev.stamps === 0) return `بداية نشاط: ${now.stamps} ختمًا هذا الشهر بلا شهر سابق للمقارنة.`;
+        if (d > 0) return `أفضل من الشهر الماضي بـ${d} ختمًا (+${delta(now.stamps, prev.stamps)}%).`;
+        if (d < 0) return `أقل من الشهر الماضي بـ${Math.abs(d)} ختمًا (${delta(now.stamps, prev.stamps)}%).`;
+        return 'ثابت مقارنة بالشهر الماضي — الحركة نفسها، والفرصة في تحريك العملاء الخاملين.';
+      })(),
+    },
   };
 }
 
@@ -2690,7 +2727,10 @@ async function api(req, res, u) {
     }
     /* v80 · D15: أرقام آخر ٣٠ يومًا — تُستخدم في التقرير الشهري داخل اللوحة */
     if (p === '/api/merchant/monthly-stats' && method === 'GET') {
-      const days = Math.min(180, Math.max(7, Number(u.searchParams.get('days') || 30)));
+      /* Number('abc') = NaN → كان NaN يتسرّب إلى التاريخ فيُسقط الطلب بـ500.
+         الآن أي إدخال غير رقمي يعود إلى 30 بدل أن يُعطّل الصفحة. */
+      const rawDays = Number(u.searchParams.get('days') ?? 30);
+      const days = Number.isFinite(rawDays) ? Math.min(180, Math.max(7, Math.round(rawDays))) : 30;
       const stats = await merchantMonthlyStats(mid, days);
       return json(res, 200, { stats, merchant: { name: merchant.name, plan: merchant.plan } });
     }

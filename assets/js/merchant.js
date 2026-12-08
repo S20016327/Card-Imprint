@@ -952,6 +952,34 @@ async function renderTasteMap() {
   $('#posTasteMap').innerHTML = `<div class="gwstats"><div class="gwstat"><div class="n mono">${num(r.learned_profiles || 0)}</div><div class="l">${t('pos.learnedProfiles')}</div></div><div class="gwstat"><div class="n mono">${num(r.manual_profiles || 0)}</div><div class="l">${t('pos.manualProfiles')}</div></div><div class="gwstat"><div class="n mono">${num(r.orders || 0)}</div><div class="l">${t('pos.ordersCount')}</div></div><div class="gwstat"><div class="n mono">${num(r.orders_stamped || 0)}</div><div class="l">${t('pos.stamped')}</div></div></div>`
     + (items.length ? items.map(x => `<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;font-size:13px"><b>${esc(x.name)}</b><span class="mono mini">${num(x.qty)} · ${num(x.customers)} ${t('nav.customers')}</span></div><div class="gwbar"><i style="width:${Math.round(x.qty / max * 100)}%"></i></div></div>`).join('') : `<div class="empty">${t('pos.noItems')}</div>`);
 }
+/* ----- v80 · D15: هذا الشهر مقابل الشهر الماضي -----
+   تُقرأ من /api/merchant/monthly-stats وتُعرض داخل صفحة التقارير.
+   لا رسم بياني جديد: هذا القسم يجيب سؤالًا واحدًا لا يجيبه غيره. */
+const TREND_AR = { up: ['▲', 'أفضل'], down: ['▼', 'أقل'], flat: ['=', 'ثابت'], new: ['★', 'بداية'] };
+function monDelta(kind, pct, prev, now) {
+  const t = TREND_AR[kind] || TREND_AR.flat;
+  const col = kind === 'up' ? 'var(--ok,#15935b)' : kind === 'down' ? 'var(--bad,#c0392b)' : 'var(--muted,#667)';
+  const pctTxt = pct === null ? '—' : (pct > 0 ? '+' : '') + pct + '%';
+  return `<div class="gwstat"><div class="n mono">${num(now)}</div>
+    <div class="l">${prev !== null && prev !== undefined ? `${num(prev)} سابقًا` : ''}</div>
+    <div style="font-size:11px;font-weight:700;color:${col}">${t[0]} ${pctTxt} ${t[1]}</div></div>`;
+}
+async function loadMonthly(days) {
+  const box = $('#monBody'); if (!box) return;
+  box.innerHTML = '<div class="skeleton" style="height:90px"></div>';
+  let r; try { r = await api('/api/merchant/monthly-stats' + (days ? '?days=' + days : '')); }
+  catch (e) { box.innerHTML = `<div class="alert warn">${esc(e.message)}</div>`; return; }
+  const s = r.stats || {}, c = s.compare || {}, p = c.previous || {};
+  const peak = (s.peak_days || []).slice(0, 5).map(d => `${d.day.slice(5)} (${d.stamps})`).join(' · ') || '—';
+  box.innerHTML = `<div class="mini" style="margin-bottom:10px">آخر ${num(s.days || 30)} يومًا · إجمالي العملاء ${num(s.customers_total)} · نشِط ${num(s.customers_active)}</div>
+    <div class="gwstats">
+      ${monDelta(c.stamps_trend, c.stamps_pct, p.stamps, s.stamps)}
+      ${monDelta(c.redemptions_trend, c.redemptions_pct, p.redemptions, s.redemptions)}
+      ${monDelta(c.new_customers_trend, c.new_customers_pct, p.new_customers, s.new_customers)}
+    </div>
+    <div class="alert ok" style="margin-top:12px">${esc(c.verdict || '')}</div>
+    <div class="mini" style="margin-top:8px"><b>أقوى أيامك:</b> ${esc(peak)}</div>`;
+}
 /* ----- الدفعة 3: التقارير الأسبوعية ----- */
 let repBound = false;
 async function loadReports() {
@@ -964,6 +992,7 @@ async function loadReports() {
     $('#repSave').addEventListener('click', repSave);
     $('#repPreview').addEventListener('click', repPreview);
     $('#repSend').addEventListener('click', repSend);
+    const monBtn = $('#monRefresh'); if (monBtn) monBtn.addEventListener('click', () => loadMonthly());
   }
   let r; try { r = await api('/api/merchant/reports'); } catch (e) { $('#repHistory').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
   const s = r.settings || {};
@@ -976,6 +1005,7 @@ async function loadReports() {
   const rows = (r.rows || []).map(x => { const sb = stMap[x.status] || ['neutral', x.status]; return `<tr><td class="mono mini">${esc(x.week_start)} ← ${esc(x.week_end)}</td><td>${x.channel === 'email' ? t('rep.chEmail') : t('rep.chWhats')}</td><td>${badge(sb[1], sb[0])}${x.error ? `<div class="mini">${esc(x.error)}</div>` : ''}</td><td class="mini">${x.sent_at ? fmtDateTime(x.sent_at) : '—'}</td></tr>`; }).join('');
   $('#repHistory').innerHTML = `<table class="data" style="min-width:520px"><thead><tr><th>${t('rep.colWeek')}</th><th>${t('rep.colChannel')}</th><th>${t('rep.colStatus')}</th><th>${t('rep.colWhen')}</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><div class="empty">${t('rep.none')}</div></td></tr>`}</tbody></table>`;
   await repPreview();
+  loadMonthly();
 }
 async function repSave() {
   try { await api('/api/merchant/reports/settings', { method: 'PUT', body: { enabled: $('#repEnabled').checked, channel: $('#repChannel').value, to: $('#repTo').value || null } }); toast(t('rep.saved'), 'ok'); await loadReports(); }

@@ -445,56 +445,145 @@ const LOADERS = { daily: loadDaily, activation: loadActivation, transfers: loadT
   content: async () => { await loadContent(); await loadBatch(); } };
 
 
-/* ── ٨) تقويم المحتوى الشهري (D14) ── */
-const CAL = {
-  hook: ['٣ ثوانٍ تفصل عميلك عن ترك المحل', 'لماذا يعود العميل؟ ليس لأن القهوة أفضل', 'خطأ واحد يقتل كرت الولاء',
-    'التاجر الذكي لا يطبع بطاقة ورقية', 'سؤال واحد يزيد زياراتك', 'ما لا يقوله لك الكاشير', 'عميل واحد يساوي عشرة إعلانات'],
-  howto: ['كيف تُصوّر كرتك بجوالك في ٦٠ ثانية', 'كيف تُدرّب الكاشير على جملة واحدة', 'كيف تقيس عودة العملاء بلا برامج',
-    'كيف تصمّم ملصق QR يوقف الزبون', 'كيف تختار مكافأة لا تُنسى'],
-  proof: ['قبل وبعد: ٣٨ ختمًا في أسبوع', 'تاجر واحد، فرعان، ولا ورق', 'من ٣ عملاء إلى ١٠ في ٩ أيام',
-    'لوحة التاجر في ٣٠ ثانية', 'ما يراه التاجر كل صباح'],
-  offer: ['خصم أول ختم لعميل جديد', 'مكافأة مضاعفة نهاية الأسبوع', 'دعوة لتجربة الكرت مجانًا', 'هدية لصاحب أطول سلسلة أختام'],
-  formats: ['ريلز ١٥ ثانية', 'ريلز ٣٠ ثانية', 'صورة واحدة + نص', 'كاروسيل ٥ شرائح', 'ستوري تفاعلي']
+/* ── ٨) تقويم المحتوى الشهري (D14) — مُعمَّق ──
+   إصلاحان جوهريان عن النسخة السابقة:
+   ١) التخصيص صار بالتصنيف الحقيقي (merchants.category) لا بطول الاسم.
+   ٢) الخوارزمة السابقة كانت (i*7+len)%7 — وهو ثابت لكل i، فكانت تُخرج
+      فكرة واحدة مكرّرة ٨ مرات. الآن دورة تغطّي كل بنك قبل أن تُعيد.
+   تصنيف فارغ (٣ من ٤ تجّار الآن) → بنك عام محترم، لا فراغ ولا انهيار. */
+const CAT_NAMES = { cafe: 'المقهى', bakery: 'المخبز', salon: 'الصالون', services: 'المكتب',
+  retail: 'المتجر', fitness: 'النادي', laundry: 'المغسلة', auto: 'ورشة السيارات',
+  education: 'المركز التعليمي', digital: 'المتجر الرقمي', custom: 'محلك' };
+
+/* أفكار خاصة بكل تصنيف — تُضاف إلى البنك العام لا تحلّ محله */
+const CAL_BY_CAT = {
+  cafe: { hook: ['قهوتك اليومية ليست عادة… بل موعد'], howto: ['كيف تُصوّر مشروبك في ٢٠ ثانية'], proof: ['أكثر مشروب مطلوب هذا الأسبوع'] },
+  bakery: { hook: ['رائحة المخبز تبيع أكثر من صورته'], howto: ['كيف تُرتّب صينية العرض صباحًا'], proof: ['كم صينية خرجت هذا الأسبوع'] },
+  salon: { hook: ['العميلة لا تعود للقصّة… بل للشعور'], howto: ['كيف تُصوّر قبل/بعد باحترام العميلة'], proof: ['أكثر خدمة طُلبت هذا الشهر'] },
+  services: { hook: ['المعاملة تنجز مرة… والذكرى تبقى'], howto: ['كيف تُختصر خطوات المعاملة لثلاث'], proof: ['كم معاملة أنجزت هذا الأسبوع'] },
+  retail: { hook: ['المنتج الذي يشتريه الجميع ليس الأرخص'], howto: ['كيف تُصوّر قطعة واحدة بخمس زوايا'], proof: ['القطعة الأكثر مبيعًا هذا الأسبوع'] },
+  fitness: { hook: ['من يبدأ يناير… يستمر في مارس؟'], howto: ['كيف تُصوّر تمرينًا واحدًا بجوالك'], proof: ['كم اشتراكًا تجدد هذا الشهر'] },
+  laundry: { hook: ['الوقت هو الخدمة الحقيقية'], howto: ['كيف توضّح خطوات الغسيل في ١٥ ثانية'], proof: ['كم طلبًا سلّمت في ٢٤ ساعة'] },
+  auto: { hook: ['العميل لا يخشى السعر… بل المفاجأة'], howto: ['كيف تُصوّر فحص السيارة قبل التسليم'], proof: ['كم سيارة أُنجزت هذا الأسبوع'] },
+  education: { hook: ['ولي الأمر يشتري النتيجة لا الحصة'], howto: ['كيف تُظهر تقدّم طالب في شهر'], proof: ['تقدّم طالب واحد بالأرقام'] },
+  digital: { hook: ['المنتج الرقمي لا يُشعر… إلا بالنتيجة'], howto: ['كيف تعرض الفرق قبل وبعد'], proof: ['نتيجة عميل في ٧ أيام'] },
 };
-function buildCalendar(merchant, category, days) {
+
+const CAL_BASE = {
+  hook: ['٣ ثوانٍ تفصل عميلك عن ترك المحل', 'لماذا يعود العميل؟ ليس لأن المنتج أفضل',
+    'خطأ واحد يقتل كرت الولاء', 'التاجر الذكي لا يطبع بطاقة ورقية',
+    'سؤال واحد يزيد زياراتك', 'ما لا يقوله لك الكاشير', 'عميل واحد يساوي عشرة إعلانات',
+    'السعر ليس سببًا لترك عميلك — التجاهل هو السبب'],
+  howto: ['كيف تُصوّر كرتك بجوالك في ٦٠ ثانية', 'كيف تُدرّب الكاشير على جملة واحدة',
+    'كيف تقيس عودة العملاء بلا برامج', 'كيف تصمّم ملصق QR يوقف الزبون',
+    'كيف تختار مكافأة لا تُنسى', 'كيف تكتب رسالة واحدة تجيب عن ثلاثة أسئلة',
+    'كيف تُظهر مكافأتك في صورة واحدة', 'كيف تقيس أثر منشور بعد ٧ أيام'],
+  proof: ['قبل وبعد: ٣٨ ختمًا في أسبوع', 'تاجر واحد، فرعان، ولا ورق',
+    'من ٣ عملاء إلى ١٠ في ٩ أيام', 'لوحة التاجر في ٣٠ ثانية',
+    'ما يراه التاجر كل صباح', 'رقم واحد من لوحتك يشرح قصتك كاملة',
+    'كم عميلًا عاد بعد أول ختم؟', 'أسبوع واحد: ماذا تغيّر في أرقامك'],
+  offer: ['خصم أول ختم لعميل جديد', 'مكافأة مضاعفة نهاية الأسبوع',
+    'دعوة لتجربة الكرت مجانًا', 'هدية لصاحب أطول سلسلة أختام',
+    'ختم مضاعف لأول ٢٠ عميلًا', 'مكافأة ترحيب لمن ينضم هذا الأسبوع',
+    'دعوة صديق = ختم مجاني لكما', 'اسأل عميلك: ماذا تحب أن يكون مجانًا؟'],
+};
+const CAL_FORMATS = ['ريلز ١٥ ثانية', 'ريلز ٣٠ ثانية', 'صورة واحدة + نص', 'كاروسيل ٥ شرائح', 'ستوري تفاعلي'];
+const CAL_BUCKET_AR = { hook: 'خطّاف', howto: 'تعليمي', proof: 'إثبات', offer: 'عرض' };
+const CAL_CTA = { hook: 'احفظ المنشور وطبّقه اليوم', howto: 'جرّبها اليوم في محلك',
+  proof: 'استخدم رقمًا حقيقيًا من لوحتك', offer: 'اذهب للكرت الآن' };
+const CAL_NOTE = { hook: 'أول ٣ ثوانٍ هي كل شيء — ابدأ بالسؤال لا بالمقدمة',
+  howto: 'صوّر داخل المحل بجوالك', proof: 'استخدم رقمًا حقيقيًا من لوحتك، لا رقمًا عامًا',
+  offer: 'كرّر العرض مرة واحدة فقط في الشهر حتى لا يفقد قيمته' };
+
+const bucketOrder = ['hook', 'howto', 'proof', 'offer'];
+function calBank(bucket, cat) {
+  const own = (CAL_BY_CAT[cat] && CAL_BY_CAT[cat][bucket]) || [];
+  return own.concat(CAL_BASE[bucket]);
+}
+/* فهرس مُبدَّل بلا تكرار: يمرّ على البنك كاملًا قبل أن يعود للبداية */
+function calIndex(day, bucket, cat, total) {
+  const bank = calBank(bucket, cat);
+  const seed = (CAT_NAMES[cat] ? cat.length * 7 : 0) + bucket.length * 3;
+  const cycle = Math.floor(day / 4);            // رقم الدورة داخل نوعه
+  return { i: (cycle + seed) % bank.length, len: bank.length };
+}
+function buildCalendar(merchantName, cat, days) {
+  cat = CAL_BY_CAT[cat] ? cat : null;
   const out = [];
-  const buckets = ['hook', 'howto', 'proof', 'offer'];
   for (let i = 0; i < days; i++) {
-    const b = buckets[i % 4];
-    const bank = CAL[b];
-    const idea = bank[(i * 7 + merchant.length) % bank.length];
-    const fmt = CAL.formats[(i * 3) % CAL.formats.length];
-    out.push({ day: i + 1, bucket: b, idea, format: fmt,
-      cta: b === 'offer' ? 'اذهب للكرت الآن' : 'احفظ المنشور وطبّقه اليوم',
-      note: b === 'proof' ? 'استخدم رقمًا حقيقيًا من لوحتك' : b === 'howto' ? 'صوّر داخل المحل بجوالك' : '' });
+    const bucket = bucketOrder[i % 4];
+    const bank = calBank(bucket, cat);
+    const { i: idx } = calIndex(i, bucket, cat);
+    out.push({
+      day: i + 1, bucket,
+      idea: bank[idx],
+      format: CAL_FORMATS[(i * 3 + (cat ? cat.length : 0)) % CAL_FORMATS.length],
+      cta: CAL_CTA[bucket], note: CAL_NOTE[bucket],
+    });
   }
   return out;
 }
-async function loadContent() {
+/* تقرير تغطية يمنع تكرار الفكرة الواحدة — يُعرَض للمزوّد قبل النسخ */
+function calCoverage(cal) {
+  const seen = {}, dup = [];
+  for (const c of cal) { if (seen[c.idea]) dup.push(c.idea); seen[c.idea] = 1; }
+  return { total: cal.length, unique: Object.keys(seen).length, duplicates: [...new Set(dup)] };
+}
+function loadContent() {
   const box = $('#ct-body');
-  const r = await api('/api/provider/merchants').catch(() => ({ rows: [] }));
-  const rows = r.rows || []; LOADERS._merchants = rows;
-  box.innerHTML = `<div class="row">
-      <div><label>التاجر (لتخصيص التقويم)</label><select id="ct-mid">
-        ${rows.map(m => `<option value="${m.id}">${esc(m.name)} — ${esc(m.plan)}</option>`).join('') || '<option value="">تاجر عام</option>'}
-      </select></div>
-      <div><label>عدد الأيام</label><select id="ct-days"><option>30</option><option>14</option><option>7</option></select></div>
-      <div style="align-self:end"><button onclick="genCalendar()">أنشئ التقويم</button></div>
-    </div>
-    <div id="ct-out"></div>`;
+  return api('/api/provider/merchants').catch(() => ({ rows: [] })).then(r => {
+    const rows = r.rows || []; LOADERS._merchants = rows;
+    const cats = [...new Set(rows.map(m => m.category).filter(Boolean))];
+    box.innerHTML = `<div class="row">
+        <div><label>التاجر (لتخصيص التقويم)</label><select id="ct-mid" onchange="ctSync()">
+          ${rows.map(m => `<option value="${m.id}" data-cat="${esc(m.category || '')}" data-name="${esc(m.name)}">${esc(m.name)} — ${esc(m.plan)}${m.category ? '' : ' · بلا تصنيف'}</option>`).join('') || '<option value="">تاجر عام</option>'}
+        </select></div>
+        <div><label>النشاط (يُملأ من ملف التاجر)</label><select id="ct-cat">
+          <option value="">عام — محترم لأي نشاط</option>
+          ${Object.keys(CAT_NAMES).map(k => `<option value="${k}">${CAT_NAMES[k]}</option>`).join('')}
+        </select></div>
+        <div><label>عدد الأيام</label><select id="ct-days"><option>30</option><option>14</option><option>7</option></select></div>
+        <div style="align-self:end"><button onclick="genCalendar()">أنشئ التقويم</button></div>
+      </div>
+      <div style="margin-top:8px;font-size:11.5px;color:var(--muted)" id="ct-hint"></div>
+      <div id="ct-out"></div>`;
+    ctSync();
+    if (!cats.length) $('#ct-hint').textContent = 'ملاحظة: لا تاجر له تصنيف محفوظ بعد — التقويم سيُبنى على البنك العام. عيّن التصنيف من بيانات التاجر ليصبح مخصّصًا.';
+  });
+}
+function ctSync() {
+  const sel = $('#ct-mid'); if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  const cat = opt ? (opt.dataset.cat || '') : '';
+  const name = opt ? (opt.dataset.name || '') : '';
+  if ($('#ct-cat')) $('#ct-cat').value = cat;
+  const hint = $('#ct-hint'); if (!hint) return;
+  const base = 'لا تاجر له تصنيف محفوظ بعد — التقويم سيُبنى على البنك العام. عيّن التصنيف من بيانات التاجر ليصبح مخصّصًا.';
+  hint.textContent = sel.value
+    ? (cat ? `مخصّص لـ«${name}» على نشاط: ${CAT_NAMES[cat]}` : `«${name}» بلا تصنيف — يمكنك اختيار النشاط يدويًا أعلاه.`)
+    : base;
 }
 function genCalendar() {
   const sel = $('#ct-mid');
-  const name = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.split(' — ')[0] : 'تاجر';
+  const opt = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+  const name = (opt && opt.dataset.name) || 'تاجر';
+  const cat = ($('#ct-cat') && $('#ct-cat').value) || null;
   const days = Number($('#ct-days').value) || 30;
-  const cal = buildCalendar(name, '', days);
-  const txt = cal.map(c => `اليوم ${c.day} · ${c.format}\nالفكرة: ${c.idea}\nالدعوة: ${c.cta}${c.note ? '\nملاحظة: ' + c.note : ''}`).join('\n\n');
+  const cal = buildCalendar(name, cat, days);
+  const cov = calCoverage(cal);
+  const head = cat ? `تقويم ${CAT_NAMES[cat]}` : 'تقويم عام';
+  const txt = `${head} — ${days} يومًا${cat ? '' : ' (بلا تصنيف)'}\n\n` + cal.map(c =>
+    `اليوم ${c.day} · ${c.format} · ${CAL_BUCKET_AR[c.bucket]}\nالفكرة: ${c.idea}\nالدعوة: ${c.cta}\nملاحظة: ${c.note}`).join('\n\n');
+  const dupWarn = cov.duplicates.length
+    ? `<div class="alert warn" style="margin:10px 0">⚠️ ${cov.duplicates.length} فكرة مكرّرة لأن البنك أقصر من ${days} يومًا — قلّل الأيام أو تنقّل بين الأنشطة.</div>`
+    : '';
   $('#ct-out').innerHTML = `
     <div class="split" style="margin-top:14px">
-      <div><h3>معاينة ${days} يومًا</h3>
+      <div><h3>معاينة ${days} يومًا <span class="pill n">${cov.unique} فكرة فريدة من ${cov.total}</span></h3>
+        ${dupWarn}
         <div class="tscroll"><table><thead><tr><th>اليوم</th><th>النوع</th><th>الفكرة</th><th>الصيغة</th></tr></thead><tbody>
-        ${cal.map(c => `<tr><td class="mono">${c.day}</td><td><span class="pill n">${({hook:'خطّاف',howto:'تعليمي',proof:'إثبات',offer:'عرض'})[c.bucket]}</span></td>
-          <td>${esc(c.idea)}<div style="font-size:10.5px;color:var(--muted)">${esc(c.note || '')}</div></td><td style="font-size:11px">${esc(c.format)}</td></tr>`).join('')}
+        ${cal.map(c => `<tr><td class="mono">${c.day}</td><td><span class="pill n">${CAL_BUCKET_AR[c.bucket]}</span></td>
+          <td>${esc(c.idea)}<div style="font-size:10.5px;color:var(--muted)">${esc(c.note)}</div></td><td style="font-size:11px">${esc(c.format)}</td></tr>`).join('')}
         </tbody></table></div>
       </div>
       <div><h3>النص الجاهز للنسخ</h3><div class="qbox">${esc(txt)}</div>

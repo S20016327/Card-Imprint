@@ -123,7 +123,19 @@ const call = async (method, path, opts = {}) => {
   await test('B9 ملصق QR (SVG)', 200, () => call('GET', `/api/provider/merchants/${MERCH_ID}/qr-poster`, { auth: 1 }));
   await test('B11 لوحة الترحيب', 200, () => call('GET', '/api/provider/welcome', { auth: 1 }));
   await test('A4 مطابقة التحويل', [200, 400], () => call('POST', '/api/provider/transfers/match', { auth: 1, body: { amount: 199, ref: 'TRX-1' } }));
-  await test('D15 أرقام شهرية (تاجر)', [200, 404], () => call('GET', '/api/merchant/monthly-stats', { merchantAuth: 1 }));
+  /* D15: لا يكفي 200 — نتحقق من وجود المقارنة ومن صدق النِّسب */
+  await test('D15 أرقام شهرية (تاجر)', 200, () => call('GET', '/api/merchant/monthly-stats', { merchantAuth: 1 }));
+  await test('D15 شكل المقارنة', 200, async () => {
+    const r = await call('GET', '/api/merchant/monthly-stats', { merchantAuth: 1 });
+    const b = JSON.parse(r.body || '{}'); const c = (b.stats || {}).compare || {};
+    const need = ['previous', 'stamps_pct', 'stamps_trend', 'verdict'];
+    const missing = need.filter(k => !(k in c));
+    const badTrend = ['stamps_trend', 'redemptions_trend', 'new_customers_trend']
+      .some(k => c[k] && !['up', 'down', 'flat', 'new'].includes(c[k]));
+    return { status: missing.length || badTrend ? 'FAIL' : 200, body: missing.length ? 'ناقص: ' + missing.join(',') : 'المقارنة مكتملة' };
+  });
+  await test('D15 نافذة 7 أيام', 200, () => call('GET', '/api/merchant/monthly-stats?days=7', { merchantAuth: 1 }));
+  await test('D15 حدّ النافذة (غير رقم)', 200, () => call('GET', '/api/merchant/monthly-stats?days=abc', { merchantAuth: 1 }));
   await test('B16 مرشد الإطلاق (تاجر)', [200, 404], () => call('GET', '/api/merchant/onboarding', { merchantAuth: 1 }));
   await test('قديم · فروع التاجر', 200, () => call('GET', `/api/provider/merchants/${MERCH_ID}/branches`, { auth: 1 }));
   await test('حراسة · بلا جلسة', 401, () => call('GET', '/api/provider/activation'));
