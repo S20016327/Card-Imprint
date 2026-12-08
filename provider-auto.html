@@ -333,7 +333,10 @@ async function showPoster() {
     const r = await fetch('/api/provider/merchants/' + id + '/qr-poster', { credentials: 'same-origin', headers: H });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'تعذّر توليد الملصق'); }
     const svg = await r.text();
-    out.innerHTML = `<div style="max-width:420px;border:1px solid var(--line);border-radius:14px;overflow:hidden">${svg}</div>
+    /* الملصق SVG بعرض ثابت 595px (A6) — نجعله مرنًا ليتّسع للحاوية بدل أن يُقطع. */
+    const fluidSvg = svg.replace(/<svg([^>]*?)width="\d+"([^>]*?)height="\d+"/, (m, a, b) =>
+      `<svg${a}width="100%"${b}height="auto"`);
+    out.innerHTML = `<div style="max-width:420px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff">${fluidSvg}</div>
       <div style="margin-top:10px"><a class="btn gold" download="ملصق-qr.svg" href="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">تنزيل للطباعة</a></div>`;
   } catch (e) { out.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
