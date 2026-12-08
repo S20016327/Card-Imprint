@@ -1209,6 +1209,599 @@ async function archivedMerchantIds() {
   const rows = await one('merchants?archived_at=not.is.null&select=id');
   return new Set((rows || []).map(x => x.id));
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v80 · حزمة الأتمتة (١١ خدمة)
+   A2  درجة تفعيل التاجر            → /api/provider/activation
+   A3  تقرير المالك اليومي          → /api/provider/daily-report · /api/cron/daily
+   A4  مطابقة التحويل البنكي        → /api/provider/transfers/match · /confirm
+   A12 فحص ذاتي ليلي                → /api/cron/selfcheck · /api/provider/selfcheck
+   B9  ملصق QR تلقائي               → /api/provider/merchants/:id/qr-poster
+   B10 فرز التذاكر وردود جاهزة      → /api/provider/tickets/:id/classify · /api/provider/ticket-templates
+   B11 سلسلة ترحيب بثلاث رسائل      → /api/cron/welcome
+   B16 مرشد الإطلاق داخل اللوحة     → /api/merchant/onboarding
+   (D13 · D14 · D15 في أدوات الاستوديو لا في الخادم)
+   كل الدوال هنا تُضاف إلى server.js قبل مسار /api/provider/ مباشرة.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─────────── أدوات مشتركة ─────────── */
+const AUTO_TZ = 'Asia/Riyadh';
+function ryadhDay(d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: AUTO_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+function daysAgo(n) { return new Date(Date.now() - n * 86400000).toISOString(); }
+function fmtSAR(v) { return Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }); }
+
+/* ─────────── A2: درجة تفعيل التاجر ───────────
+   أربع خطوات حقيقية تُقاس من البيانات نفسها لا من إدخال يدوي. */
+async function activationStages() {
+  const [merchants, progs, cards, stamps, branches, accounts] = await Promise.all([
+    one('merchants?select=id,name,plan,status,created_at,trial_ends_at,subscription_ends_at,archived_at&order=created_at.desc'),
+    one('loyalty_programs?select=merchant_id,stamps_required'),
+    one('cards?select=merchant_id,created_at'),
+    one('stamps?select=merchant_id,created_at,voided_at'),
+    one('branches?select=merchant_id,join_slug'),
+    one('portal_accounts?select=merchant_id,role,active,last_login_at'),
+  ]);
+  const byMerchant = (rows, key = 'merchant_id') => {
+    const m = new Map();
+    (rows || []).forEach(r => {
+      if (!r[key]) return;
+      if (!m.has(r[key])) m.set(r[key], []);
+      m.get(r[key]).push(r);
+    });
+    return m;
+  };
+  const P = byMerchant(progs), C = byMerchant(cards), S = byMerchant(stamps), B = byMerchant(branches), ACC = byMerchant(accounts);
+  return (merchants || []).filter(m => !m.archived_at).map(m => {
+    const stamps = (S.get(m.id) || []).filter(s => !s.voided_at);
+    const customersWithStamp = new Set(stamps.map(s => s.card_id)).size;
+    const steps = [
+      { key: 'account', label: 'حساب مفعّل', done: (ACC.get(m.id) || []).some(a => a.role === 'merchant' && a.active) },
+      { key: 'program', label: 'برنامج ولاء', done: (P.get(m.id) || []).length > 0 },
+      { key: 'branch', label: 'فرع برابط انضمام', done: (B.get(m.id) || []).some(b => b.join_slug) },
+      { key: 'first_stamp', label: 'أول ختم', done: stamps.length > 0 },
+      { key: 'ten_customers', label: '١٠ عملاء', done: customersWithStamp >= 10 },
+    ];
+    const score = Math.round(steps.filter(s => s.done).length / steps.length * 100);
+    const firstStamp = stamps.length ? stamps.map(s => s.created_at).sort()[0] : null;
+    const stuckAt = steps.find(s => !s.done);
+    return {
+      id: m.id, name: m.name, plan: m.plan, status: m.status,
+      created_at: m.created_at, trial_ends_at: m.trial_ends_at, subscription_ends_at: m.subscription_ends_at,
+      days_since_signup: Math.floor((Date.now() - new Date(m.created_at).getTime()) / 86400000),
+      steps, score,
+      stamps: stamps.length,
+      customers: customersWithStamp,
+      first_stamp_at: firstStamp,
+      hours_to_first_stamp: firstStamp ? Math.round((new Date(firstStamp) - new Date(m.created_at)) / 3600000) : null,
+      needs_help: !!stuckAt && score < 100,
+      stuck_at: stuckAt ? stuckAt.label : null,
+      risk: score < 60 && Math.floor((Date.now() - new Date(m.created_at).getTime()) / 86400000) >= 7 ? 'high'
+          : score < 100 ? 'medium' : 'low',
+    };
+  });
+}
+
+/* ─────────── A3: تقرير المالك اليومي ─────────── */
+async function buildDailyReport() {
+  const day = ryadhDay();
+  const since = daysAgo(1);
+  const [merchants, tickets, payReqs, alerts, signups, stamps, reminders] = await Promise.all([
+    one('merchants?select=id,name,plan,status,subscription_ends_at,trial_ends_at,archived_at'),
+    one(`support_tickets?select=id,ref,subject,status,priority,created_at,last_message_at&status=in.(open,in_progress)`),
+    one('payment_requests?select=id,ref,business_name,amount,status,created_at'),
+    one('provider_alerts?select=id,kind,title,body,created_at,seen&seen=eq.false'),
+    one('merchant_signups?select=id,business_name,status,created_at'),
+    one(`stamps?select=id,merchant_id,created_at&created_at=gte.${since}`),
+    one('subscription_reminders?select=merchant_id,stage,sent_at&order=sent_at.desc&limit=50'),
+  ]);
+  const act = await activationStages();
+  const active = (merchants || []).filter(m => !m.archived_at && m.status !== 'suspended');
+  const endingSoon = active.filter(m => {
+    const end = m.subscription_ends_at || m.trial_ends_at;
+    if (!end) return false;
+    const d = (new Date(end) - Date.now()) / 86400000;
+    return d >= 0 && d <= 7;
+  });
+  const overdueTickets = (tickets || []).filter(t => t.last_message_at && Date.now() - new Date(t.last_message_at) > 24 * 3600000);
+  const paid = (payReqs || []).filter(p => p.status === 'confirmed');
+  const revenueMonth = paid.filter(p => new Date(p.created_at).getTime() > Date.now() - 30 * 86400000)
+    .reduce((a, p) => a + Number(p.amount || 0), 0);
+  const payload = {
+    day,
+    kpis: {
+      merchants_active: active.length,
+      merchants_total: (merchants || []).length,
+      revenue_30d: Math.round(revenueMonth),
+      signups_new: (signups || []).filter(s => new Date(s.created_at).getTime() > Date.now() - 86400000).length,
+      signups_pending: (signups || []).filter(s => s.status === 'pending').length,
+      stamps_24h: (stamps || []).length,
+      ending_soon: endingSoon.length,
+      tickets_open: (tickets || []).length,
+      tickets_overdue: overdueTickets.length,
+      alerts_unseen: (alerts || []).length,
+      activation_avg: act.length ? Math.round(act.reduce((a, m) => a + m.score, 0) / act.length) : 0,
+      needs_help: act.filter(m => m.needs_help).length,
+    },
+    ending_soon: endingSoon.map(m => ({ name: m.name, plan: m.plan, ends_at: m.subscription_ends_at || m.trial_ends_at })),
+    tickets_overdue: overdueTickets.slice(0, 10).map(t => ({ ref: t.ref, subject: t.subject, priority: t.priority })),
+    needs_help: act.filter(m => m.needs_help).slice(0, 12).map(m => ({ name: m.name, plan: m.plan, score: m.score, stuck_at: m.stuck_at, days: m.days_since_signup })),
+    alerts: (alerts || []).slice(0, 8).map(a => ({ kind: a.kind, title: a.title })),
+    generated_at: new Date().toISOString(),
+  };
+  return payload;
+}
+async function saveDailyReport(payload) {
+  await one('daily_reports?on_conflict=day', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=minimal',
+    body: { day: payload.day, payload }
+  }).catch(e => console.error('[daily_report]', e && e.message));
+}
+
+/* ─────────── A4: مطابقة التحويل البنكي ───────────
+   تُدخل مبلغًا وتاريخًا → يقترح أعلى ٣ مطابقات مع درجة ثقة مفهومة. */
+async function matchTransfer({ amount, date, payer }) {
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0) return { error: 'مبلغ غير صالح' };
+  const at = date ? new Date(date) : new Date();
+  const rows = (await one('payment_requests?select=id,ref,merchant_id,business_name,amount,status,created_at,payer_name,plan,billing_cycle&order=created_at.desc&limit=200')) || [];
+  const norm = s => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]/gu, '');
+  const payerN = norm(payer);
+  const scored = rows.map(r => {
+    if (r.status === 'confirmed' || r.status === 'rejected') return null;
+    const diff = Math.abs(Number(r.amount || 0) - amt);
+    const daysApart = Math.abs((at - new Date(r.created_at)) / 86400000);
+    let score = 0;
+    if (diff === 0) score += 55;
+    else if (diff <= 1) score += 40;
+    else if (diff <= 5) score += 22;
+    else if (diff <= 25) score += 8;
+    else return null;
+    if (daysApart <= 2) score += 25;
+    else if (daysApart <= 7) score += 15;
+    else if (daysApart <= 21) score += 5;
+    let nameHit = false;
+    if (payerN) {
+      const bn = norm(r.business_name), pn = norm(r.payer_name);
+      if (bn && (bn.includes(payerN) || payerN.includes(bn))) { score += 20; nameHit = true; }
+      else if (pn && (pn.includes(payerN) || payerN.includes(pn))) { score += 18; nameHit = true; }
+      else {
+        /* تشابه جزئي بالكلمات */
+        const words = String(payer || '').split(/\s+/).filter(w => w.length > 2).map(norm);
+        if (words.some(w => w && (bn.includes(w) || pn.includes(w)))) { score += 10; nameHit = true; }
+      }
+    }
+    if (r.status === 'pending') score += 8;
+    return { ...r, score: Math.min(99, score), exact_amount: diff === 0, days_apart: Math.round(daysApart), name_hit: nameHit };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 3);
+  return { amount: amt, date: at.toISOString(), matches: scored };
+}
+
+/* ─────────── A12: الفحص الذاتي ───────────
+   فحوص قراءة فقط على بيانات المنصة — لا تكتب ولا تحذف ولا تمس بيانات تاجر. */
+async function runSelfChecks() {
+  const day = ryadhDay();
+  const checks = [];
+  const probe = async (name, fn) => {
+    const t0 = Date.now();
+    try {
+      const detail = await fn();
+      const ok = detail === true || (detail && detail.ok !== false);
+      checks.push({ day, name, ok: !!ok, ms: Date.now() - t0, detail: typeof detail === 'string' ? detail : JSON.stringify(detail || {}).slice(0, 240) });
+    } catch (e) {
+      checks.push({ day, name, ok: false, ms: Date.now() - t0, detail: String(e && e.message || e).slice(0, 240) });
+    }
+  };
+  await probe('قاعدة البيانات', async () => { const r = await one('merchants?select=id&limit=1'); return Array.isArray(r); });
+  await probe('جدول التجار', async () => { const r = await one('merchants?select=id,name&limit=1'); return { ok: Array.isArray(r), count: (r || []).length }; });
+  await probe('حسابات الدخول', async () => { const r = await one('portal_accounts?select=id,role,active&limit=5'); return { ok: Array.isArray(r), count: (r || []).length }; });
+  await probe('برامج الولاء', async () => { const r = await one('loyalty_programs?select=id&limit=1'); return Array.isArray(r); });
+  await probe('روابط الانضمام', async () => { const r = await one('branches?select=id,join_slug&join_slug=not.is.null&limit=1'); return Array.isArray(r); });
+  await probe('الأختام', async () => { const r = await one('stamps?select=id&limit=1'); return Array.isArray(r); });
+  await probe('الكروت', async () => { const r = await one('cards?select=id&limit=1'); return Array.isArray(r); });
+  await probe('التذاكر', async () => { const r = await one('support_tickets?select=id&limit=1'); return Array.isArray(r); });
+  await probe('أكواد الخصم', async () => { const r = await one('discount_codes?select=id&limit=1'); return Array.isArray(r); });
+  await probe('سجل البريد', async () => { const r = await one('email_sends?select=id&limit=1'); return Array.isArray(r); });
+  await probe('مُرسل البريد', async () => ({ ok: emailSenderConfigured(), configured: emailSenderConfigured() }));
+  await probe('التنبيهات', async () => { const r = await one('provider_alerts?select=id&limit=1'); return Array.isArray(r); });
+  const failed = checks.filter(c => !c.ok);
+  if (checks.length) {
+    await one('self_checks', { method: 'POST', prefer: 'return=minimal', body: checks }).catch(() => {});
+  }
+  if (failed.length) {
+    await one('provider_alerts', {
+      method: 'POST', body: {
+        kind: 'selfcheck_failed',
+        title: `فحص ليلي: ${failed.length} فحص فاشل`,
+        body: failed.map(f => `${f.name}: ${f.detail}`).join('\n').slice(0, 900),
+        meta: { day, failed: failed.map(f => f.name) }
+      }
+    }).catch(() => {});
+  }
+  return { day, total: checks.length, failed: failed.length, checks };
+}
+
+/* ─────────── B10: فرز التذاكر ─────────── */
+const TICKET_RULES = [
+  { cat: 'payment', pri: 'high', words: ['دفع', 'تحويل', 'فاتورة', 'اشتراك', 'سعر', 'خصم', 'كود', 'مبلغ', 'ريال', 'فاتوره', 'سداد', 'مدى', 'visa', 'مدفوع'] },
+  { cat: 'technical', pri: 'high', words: ['خطأ', 'تعطل', 'لا يعمل', 'ما يفتح', 'ما يشتغل', 'انهار', 'باق', 'شاشة بيضاء', 'ختم ما', 'qr ما', 'بطيء', 'error', 'bug'] },
+  { cat: 'complaint', pri: 'urgent', words: ['شكوى', 'زعلان', 'سيء', 'سيئه', 'غير راضي', 'استرجاع', 'الغاء', 'ألغي', 'مستحيل', 'تأخير', 'وعود'] },
+  { cat: 'inquire', pri: 'normal', words: ['كيف', 'سؤال', 'استفسار', 'هل', 'متى', 'أين', 'ابغى اعرف', 'وش', 'شرح', 'تفاصيل', 'عرض'] },
+];
+function classifyTicket(subject, body) {
+  const text = (String(subject || '') + ' ' + String(body || '')).toLowerCase();
+  let best = { cat: 'inquire', pri: 'normal', hits: 0 };
+  for (const r of TICKET_RULES) {
+    const hits = r.words.filter(w => text.includes(w)).length;
+    if (hits > best.hits) best = { cat: r.cat, pri: r.pri, hits };
+  }
+  if (best.cat === 'complaint') best.pri = 'urgent';
+  if (!best.hits) { best.cat = 'inquire'; best.pri = 'normal'; }
+  return best;
+}
+async function classifyOpenTickets() {
+  const rows = (await one('support_tickets?select=id,ref,subject,category,priority,auto_scored_at&status=in.(open,in_progress)&order=created_at.desc&limit=100')) || [];
+  let n = 0;
+  for (const t of rows) {
+    const msgs = (await one(`ticket_messages?ticket_id=eq.${t.id}&select=body&order=created_at.asc&limit=3`).catch(() => [])) || [];
+    const body = msgs.map(m => m.body).join(' ');
+    const res = classifyTicket(t.subject, body);
+    const patch = { auto_category: res.cat, auto_priority: res.pri, auto_scored_at: new Date().toISOString() };
+    if (!t.category) patch.category = res.cat;
+    await one(`support_tickets?id=eq.${t.id}`, { method: 'PATCH', body: patch }).catch(() => {});
+    n++;
+  }
+  return { classified: n };
+}
+
+/* ─────────── B11: سلسلة ترحيب بثلاث رسائل ───────────
+   تُنشئ صفوف الخطوات عند أول تشغيل، ثم يُرسل الكرون ما استحق فقط. */
+const WELCOME_STEPS = [
+  { step: 1, after_hours: 0, subject: 'أول ٦٠ ثانية: أطلق كرتك الآن', build: (m) => `<p>مرحبًا ${m.name}،</p><p>لكي يعمل الكرت اليوم قبل الغد:</p><ol><li>افتح لوحتك ← «الفروع» ← انسخ رابط الانضمام.</li><li>اطبع ملصق QR من ملف التاجر في بوابة المزوّد وضعه على الكاشير.</li><li>امسحه بجوالك أنت أولًا، ثم جرّب ختمًا واحدًا.</li></ol><p>إن تعطّل شيء راسلنا من داخل اللوحة، وسنعود لك في نفس اليوم.</p>` },
+  { step: 2, after_hours: 72, subject: 'كيف تحصل على أول ١٠ عملاء', build: (m) => `<p>${m.name}،</p><p>أول ١٠ عملاء لا يحتاجون إعلانًا:</p><ul><li>ضع QR على الطاولة بجانب الكوب، لا على الحائط.</li><li>قل للكاشير جملة واحدة: «تجمّع أختامك وتاخذ قهوة مجانية».</li><li>أرسل رابط الانضمام في قائمة واتساب العملاء.</li></ul><p>التاجر الذي يصل ١٠ عملاء في أول أسبوع يبقى مشتركًا عادة — لأن الكرت يصبح عادة.</p>` },
+  { step: 3, after_hours: 168, subject: 'ثلاثة أخطاء تُضيّع أختام عملائك', build: (m) => `<p>${m.name}،</p><ol><li><b>ختم بلا مكافأة واضحة:</b> حدّد المكافأة نصًا («قهوة مجانية») لا «مكافأة».</li><li><b>ملصق واحد لعدة فروع:</b> لكل فرع رابط وملصق.</li><li><b>ختم مزدوج في نفس اليوم:</b> اضبط السقف اليومي حتى يبقى الحافز للعودة.</li></ol><p>هذه الثلاثة وحدها ترفع نسبة العملاء العائدين بوضوح.</p>` },
+];
+async function ensureWelcomeRows() {
+  const rows = (await one('merchants?select=id,name,created_at,status,archived_at&order=created_at.desc&limit=200')) || [];
+  const existing = (await one('merchant_welcome?select=merchant_id,step,status')) || [];
+  const have = new Set(existing.map(r => r.merchant_id + ':' + r.step));
+  const toAdd = [];
+  rows.filter(m => !m.archived_at && m.status !== 'suspended').forEach(m => {
+    WELCOME_STEPS.forEach(s => {
+      if (!have.has(m.id + ':' + s.step)) toAdd.push({ merchant_id: m.id, step: s.step, status: 'pending' });
+    });
+  });
+  if (toAdd.length) {
+    await one('merchant_welcome', { method: 'POST', prefer: 'return=minimal,resolution=ignore-duplicates', body: toAdd }).catch(() => {});
+  }
+  return toAdd.length;
+}
+async function runWelcomeEmails() {
+  await ensureWelcomeRows();
+  const pending = (await one('merchant_welcome?status=eq.pending&select=*&order=created_at.asc&limit=40')) || [];
+  const out = { sent: [], skipped: [], failed: [] };
+  for (const row of pending) {
+    const m = (await one(`merchants?id=eq.${row.merchant_id}&select=id,name,created_at`)) || [];
+    if (!m.length) { await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'skipped', reason: 'merchant_missing' } }).catch(() => {}); continue; }
+    const merchant = m[0];
+    /* البريد: من حساب المالك في portal_accounts (بريد حقيقي) لا من جدول التسجيل */
+    const acc = (await one(`portal_accounts?merchant_id=eq.${merchant.id}&role=eq.merchant&select=email,label&limit=1`).catch(() => [])) || [];
+    const to = acc[0] && acc[0].email;
+    const step = WELCOME_STEPS.find(s => s.step === row.step);
+    if (!step) continue;
+    /* شرط الإيقاف: أطلق الكرت فعليًا → لا حاجة للرسالة ٢ و٣ */
+    if (row.step > 1) {
+      const st = await one(`stamps?merchant_id=eq.${merchant.id}&select=id&limit=1`).catch(() => []);
+      if (st && st.length) {
+        await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'skipped', reason: 'already_active' } }).catch(() => {});
+        out.skipped.push({ merchant: merchant.name, step: row.step, reason: 'already_active' });
+        continue;
+      }
+    }
+    const dueAt = new Date(merchant.created_at).getTime() + step.after_hours * 3600000;
+    if (Date.now() < dueAt) continue;
+    if (!to) {
+      await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'skipped', reason: 'no_email' } }).catch(() => {});
+      out.skipped.push({ merchant: merchant.name, step: row.step, reason: 'no_email' });
+      continue;
+    }
+    if (!emailSenderConfigured()) {
+      await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'skipped', reason: 'no_sender' } }).catch(() => {});
+      out.skipped.push({ merchant: merchant.name, step: row.step, reason: 'no_sender' });
+      continue;
+    }
+    try {
+      await sendEmailLogged(to, step.subject, step.build(merchant), step.subject, 'welcome', merchant.id);
+      await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'sent', sent_at: new Date().toISOString() } });
+      out.sent.push({ merchant: merchant.name, step: row.step });
+    } catch (e) {
+      await one(`merchant_welcome?id=eq.${row.id}`, { method: 'PATCH', body: { status: 'failed', reason: String(e && e.message || e).slice(0, 200) } }).catch(() => {});
+      out.failed.push({ merchant: merchant.name, step: row.step, error: String(e && e.message || e).slice(0, 120) });
+    }
+  }
+  return out;
+}
+
+/* ─────────── B16: مرشد الإطلاق داخل لوحة التاجر ─────────── */
+async function onboardingChecklist(merchantId) {
+  const [m, branch, prog, stamps, art] = await Promise.all([
+    one(`merchants?id=eq.${merchantId}&select=id,name,plan,logo_url,category,card_image_url`),
+    one(`branches?merchant_id=eq.${merchantId}&select=id,join_slug,lat,lng&limit=1`),
+    one(`loyalty_programs?merchant_id=eq.${merchantId}&select=id,reward_text,stamps_required`),
+    one(`stamps?merchant_id=eq.${merchantId}&select=id&limit=1`),
+    one(`merchants?id=eq.${merchantId}&select=card_image_url`),
+  ]);
+  const mm = (m || [])[0] || {};
+  const b = (branch || [])[0] || {};
+  const p = (prog || [])[0] || {};
+  const steps = [
+    { key: 'logo', label: 'اضبط شعار محلك ولونه', done: !!(mm.logo_url || mm.card_image_url) },
+    { key: 'category', label: 'اختر تصنيف المحل', done: !!mm.category },
+    { key: 'reward', label: 'حدّد المكافأة نصًا', done: !!(p.reward_text && p.stamps_required) },
+    { key: 'branch', label: 'اضبط موقع الفرع', done: !!(b.lat && b.lng) },
+    { key: 'join', label: 'فعّل رابط الانضمام', done: !!b.join_slug },
+    { key: 'poster', label: 'اطبع ملصق QR', done: !!b.join_slug },
+    { key: 'first_stamp', label: 'جرّب أول ختم', done: (stamps || []).length > 0 },
+  ];
+  const done = steps.filter(s => s.done).length;
+  return { steps, done, total: steps.length, percent: Math.round(done / steps.length * 100), join_slug: b.join_slug || null, reward: p.reward_text || null };
+}
+
+/* ─────────── D15: أرقام التاجر الشهرية (تُستخدم في التقرير والتقرير الشهري) ─────────── */
+async function merchantMonthlyStats(merchantId, days = 30) {
+  const since = daysAgo(days);
+  const [stamps, custs, redemptions] = await Promise.all([
+    one(`stamps?merchant_id=eq.${merchantId}&voided_at=is.null&select=id,created_at&created_at=gte.${since}`),
+    one(`customers?merchant_id=eq.${merchantId}&select=id,last_visit_at,created_at`),
+    one(`redemptions?merchant_id=eq.${merchantId}&select=id,created_at&created_at=gte.${since}`).catch(() => []),
+  ]);
+  const byDay = {};
+  (stamps || []).forEach(s => { const d = String(s.created_at).slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; });
+  const days7 = Object.entries(byDay).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  const returning = (custs || []).filter(c => c.last_visit_at && (custs || []).length && new Date(c.last_visit_at).getTime() > Date.now() - days * 86400000).length;
+  return {
+    days,
+    stamps: (stamps || []).length,
+    redemptions: (redemptions || []).length,
+    customers_total: (custs || []).length,
+    customers_active: returning,
+    peak_days: days7.map(([d, n]) => ({ day: d, stamps: n })),
+    best_day: days7[0] ? days7[0][0] : null,
+  };
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v80 · مولّد ملصق QR (B9) — بلا مكتبات خارجية
+   ملصق A6 عمودي (595×842 نقطة) · QR تصحيح أخطاء M · حتى النسخة ١٠
+   ═══════════════════════════════════════════════════════════════════════════ */
+function qrMatrix(text) {
+  /* جداول المستوى M للنسخ ١–١٠ فقط: رابط انضمام لا يبلغ ٢١٠ بايت */
+  const DATA_CW = [0, 16, 28, 44, 64, 86, 108, 124, 154, 182, 216];
+  const ECC_CW = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+  const BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+
+  const bytes = Array.from(new TextEncoder().encode(String(text)));
+  let version = 0;
+  for (let v = 1; v <= 10; v++) {
+    /* وضع بايت: 4 بت للوضع + عدّاد 8 بت (النسخ 1–9) أو 16 بت (النسخ 10+) */
+    const need = 4 + (v <= 9 ? 8 : 16) + bytes.length * 8;
+    if (need <= DATA_CW[v] * 8) { version = v; break; }
+  }
+  if (!version) throw new Error('qr_too_long');
+
+  const dim = 17 + 4 * version;
+  const m = Array.from({ length: dim }, () => new Array(dim).fill(0));
+  const fixed = Array.from({ length: dim }, () => new Array(dim).fill(false));
+  const set = (r, c, v) => { if (r >= 0 && r < dim && c >= 0 && c < dim) { m[r][c] = v; fixed[r][c] = true; } };
+
+  /* أنماط الكشف الثلاثة */
+  const finder = (r0, c0) => {
+    for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+      const inside = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+      if (!inside) { set(r0 + r, c0 + c, 0); continue; }
+      const ring = r === 0 || r === 6 || c === 0 || c === 6;
+      const core = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+      set(r0 + r, c0 + c, ring || core ? 1 : 0);
+    }
+  };
+  finder(0, 0); finder(0, dim - 7); finder(dim - 7, 0);
+  /* التوقيت */
+  for (let i = 8; i < dim - 8; i++) { set(6, i, i % 2 === 0 ? 1 : 0); set(i, 6, i % 2 === 0 ? 1 : 0); }
+  /* المحاذاة */
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  const ap = ALIGN[version] || [];
+  ap.forEach(r => ap.forEach(c => {
+    if ((r <= 8 && c <= 8) || (r <= 8 && c >= dim - 9) || (r >= dim - 9 && c <= 8)) return;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const ring = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+      set(r + dr, c + dc, ring ? 1 : 0);
+    }
+  }));
+  /* حجز مناطق التنسيق */
+  const reserve = (r0, c0, h, w) => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) if (r0 + r < dim && c0 + c < dim) fixed[r0 + r][c0 + c] = true; };
+  reserve(8, 0, 1, 9); reserve(0, 8, 9, 1); reserve(8, dim - 8, 1, 8); reserve(dim - 7, 8, 7, 1);
+  if (version >= 7) { reserve(0, dim - 11, 6, 3); reserve(dim - 11, 0, 3, 6); }
+  set(dim - 8, 8, 1); /* الوحدة الداكنة الإلزامية */
+
+  /* معلومات النسخة (٧+): BCH(18,6) بالمولّد 0x1F25 — تُكتب في الموضعين */
+  if (version >= 7) {
+    let v = version << 12;
+    for (let i = 17; i >= 12; i--) if ((v >> i) & 1) v ^= 0x1F25 << (i - 12);
+    const vb = (version << 12) | v;
+    const bit = (i) => (vb >> i) & 1; /* b0 أولًا في القراءة الصفّية */
+    for (let i = 0; i < 18; i++) {
+      const r = Math.floor(i / 3), c = i % 3;
+      set(r, dim - 11 + c, bit(i));
+      set(dim - 11 + c, r, bit(i));
+    }
+  }
+
+  /* تسلسل البيانات */
+  const bits = [];
+  const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+  push(0b0100, 4);
+  push(bytes.length, version <= 9 ? 8 : 16);
+  bytes.forEach(b => push(b, 8));
+  /* الحشو كما يفرضه المعيار: مُنهٍ بأصفار حتى حدّ البايت، ثم 0xEC و0x11 بالتناوب */
+  const capBits = DATA_CW[version] * 8;
+  if (bits.length > capBits) throw new Error('qr_overflow');
+  while (bits.length % 8 !== 0) bits.push(0);
+  const dc = [];
+  for (let i = 0; i < bits.length; i += 8) { let v = 0; for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; dc.push(v); }
+  let pad = 0;
+  while (dc.length < DATA_CW[version]) dc.push(pad++ % 2 === 0 ? 0xEC : 0x11);
+
+  /* ريد-سولومون على GF(256) */
+  const EXP = new Array(512), LOG = new Array(256);
+  for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const mul = (a, b) => (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]];
+  const gen = (n) => {
+    let g = [1];
+    for (let i = 0; i < n; i++) {
+      const ng = new Array(g.length + 1).fill(0);
+      for (let j = 0; j < g.length; j++) { ng[j] ^= g[j]; ng[j + 1] ^= mul(g[j], EXP[i]); }
+      g = ng;
+    }
+    return g;
+  };
+  const encode = (data, n) => {
+    const g = gen(n), res = new Array(n).fill(0);
+    for (const b of data) {
+      const f = b ^ res.shift();
+      res.push(0);
+      for (let i = 0; i < n; i++) res[i] ^= mul(g[i + 1], f);
+    }
+    return res;
+  };
+
+  const nb = BLOCKS[version], eccN = ECC_CW[version];
+  const shortLen = Math.floor(DATA_CW[version] / nb), numLong = DATA_CW[version] % nb;
+  const dataBlocks = [], eccBlocks = [];
+  let off = 0;
+  for (let i = 0; i < nb; i++) {
+    const len = shortLen + (i >= nb - numLong ? 1 : 0);
+    const blk = dc.slice(off, off + len); off += len;
+    dataBlocks.push(blk); eccBlocks.push(encode(blk, eccN));
+  }
+  const stream = [];
+  const maxLen = Math.max(...dataBlocks.map(b => b.length));
+  for (let i = 0; i < maxLen; i++) for (const b of dataBlocks) if (i < b.length) stream.push(b[i]);
+  for (let i = 0; i < eccN; i++) for (const b of eccBlocks) stream.push(b[i]);
+  const streamBits = [];
+  stream.forEach(b => { for (let i = 7; i >= 0; i--) streamBits.push((b >> i) & 1); });
+
+  /* التنسيق */
+  /* بتّات التنسيق: تُعاد من الأعلى (b14) إلى الأدنى (b0) — كما يفرضها ISO/IEC 18004 */
+  const formatBits = (mask) => {
+    const data = (0 << 3) | mask; /* 0 = المستوى M */
+    let rem = data << 10;
+    for (let i = 14; i >= 10; i--) if ((rem >> i) & 1) rem ^= 0x537 << (i - 10);
+    const v = ((data << 10) | rem) ^ 0x5412;
+    return Array.from({ length: 15 }, (_, i) => (v >> (14 - i)) & 1);
+  };
+  const MASK = [
+    (r, c) => (r + c) % 2 === 0,
+    (r) => r % 2 === 0,
+    (r, c) => c % 3 === 0,
+    (r, c) => (r + c) % 3 === 0,
+    (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+    (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
+    (r, c) => ((((r * c) % 2) + ((r * c) % 3)) % 2) === 0,
+    (r, c) => ((((r + c) % 2) + ((r * c) % 3)) % 2) === 0,
+  ];
+  /* موضعان لكل بت: A أفقي أعلى اليسار · B عمودي */
+  const posA = (i) => [8, i < 6 ? i : (i < 8 ? i + 1 : dim - 15 + i)];
+  const posB = (i) => [i < 8 ? dim - 1 - i : (i === 8 ? 7 : 14 - i), 8];
+
+  const build = (mask) => {
+    const g = m.map(row => row.slice());
+    let idx = 0, up = true;
+    for (let col = dim - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      for (let k = 0; k < dim; k++) {
+        const row = up ? dim - 1 - k : k;
+        for (const c of [col, col - 1]) {
+          if (fixed[row][c]) continue;
+          let bit = idx < streamBits.length ? streamBits[idx++] : 0;
+          if (MASK[mask](row, c)) bit ^= 1;
+          g[row][c] = bit;
+        }
+      }
+      up = !up;
+    }
+    const fb = formatBits(mask);
+    for (let i = 0; i < 15; i++) {
+      const [r1, c1] = posA(i); g[r1][c1] = fb[i];
+      const [r2, c2] = posB(i); g[r2][c2] = fb[i];
+    }
+    g[dim - 8][8] = 1; /* الوحدة الداكنة الثابتة */
+    return g;
+  };
+  const penalty = (g) => {
+    let p = 0;
+    const line = (arr) => {
+      let run = 1, sc = 0;
+      for (let i = 1; i < arr.length; i++) { if (arr[i] === arr[i - 1]) run++; else { if (run >= 5) sc += 3 + run - 5; run = 1; } }
+      if (run >= 5) sc += 3 + run - 5;
+      /* أنماط 1:1:3:1:1 المماثلة للكشف */
+      for (let i = 0; i + 10 < arr.length; i++) {
+        const s = arr.slice(i, i + 11).join('');
+        if (s === '10111010000' || s === '00001011101') sc += 40;
+      }
+      return sc;
+    };
+    for (let r = 0; r < dim; r++) p += line(g[r]);
+    for (let c = 0; c < dim; c++) p += line(g.map(row => row[c]));
+    let dark = 0;
+    for (let r = 0; r < dim; r++) for (let c = 0; c < dim; c++) if (g[r][c]) dark++;
+    p += Math.floor(Math.abs(dark / (dim * dim) - 0.5) * 20) * 10;
+    return p;
+  };
+  let best = null, bestP = Infinity;
+  for (let mask = 0; mask < 8; mask++) {
+    const g = build(mask);
+    const pn = penalty(g);
+    if (pn < bestP) { bestP = pn; best = g; }
+  }
+  return best;
+}
+
+function buildPosterSVG({ merchant, branch, city, link }) {
+  const matrix = qrMatrix(link);
+  const N = matrix.length;
+  const QUIET = 4;
+  const qrPx = 300;
+  const cell = qrPx / (N + QUIET * 2);
+  let rects = '';
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (!matrix[r][c]) continue;
+    rects += `<rect x="${((c + QUIET) * cell).toFixed(2)}" y="${((r + QUIET) * cell).toFixed(2)}" width="${(cell * 1.02).toFixed(2)}" height="${(cell * 1.02).toFixed(2)}"/>`;
+  }
+  const W = 595, H = 842;
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <rect width="${W}" height="${H}" fill="#FBF8F1"/>
+  <rect x="0" y="0" width="${W}" height="112" fill="#0E4436"/>
+  <text x="${W / 2}" y="48" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="27" font-weight="700" fill="#FBF8F1">${esc(merchant)}</text>
+  <text x="${W / 2}" y="82" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="15" fill="#E0A93B">${esc(branch)}${city ? ' — ' + esc(city) : ''}</text>
+  <rect x="${(W - 344) / 2}" y="150" width="344" height="344" rx="18" fill="#ffffff" stroke="#135643" stroke-width="2"/>
+  <g transform="translate(${(W - qrPx) / 2}, 172)" fill="#0E4436">${rects}</g>
+  <text x="${W / 2}" y="546" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="26" font-weight="700" fill="#1A2B33">اجمع أختامك واحصل على مكافأتك</text>
+  <text x="${W / 2}" y="580" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="16" fill="#6B7C86">امسح الرمز بكاميرا جوالك — بلا تطبيق</text>
+  <rect x="70" y="616" width="${W - 140}" height="2" fill="#E7EDF2"/>
+  <text x="${W / 2}" y="658" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="18" font-weight="700" fill="#135643">خطوتان فقط</text>
+  <text x="${W / 2}" y="692" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="15" fill="#1A2B33">١. امسح الرمز · ٢. اكتب اسمك الأول</text>
+  <text x="${W / 2}" y="724" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="14" fill="#6B7C86">كرتك يبقى في جوالك — لا ورق ولا بطاقة تُنسى</text>
+  <rect x="0" y="${H - 84}" width="${W}" height="84" fill="#0E4436"/>
+  <text x="${W / 2}" y="${H - 50}" text-anchor="middle" direction="rtl" unicode-bidi="isolate" font-family="Cairo,Tahoma,sans-serif" font-size="17" font-weight="700" fill="#E0A93B">بصمة إبداع</text>
+  <text x="${W / 2}" y="${H - 24}" text-anchor="middle" font-family="Cairo,Tahoma,sans-serif" font-size="11" fill="#FBF8F1" opacity="0.7">${esc(link)}</text>
+</svg>`;
+}
+
 async function merchantOr404(mid) {
   const rows = await scoped(mid, `merchants?id=eq.${mid}&select=*`);
   if (!rows || !rows.length) { const e = new Error('merchant_not_found'); e.status = 404; throw e; }
@@ -1923,6 +2516,45 @@ async function api(req, res, u) {
     return json(res, 200, out);
   }
   /* v69: مهمة الإشعارات اليومية — تذكيرات الاشتراك (تجربة/سماح/منتهٍ) قبل 06:00 UTC لتقرير الأحد */
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     v80 · مسارات الكرون — تُدرَج قبل /api/cron/reminders أو بجانبه
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /* A3 · بناء وحفظ التقرير اليومي (٦:٠٠ صباحًا الرياض) */
+  if (p === '/api/cron/daily' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    const byVercel = !!req.headers['x-vercel-cron'] || /vercel-cron/i.test(String(req.headers['user-agent'] || ''));
+    const ok = byVercel || (secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret));
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
+    const report = await buildDailyReport();
+    await saveDailyReport(report);
+    return json(res, 200, { ok: true, day: report.day, kpis: report.kpis });
+  }
+
+  /* A12 · الفحص الذاتي الليلي */
+  if (p === '/api/cron/selfcheck' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    const byVercel = !!req.headers['x-vercel-cron'] || /vercel-cron/i.test(String(req.headers['user-agent'] || ''));
+    const ok = byVercel || (secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret));
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
+    const out = await runSelfChecks();
+    return json(res, 200, { ok: out.failed === 0, ...out });
+  }
+
+  /* B11 · سلسلة الترحيب */
+  if (p === '/api/cron/welcome' && (method === 'GET' || method === 'POST')) {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    const byVercel = !!req.headers['x-vercel-cron'] || /vercel-cron/i.test(String(req.headers['user-agent'] || ''));
+    const ok = byVercel || (secret && (auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret));
+    if (!ok) return json(res, 401, { error: 'unauthorized' });
+    const out = await runWelcomeEmails();
+    return json(res, 200, { ok: true, ...out });
+  }
+
   if (p === '/api/cron/reminders' && (method === 'GET' || method === 'POST')) {
     /* التحقق: سر إن وُجد، أو ترويسة Vercel Cron الرسمية (x-vercel-cron).
        بلا هذا كان غياب CRON_SECRET يجعل المهمة ترجع 401 دائمًا — أي أن الأتمتة لا تعمل أبدًا. */
@@ -2051,6 +2683,17 @@ async function api(req, res, u) {
     const s = await requireRole(req, 'merchant'); const mid = s.merchant_id;
     const merchant = await merchantOr404(mid);
     if (merchant.status === 'suspended' || merchant.archived_at) return json(res, 403, { error: merchant.archived_at ? 'حساب المتجر مؤرشف' : 'الحساب موقوف' });
+    /* v80 · B16: مرشد الإطلاق — يقرأ حالة الإعداد الحقيقية ويعيد الخطوة التالية */
+    if (p === '/api/merchant/onboarding' && method === 'GET') {
+      const chk = await onboardingChecklist(mid);
+      return json(res, 200, chk);
+    }
+    /* v80 · D15: أرقام آخر ٣٠ يومًا — تُستخدم في التقرير الشهري داخل اللوحة */
+    if (p === '/api/merchant/monthly-stats' && method === 'GET') {
+      const days = Math.min(180, Math.max(7, Number(u.searchParams.get('days') || 30)));
+      const stats = await merchantMonthlyStats(mid, days);
+      return json(res, 200, { stats, merchant: { name: merchant.name, plan: merchant.plan } });
+    }
     /* v60: بعد انتهاء التجربة/الاشتراك وفترة السماح تُقفل الميزات المدفوعة،
        ويبقى كل ما يمسّ عملاء المتجر (الكرت والروابط والأختام) والدفع والدعم. */
     const sub = subs.computeSubscription(merchant);
@@ -2950,8 +3593,138 @@ async function api(req, res, u) {
   /* ----- Provider ----- */
   if (p.startsWith('/api/provider/')) {
     const ps = await requireRole(req, 'provider');
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     v80 · مسارات الأتمتة — تُدرَج داخل كتلة /api/provider/ بعد requireRole
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /* A2 · درجة تفعيل كل تاجر */
+  if (p === '/api/provider/activation' && method === 'GET') {
+    const rows = await activationStages();
+    const filter = u.searchParams.get('filter') || 'all';
+    const filtered = filter === 'help' ? rows.filter(r => r.needs_help)
+      : filter === 'stuck' ? rows.filter(r => r.score < 100)
+      : rows;
+    return json(res, 200, {
+      rows: filtered,
+      summary: {
+        total: rows.length,
+        avg: rows.length ? Math.round(rows.reduce((a, r) => a + r.score, 0) / rows.length) : 0,
+        needs_help: rows.filter(r => r.needs_help).length,
+        high_risk: rows.filter(r => r.risk === 'high').length,
+        avg_hours_to_first_stamp: (() => { const v = rows.map(r => r.hours_to_first_stamp).filter(x => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; })(),
+      }
+    });
+  }
+
+  /* A3 · التقرير اليومي */
+  if (p === '/api/provider/daily-report' && method === 'GET') {
+    const day = u.searchParams.get('day') || ryadhDay();
+    const saved = await one(`daily_reports?day=eq.${day}&select=*`).catch(() => []);
+    if (saved && saved.length) return json(res, 200, { report: saved[0].payload, cached: true });
+    const report = await buildDailyReport();
+    return json(res, 200, { report, cached: false });
+  }
+
+  /* A4 · مطابقة التحويل */
+  if (p === '/api/provider/transfers/match' && method === 'POST') {
+    guardCsrf(req); const b = await readBody(req);
+    const out = await matchTransfer(b);
+    if (out.error) return json(res, 400, { error: out.error });
+    return json(res, 200, out);
+  }
+  if (p === '/api/provider/transfers/confirm' && method === 'POST') {
+    guardCsrf(req); const b = await readBody(req);
+    const prId = String(b.payment_request_id || '');
+    const found = await one(`payment_requests?id=eq.${prId}&select=*`);
+    if (!found || !found.length) return json(res, 404, { error: 'طلب الدفع غير موجود' });
+    const pr = found[0];
+    if (pr.status === 'confirmed') return json(res, 409, { error: 'هذا الطلب مؤكد مسبقًا' });
+    if (pr.status !== 'pending') return json(res, 400, { error: 'الطلب مُعالج مسبقًا' });
+    const note = String(b.note || 'مطابقة تحويل بنكي — تأكيد المزوّد').slice(0, 400);
+    let invoice_no, upd;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      invoice_no = 'INV-' + new Date().getFullYear() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      try {
+        upd = (await one(`payment_requests?id=eq.${pr.id}`, {
+          method: 'PATCH', prefer: 'return=representation', body: {
+            status: 'confirmed', invoice_no, reviewed_at: new Date().toISOString(), provider_note: note,
+            transfer_ref: b.transfer_ref ? String(b.transfer_ref).slice(0, 80) : pr.transfer_ref,
+            payer_name: b.payer ? String(b.payer).slice(0, 120) : pr.payer_name,
+          }
+        }))[0];
+        break;
+      } catch (e) { if (e.details && e.details.code === '23505' && attempt < 5) continue; throw e; }
+    }
+    let activated = null;
+    if (pr.merchant_id) {
+      const beforeRows = await one(`merchants?id=eq.${pr.merchant_id}&select=id,status,subscription_ends_at`); const before = beforeRows && beforeRows[0];
+      const nowISO = new Date().toISOString();
+      const mrows = await one(`merchants?id=eq.${pr.merchant_id}`, { method: 'PATCH', prefer: 'return=representation', body: subscriptionPatchForPayment(pr, nowISO) });
+      activated = mrows[0] || null;
+      const evType = before && before.status === 'active' && before.subscription_ends_at && new Date(before.subscription_ends_at) > new Date(nowISO) ? 'renewed' : 'activated';
+      await logAccountEvent(pr.merchant_id, evType, `provider:${ps.sub}`, pr.id, { ref: pr.ref, invoice_no, plan: pr.plan, cycle: pr.billing_cycle, amount: pr.amount, via: 'transfer_match' }).catch(() => {});
+    }
+    if (pr.discount_code) { await one('rpc/fn_use_discount', { method: 'POST', body: { p_code: pr.discount_code } }).catch(() => {}); }
+    await providerAlert('payment_confirmed', `دفعة مؤكدة — ${pr.business_name || 'تاجر'}`, `فاتورة ${invoice_no} · ${Number(pr.amount || 0).toLocaleString('en-US')} ر.س · طابقت تحويلًا بنكيًا.`, { merchant_id: pr.merchant_id, amount: pr.amount, meta: { invoice_no, via: 'transfer_match' } }).catch(() => {});
+    await one('audit_log', { method: 'POST', body: { actor: `provider:${ps.sub}`, action: 'transfer.confirm', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id || null, details: { ref: pr.ref, invoice_no, amount: pr.amount } } }).catch(() => {});
+    return json(res, 200, { ok: true, ref: pr.ref, invoice_no, activated: !!activated });
+  }
+
+  /* A12 · عرض نتائج الفحص الذاتي */
+  if (p === '/api/provider/selfcheck' && method === 'GET') {
+    const day = u.searchParams.get('day') || ryadhDay();
+    const rows = (await one(`self_checks?day=eq.${day}&select=*&order=name.asc`).catch(() => [])) || [];
+    return json(res, 200, { day, rows, failed: rows.filter(r => !r.ok).length, total: rows.length });
+  }
+  if (p === '/api/provider/selfcheck/run' && method === 'POST') {
+    guardCsrf(req);
+    const out = await runSelfChecks();
+    return json(res, 200, out);
+  }
+
+  /* B10 · تصنيف التذاكر والقوالب */
+  if (p === '/api/provider/tickets/classify' && method === 'POST') {
+    guardCsrf(req);
+    const out = await classifyOpenTickets();
+    return json(res, 200, out);
+  }
+  if (p === '/api/provider/ticket-templates' && method === 'GET') {
+    const rows = (await one('ticket_templates?select=*&order.category.asc').catch(() => [])) || [];
+    return json(res, 200, { rows });
+  }
+
+  /* B9 · ملصق QR — يعيد SVG جاهزًا للطباعة (A6) بشعار العلامة ورابط الفرع */
+  pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/qr-poster$/);
+  if (pv && method === 'GET') {
+    const m = await merchantOr404(pv[1]);
+    const br = (await one(`branches?merchant_id=eq.${pv[1]}&select=id,name,join_slug,city&order=created_at.asc&limit=1`)) || [];
+    if (!br.length || !br[0].join_slug) return json(res, 400, { error: 'لا يوجد رابط انضمام لهذا التاجر — فعّل رابط الفرع أولًا' });
+    const slug = br[0].join_slug;
+    const link = `${baseUrl(req)}/join/${slug}`;
+    const svg = buildPosterSVG({ merchant: m.name, branch: br[0].name, city: br[0].city, link, plan: m.plan });
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(svg);
+  }
+
+  /* B11 · لوحة سلسلة الترحيب */
+  if (p === '/api/provider/welcome' && method === 'GET') {
+    const rows = (await one('merchant_welcome?select=*,merchants(name)&order=created_at.desc&limit=120').catch(() => [])) || [];
+    return json(res, 200, {
+      rows,
+      sender: emailSenderConfigured(),
+      summary: {
+        pending: rows.filter(r => r.status === 'pending').length,
+        sent: rows.filter(r => r.status === 'sent').length,
+        skipped: rows.filter(r => r.status === 'skipped').length,
+        failed: rows.filter(r => r.status === 'failed').length,
+      }
+    });
+  }
+
     /* ----- صلاحيات المزود: تحرير بيانات الفروع والموقع + تصميم الكرت ----- */
-    let pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/branches$/);
+    let pv;
+    pv = p.match(/^\/api\/provider\/merchants\/([0-9a-f-]{36})\/branches$/);
     if (pv && method === 'GET') {
       await merchantOr404(pv[1]);
       const rows = await one(`branches?merchant_id=eq.${pv[1]}&select=*&order=created_at.asc`);

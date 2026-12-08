@@ -171,6 +171,18 @@
     {
       "path": "/api/cron/reports",
       "schedule": "0 6 * * 0"
+    },
+    {
+      "path": "/api/cron/daily",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/selfcheck",
+      "schedule": "30 20 * * *"
+    },
+    {
+      "path": "/api/cron/welcome",
+      "schedule": "0 6 * * *"
     }
   ]
 }
