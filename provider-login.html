@@ -99,7 +99,7 @@ async function doLogin(body,btn){
 }
 $('#emailForm').addEventListener('submit',function(e){e.preventDefault();doLogin({email:$('#email').value.trim(),password:$('#password').value,portal:'provider'},$('#emailBtn'));});
 $('#codeForm').addEventListener('submit',function(e){e.preventDefault();doLogin({code:$('#code').value.trim(),portal:'provider'},$('#loginBtn'));});
-api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href='/provider.html'; }).catch(function(){});
+api('/api/auth/me').then(function(r){ if(r.role==='provider') location.href=afterLoginUrl(r.role); }).catch(function(){});
 </script>
 <script id="stEntryJS">
 /* زر الاستوديو: يفتح الصفحة المستقلة مباشرة — وإن لم تكن هناك جلسة مزوّد

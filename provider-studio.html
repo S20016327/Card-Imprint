@@ -190,30 +190,50 @@ td.t{font-family:ui-monospace,Menlo,monospace;direction:ltr;color:var(--gold-dee
 #toast div.on{opacity:1;transform:none}
 
 </style>
+<style>html:not([data-authed]) body{visibility:hidden}
+html[data-noloop] body{visibility:visible}</style>
 </head>
 <body>
 <script>
 /* حماية ١: لا تُفتح الصفحة داخل أي إطار — تفتح نفسها في نافذة مستقلة */
 (function(){
-  try{
-    if (window.top !== window.self) { window.top.location = location.href; return; }
-  }catch(e){ location.href = location.href; }
+  try{ if (window.top !== window.self) { window.top.location = location.href; } }
+  catch(e){ location.href = location.href; }
 })();
 </script>
 <script>
-/* حماية ٢: لا تُعرض الصفحة إلا لمزوّد خدمة بجلسة صالحة */
+/* حماية ٢: لا تُعرض الصفحة إلا لمزوّد خدمة بجلسة صالحة.
+   إن عدنا من صفحة الدخول وما زالت الجلسة غير مقروءة، نعرض رسالة واضحة بدل حلقة تحويل. */
 (async function(){
+  const cameFromLogin = new URLSearchParams(location.search).get('e') === '1';
   try{
-    const r = await fetch('/api/auth/me', {credentials:'same-origin', headers:{'Accept':'application/json'}});
-    if (!r.ok) throw new Error('401');
-    const me = await r.json();
-    if (!me || me.role !== 'provider'){
-      location.replace('/provider-login.html?next=' + encodeURIComponent('/provider-studio.html'));
+    const r = await fetch('/api/auth/me', {
+      credentials: 'same-origin',
+      headers: { 'Accept':'application/json', 'X-Basma-Client':'portal', 'X-Basma-Portal':'provider' }
+    });
+    if (r.ok) {
+      const me = await r.json();
+      if (me && me.role === 'provider') { document.documentElement.setAttribute('data-authed','1'); return; }
+      throw new Error('role');
+    }
+    throw new Error('401');
+  }catch(err){
+    if (cameFromLogin) {
+      document.documentElement.setAttribute('data-noloop','1');
+      document.documentElement.setAttribute('data-authed','1');
+      document.body.innerHTML = '<div style="max-width:520px;margin:14vh auto;padding:0 20px;text-align:center;'
+        + 'font-family:system-ui,sans-serif;direction:rtl">'
+        + '<div style="font-size:44px">🔒</div>'
+        + '<h1 style="font-size:20px;color:#0E4436;margin:12px 0 8px">الجلسة لم تُقرأ في هذه النافذة</h1>'
+        + '<p style="font-size:13.5px;color:#6B7C86;line-height:1.9;margin:0 0 16px">'
+        + 'أنت مسجّل الدخول، لكن الاستوديو لم يتعرّف على جلستك. سجّل الدخول من جديد في هذه النافذة وستعود هنا مباشرة.</p>'
+        + '<a href="/provider-login.html?next=%2Fprovider-studio.html" style="display:inline-block;background:#0E4436;color:#fff;'
+        + 'text-decoration:none;font-weight:800;font-size:13.5px;padding:11px 22px;border-radius:11px">تسجيل الدخول ثم العودة</a>'
+        + '<div style="margin-top:14px"><a href="/provider.html" style="color:#6B7C86;font-size:12px;text-decoration:none">← لوحة المزوّد</a></div>'
+        + '</div>';
       return;
     }
-    document.documentElement.setAttribute('data-authed','1');
-  }catch(e){
-    location.replace('/provider-login.html?next=' + encodeURIComponent('/provider-studio.html'));
+    location.replace('/provider-login.html?next=%2Fprovider-studio.html');
   }
 })();
 </script>
