@@ -355,37 +355,157 @@ const TRIAL_DAYS = 14;
 const payReqIp = new Map(); /* حد طلبات الدفع: 10/ساعة لكل IP */
 const signupIp = new Map(); /* حد التسجيل الذاتي: 6/ساعة لكل IP */
 /* ---------------- v60: تذكيرات الاشتراك (بريد + واتساب) ---------------- */
-const REMINDER_STAGES = ['trial_7', 'trial_1', 'expired_1', 'expired_7', 'expired_14'];
+/* v71: المراحل مرتّبة بترتيب دورة الحياة — المؤشر لا يرجع للخلف أبدًا.
+   trial_3/renew_* جديدة: التذكيرات كانت تغطي التجربة والانتهاء، ولا تغطي نهاية العقد المدفوع. */
+const REMINDER_STAGES = ['trial_started', 'trial_7', 'trial_3', 'trial_1', 'grace_note', 'expired_1', 'expired_7', 'expired_14', 'renew_7', 'renew_3', 'renew_1'];
 function stageIndex(stage) { const i = REMINDER_STAGES.indexOf(stage); return i < 0 ? 0 : i + 1; }
-/* v69: تشغيل التذكيرات المستحقة — مصدر واحد للزر اليدوي وللمهمة اليومية (cron).
-   المراحل مرتّبة في REMINDER_STAGES؛ نرفع المؤشر فقط إلى الأمام (لا نرسل مرحلة أدنى بعد أن أُرسلت الأعلى). */
-async function runDueReminders(base) {
-  const ms = (await one('merchants?select=*&status=in.(trial,active)&limit=500').catch(() => [])) || [];
-  const sent = [], skipped = [];
+/* ═══════════════════════════════════════════════════════════════════════════
+   v71 · أتمتة دورة الاشتراك — كل شيء مشتق من التواريخ، لا من ضغط زر.
+   المبدأ: المرحلة تُحسب من الحالة الفعلية، وتُرسل مرة واحدة فقط لكل دورة.
+   ═══════════════════════════════════════════════════════════════════════════ */
+/* إشعار للمزوّد (يظهر في لوحة القيادة) — لا يُفشل أي عملية إن تعذّر تسجيله */
+async function providerAlert(kind, title, body, opts) {
+  const o = opts || {};
+  try {
+    await one('provider_alerts', { method: 'POST', body: { merchant_id: o.merchant_id || null, kind, title, body: body || null, amount: o.amount ?? null, meta: o.meta || null } });
+  } catch (e) { console.error('[provider_alert]', e && e.message); }
+}
+/* يوم التجديد الفعلي: نحافظ على يوم الشهر الأصلي (٣١ → آخر يوم في الشهر القصير) */
+function addMonthsAnchored(fromISO, months, anchorDay) {
+  const d = new Date(fromISO); const day = anchorDay || d.getUTCDate();
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, last));
+  return target.toISOString();
+}
+/* نهاية الدورة القادمة من العقد الحالي (لا من لحظة الدفع) — فلا تنقص أيام ولا تتراكم */
+function nextPeriodEnd(m, nowISO) {
+  const cycle = m.subscription_cycle === 'yearly' ? 'yearly' : 'monthly';
+  const cur = m.subscription_ends_at ? new Date(m.subscription_ends_at) : null;
+  const baseISO = (cur && cur.getTime() > new Date(nowISO).getTime()) ? cur.toISOString() : nowISO;
+  if (cycle === 'yearly') return addMonthsAnchored(baseISO, 12, m.cycle_anchor_day || null);
+  if (m.cycle_anchor_day) return addMonthsAnchored(baseISO, 1, m.cycle_anchor_day);
+  return addDaysISO(new Date(baseISO), 30);
+}
+/* مرحلة التذكير المستحقة الآن — تعمل على التجربة والسارية والسماح والمنتهية */
+function stageForAny(sub) {
+  if (!sub) return null;
+  const D = (sub.days_left === null || sub.days_left === undefined) ? null : sub.days_left;
+  if (sub.state === 'trial') {
+    if (D === null) return null;
+    if (D <= 1) return 'trial_1';
+    if (D === 7) return 'trial_7';
+    if (D === 3) return 'trial_3';
+    return null;
+  }
+  if (sub.state === 'active') {
+    if (D === null) return null;   /* عقد بلا تاريخ نهاية: لا تذكير (وتظهر للمزوّد كتنبيه) */
+    if (D <= 1) return 'renew_1';
+    if (D <= 3) return 'renew_3';
+    if (D <= 7) return 'renew_7';
+    return null;
+  }
+  if (sub.state === 'grace') return 'grace_note';
+  if (sub.state === 'expired') {
+    const s = sub.days_since || 0;
+    if (s <= 2) return 'expired_1';
+    if (s <= 8) return 'expired_7';
+    if (s <= 15) return 'expired_14';
+    return null; /* بعد أسبوعين: صمت كامل — لا إزعاج */
+  }
+  return null;
+}
+/* ═══════════════════════════════════════════════════════════════════════════
+   runAutomation — المحرك الوحيد. يعمل من cron كل ساعة، ومن الزر اليدوي.
+   الخطوات بالترتيب: (١) ترقية المجاني إلى تجربة (٢) إعادة ضبط المرحلة عند تجديد
+   (٣) التجديد التلقائي للنقد المسبق (٤) إرسال التذكيرات المستحقة (٥) إشعارك أنت.
+   ═══════════════════════════════════════════════════════════════════════════ */
+async function runAutomation(base, opts) {
+  const dry = !!(opts && opts.dry);
+  const nowISO = new Date().toISOString();
+  const out = { started_trials: [], auto_renewed: [], reminders: [], skipped: [], alerts: [], dry };
+  const ms = (await one('merchants?select=*&archived_at=is.null&status=in.(trial,active)&limit=1000').catch(() => [])) || [];
+
   for (const mm of ms) {
+    /* (١) ترقية تلقائية: مجاني (بلا نهاية) + مفتاح تجربة ← تجربة ١٤ يومًا
+       هذه هي الأتمتة التي تجعل «انتهى اشتراك الكافيه» قابلة للحدوث أصلًا. */
+    if (mm.plan !== 'seed' && !mm.subscription_ends_at && !mm.trial_ends_at) {
+      const started = mm.trial_started_at || mm.created_at || nowISO;
+      const ends = addDaysISO(new Date(started), TRIAL_DAYS);
+      {
+        if (!dry) {
+          await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { status: 'trial', trial_started_at: started, trial_ends_at: ends, renewal_reminder_stage: 0 } }).catch(() => {});
+          await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage: 'trial_started', channel: 'system', meta: { auto: true, trial_ends_at: ends } } }).catch(() => {});
+          await logAccountEvent(mm.id, 'trial_started', 'system:automation', null, { trial_ends_at: ends }).catch(() => {});
+          await providerAlert('trial_started', `بدأت تجربة ${mm.name}`, `١٤ يومًا تنتهي ${ends.slice(0, 10)} — تابع الموقع ورابط الزبائن.`, { merchant_id: mm.id });
+        }
+        out.started_trials.push({ id: mm.id, name: mm.name, ends });
+      }
+    }
+
     const sub = subs.computeSubscription(mm);
-    const stage = stageFor(sub);
-    if (!stage) continue;
     const cur = Number(mm.renewal_reminder_stage || 0);
-    if (cur >= stageIndex(stage)) { skipped.push({ id: mm.id, name: mm.name, stage, reason: 'already' }); continue; }
-    const already = (await one(`subscription_reminders?merchant_id=eq.${mm.id}&stage=eq.${stage}&select=id&limit=1`).catch(() => [])) || [];
-    if (already.length) { await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {}); continue; }
+
+    /* (٢) تجديد حقيقي حدث (نهاية العقد تحرّكت للأمام) ← صفّر مؤشر المراحل
+       حتى تُرسل تذكيرات الدورة الجديدة في وقتها. */
+    const stage = stageForAny(sub);
+    if (!stage && (sub.state === 'active' || sub.state === 'trial') && cur > 0) {
+      const lastSent = Number(mm.renewal_reminder_stage || 0);
+      const looksReset = lastSent >= 1 && (sub.days_left ?? 0) > 20;
+      if (looksReset && !dry) await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: 0 } }).catch(() => {});
+    }
+    if (!stage) continue;
+
+    /* (٣) طلب تجديد تلقائي: مع التحويل البنكي لا يمكن «سحب» مبلغ،
+       فالمهمة الآلية هي إصدار طلب الدفع نفسه عند بداية السماح/الانتهاء،
+       فيجد التاجر رابطًا ومبلغًا جاهزين، ويجده المزوّد في اللوحة. */
+    if ((sub.state === 'grace' || (sub.state === 'expired' && (sub.days_since || 0) <= 2)) && mm.auto_renew !== false && PLANS[mm.plan] && PLANS[mm.plan].monthly) {
+      const open = (await one(`payment_requests?merchant_id=eq.${mm.id}&status=eq.pending&select=id,created_at&order=created_at.desc&limit=1`).catch(() => [])) || [];
+      if (!open.length) {
+        const cycle = mm.subscription_cycle === 'yearly' ? 'yearly' : 'monthly';
+        const amount = cycle === 'yearly' ? PLANS[mm.plan].yearly : PLANS[mm.plan].monthly;
+        const contactRows = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&select=email&limit=1`).catch(() => [])) || [];
+        const contact = (contactRows[0] && contactRows[0].email) || mm.phone || '—';
+        if (!dry) {
+          await one('payment_requests', { method: 'POST', body: {
+            merchant_id: mm.id, business_name: mm.name, contact,
+            plan: mm.plan, billing_cycle: cycle, amount, currency: 'SAR',
+            note: 'طلب تجديد صادر تلقائيًا من أتمتة الاشتراك — عدّل أو احذف ما تشاء',
+            status: 'pending'
+          } }).catch((e) => { out.skipped.push({ id: mm.id, name: mm.name, stage: 'renewal_request', reason: 'create_failed' }); });
+          await providerAlert('renewal_request', `طلب تجديد جاهز — ${mm.name}`, `${amount.toLocaleString('en-US')} ر.س (${cycle === 'yearly' ? 'سنوي' : 'شهري'}) — أكّده عند وصول التحويل.`, { merchant_id: mm.id, amount });
+        }
+        out.auto_renewed.push({ id: mm.id, name: mm.name, amount, cycle });
+      }
+    }
+
+    /* (٤) الإرسال: تذكير واحد لكل مرحلة في كل دورة. المؤشر للأمام فقط. */
+    if (cur >= stageIndex(stage)) { out.skipped.push({ id: mm.id, name: mm.name, stage, reason: 'already' }); continue; }
     const accts = (await one(`portal_accounts?merchant_id=eq.${mm.id}&role=eq.merchant&email=not.is.null&select=email&order=created_at.asc&limit=1`).catch(() => [])) || [];
-    if (!accts.length) { skipped.push({ id: mm.id, name: mm.name, stage, reason: 'no_email' }); continue; }
+    if (!accts.length) { out.skipped.push({ id: mm.id, name: mm.name, stage, reason: 'no_email' }); continue; }
     const tpl = pickTemplate(mm, sub, stage);
-    try { await sendEmailLogged(accts[0].email, tpl.subject(mm, sub), tpl.html(mm, sub, base), tpl.body(mm, sub, base), 'renewal', mm.id); }
-    catch (e) {
-      const msg = String((e && e.message) || e).slice(0, 80);
-      skipped.push({ id: mm.id, name: mm.name, stage, reason: /cap/.test(msg) ? 'cap' : /configured/.test(msg) ? 'email_off' : 'send_failed:' + msg });
+    if (!tpl) { out.skipped.push({ id: mm.id, name: mm.name, stage, reason: 'no_template' }); continue; }
+    if (dry) { out.reminders.push({ id: mm.id, name: mm.name, stage, would_email: accts[0].email.replace(/^(.).*(@.*)$/, '$1***$2') }); continue; }
+    try {
+      await sendEmailLogged(accts[0].email, tpl.subject(mm, sub), tpl.html(mm, sub, base), tpl.body(mm, sub, base), 'renewal', mm.id);
+    } catch (e) {
+      const msg = String((e && e.message) || e).slice(0, 90);
+      const reason = /cap/.test(msg) ? 'cap' : /configured/.test(msg) ? 'email_off' : /too_soon/.test(msg) ? 'too_soon' : 'send_failed';
+      out.skipped.push({ id: mm.id, name: mm.name, stage, reason });
+      if (reason === 'email_off' || reason === 'send_failed') await providerAlert('reminder_failed', `تذكير لم يُرسل — ${mm.name}`, `المرحلة ${stage} فشلت: ${msg}`, { merchant_id: mm.id });
       continue;
     }
-    await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel: 'email', meta: { auto: true } } }).catch(() => {});
+    await one('subscription_reminders', { method: 'POST', body: { merchant_id: mm.id, stage, channel: 'email', meta: { auto: true, days_left: sub.days_left, days_since: sub.days_since } } }).catch(() => {});
     await one(`merchants?id=eq.${mm.id}`, { method: 'PATCH', body: { renewal_reminder_stage: stageIndex(stage) } }).catch(() => {});
-    sent.push({ id: mm.id, name: mm.name, stage, email: accts[0].email.replace(/^(.).*(@.*)$/, '$1***$2') });
+    out.reminders.push({ id: mm.id, name: mm.name, stage, state: sub.state });
+    if (/^expired_/.test(stage)) await providerAlert('expired', `انتهى اشتراك ${mm.name}`, `دخل فترة الإيقاف. الكرت يعمل، والميزات المدفوعة مقفلة حتى التجديد.`, { merchant_id: mm.id, amount: PLANS[mm.plan] ? PLANS[mm.plan].monthly : 0 });
+    if (stage === 'renew_3' || stage === 'renew_1') await providerAlert('expiring', `عقد ${mm.name} ينتهي خلال ${sub.days_left} يوم`, 'جدّده قبل الانقطاع أو انتظر طلب الدفع من التاجر.', { merchant_id: mm.id, amount: PLANS[mm.plan] ? PLANS[mm.plan].monthly : 0 });
   }
-  return { sent, skipped };
+  return out;
 }
-function stageFor(sub) {
+/* نسخة قديمة (v60) — لم تعد تُستخدم في الأتمتة، بديلها stageForAny.
+   نُبقيها لأن مسارات أخرى قد تستدعيها، وحذفها بلا داعٍ مخاطرة. */
+function stageForLegacy(sub) {
   if (sub.state === 'trial') { if (sub.days_left === 7) return 'trial_7'; if (sub.days_left === 1) return 'trial_1'; return null; }
   if (sub.state === 'expired') { if (sub.days_since <= 2) return 'expired_1'; if (sub.days_since <= 8) return 'expired_7'; if (sub.days_since <= 15) return 'expired_14'; return null; }
   return null;
@@ -394,8 +514,8 @@ function money(n) { return n === null || n === undefined ? '—' : `${Number(n).
 /* باقة بذرة مجانية: لا يوجد ما ينتهي ولا مبلغ مستحق — الرسالة دعوة لطيفة للترقية لا تذكير انتهاء. */
 function pickTemplate(merchant, sub, stage) {
   const t = reminderTemplates();
-  if (!sub || sub.state === 'free' || !PLANS[merchant.plan] || !PLANS[merchant.plan].monthly) return t.seed_upgrade;
-  return t[stage] || t.expired_1;
+  if (!sub || sub.state === 'free' || !PLANS[merchant.plan] || !PLANS[merchant.plan].monthly) return t.seed_upgrade || null;
+  return t[stage] || null;
 }
 function reminderTemplates() {
   const base = 'https://basma-portal-imprint-cr.vercel.app';
@@ -426,6 +546,42 @@ function reminderTemplates() {
       whatsapp: (m, s, u) => `أهلًا ${m.name}، مضى أسبوع على انتهاء اشتراكك. بياناتك سليمة 100%. أعِد كل الميزات بضغطة: ${u}/merchant.html#plan`,
       html: (m, s, u) => wrap('أسبوع — وبياناتك سليمة', `<p>أهلًا <b>${m.name}</b>،</p><p>مضى أسبوع. بياناتك سليمة بالكامل، والكرت يعمل. إعادة الميزات المدفوعة تحتاج دقيقة واحدة.</p>${cta(u + '/merchant.html#plan')}`)
     },
+    trial_started: {
+      subject: (m, s) => `بدأت تجربتك — ${TRIAL_DAYS} يومًا بكل الميزات`,
+      body: (m, s, u) => `أهلًا ${m.name} 👋\nحسابك جاهز وبدأت تجربتك ${TRIAL_DAYS} يومًا بلا بطاقة.\nخطوتان الآن: ثبّت موقع فرعك من لوحتك، ثم انسخ رابط الزبائن ووزّعه.\n${u}/merchant.html#overview`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name} 👋 بدأت تجربتك ${TRIAL_DAYS} يومًا في بصمة إبداع. ثبّت موقع فرعك وانسخ رابط الزبائن لتبدأ: ${u}/merchant.html`,
+      html: (m, s, u) => wrap('بدأت تجربتك', `<p>أهلًا <b>${m.name}</b> 👋</p><p>حسابك جاهز وتجربتك بدأت <b>${TRIAL_DAYS} يومًا</b> بكل الميزات وبلا بطاقة.</p><p>خطوتان فقط: ثبّت موقع فرعك، ثم انسخ رابط الزبائن.</p>${cta(u + '/merchant.html#overview')}`)
+    },
+    trial_3: {
+      subject: (m, s) => `بقيت ${(s && s.days_left) || 3} أيام في تجربتك — كل شيء يعمل`,
+      body: (m, s, u) => `أهلًا ${m.name}، بقيت ${(s && s.days_left) || 3} أيام. كل عملائك وأختامهم محفوظة، ولن يُخصم شيء تلقائيًا.\nإن أراد الاستمرار: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا، وبعدها ${subs.GRACE_DAYS} أيام سماح بكل الميزات.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، بقيت ${(s && s.days_left) || 3} أيام في تجربتك في بصمة إبداع. عملاؤك محفوظون ولا خصم تلقائي. للتجديد: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap(`بقيت ${(s && s.days_left) || 3} أيام`, `<p>أهلًا <b>${m.name}</b>،</p><p>بقيت <b>${(s && s.days_left) || 3} أيام</b> في تجربتك. عملاؤك وأختامهم محفوظة، ولن يُخصم شيء تلقائيًا.</p><p>وإن أردت الاستمرار فالسعر <b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا — وبعد التجربة تمنحك المنصة <b>${subs.GRACE_DAYS} أيام سماح</b>.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    grace_note: {
+      subject: () => `أنت في فترة السماح — ${subs.GRACE_DAYS} أيام وكل شيء يعمل`,
+      body: (m, s, u) => `أهلًا ${m.name}، انتهت مدة باقتك وبدأت ${subs.GRACE_DAYS} أيام سماح: كل الميزات تعمل الآن كما هي.\nبعدها يُقفل المدفوع فقط — كرت عملائك وأختامهم تبقى تعمل ولا يُحذف شيء.\nللاستمرار: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)}\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، أنت في ${subs.GRACE_DAYS} أيام سماح: كل شيء يعمل. بعدها يُقفل المدفوع فقط وعملاؤك محفوظون. التجديد: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('فترة سماح — كل شيء يعمل', `<p>أهلًا <b>${m.name}</b>،</p><p>انتهت مدة باقتك وبدأت <b>${subs.GRACE_DAYS} أيام سماح</b> تعمل فيها كل الميزات كما هي.</p><p>بعدها يُقفل المدفوع فقط: التقارير وبصمة الذوق والكاشير والفروع الإضافية. <b>كرت عملائك وأختامهم تبقى تعمل.</b></p>${cta(u + '/merchant.html#plan')}`)
+    },
+    renew_7: {
+      subject: () => 'عقدك ينتهي خلال أسبوع — التجديد يستغرق دقيقة',
+      body: (m, s, u) => `أهلًا ${m.name}، ينتهي عقدك بعد ${(s && s.days_left) || 7} أيام.\nالتجديد يضمن استمرار كل شيء بلا انقطاع — حتى التقارير لا تنقطع.\n${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا أو ${money(PLANS[m.plan] && PLANS[m.plan].yearly)} سنويًا.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، عقدك في بصمة إبداع ينتهي بعد ${(s && s.days_left) || 7} أيام. التجديد: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('عقدك ينتهي خلال أسبوع', `<p>أهلًا <b>${m.name}</b>،</p><p>ينتهي عقدك بعد <b>${(s && s.days_left) || 7} أيام</b>. التجديد يضمن استمرار كل شيء بلا انقطاع — حتى التقارير لا تتوقف.</p><p><b>${money(PLANS[m.plan] && PLANS[m.plan].monthly)}</b> شهريًا أو <b>${money(PLANS[m.plan] && PLANS[m.plan].yearly)}</b> سنويًا.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    renew_3: {
+      subject: () => 'بقي ٣ أيام على انتهاء عقدك',
+      body: (m, s, u) => `أهلًا ${m.name}، بقي ${(s && s.days_left) || 3} أيام على انتهاء عقدك.\nبعدها تبدأ ${subs.GRACE_DAYS} أيام سماح، ثم تُقفل الميزات المدفوعة (بياناتك تبقى).\nللتجديد: ${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، بقي ${(s && s.days_left) || 3} أيام على انتهاء عقدك في بصمة إبداع. التجديد: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('بقي ٣ أيام على انتهاء عقدك', `<p>أهلًا <b>${m.name}</b>،</p><p>بقي <b>${(s && s.days_left) || 3} أيام</b> على انتهاء عقدك. بعدها <b>${subs.GRACE_DAYS} أيام سماح</b>، ثم تُقفل الميزات المدفوعة وتبقى بياناتك كاملة.</p>${cta(u + '/merchant.html#plan')}`)
+    },
+    renew_1: {
+      subject: () => 'غدًا ينتهي عقدك — التجديد الآن يمنع الانقطاع',
+      body: (m, s, u) => `أهلًا ${m.name}، عقدك ينتهي غدًا.\nجدّد الآن بلا انقطاع: ${money(PLANS[m.plan] && PLANS[m.plan].monthly)} شهريًا.\n${u}/merchant.html#plan`,
+      whatsapp: (m, s, u) => `أهلًا ${m.name}، عقدك ينتهي غدًا. جدّد الآن: ${u}/merchant.html#plan`,
+      html: (m, s, u) => wrap('غدًا ينتهي عقدك', `<p>أهلًا <b>${m.name}</b>،</p><p>عقدك ينتهي <b>غدًا</b>. التجديد الآن يمنع أي انقطاع في التقارير والميزات.</p>${cta(u + '/merchant.html#plan')}`)
+    },
     seed_upgrade: {
       subject: () => 'باقتك المجانية مستمرة — وهذه مزايا تنتظرك',
       body: (m, s, u) => `أهلًا ${m.name} 👋\nباقتك المجانية مستمرة بلا نهاية — لا شيء مستحق عليك ولا انتهاء.\nإن أردت لاحقًا: التقارير وبصمة الذوق وربط الكاشير تفتح مع باقة أثر (149 ر.س شهريًا).\n${u}/merchant.html#plan`,
@@ -442,7 +598,21 @@ function reminderTemplates() {
 }
 function planAmount(plan, cycle) { const p = PLANS[plan]; if (!p) return 0; return cycle === 'yearly' ? p.yearly : p.monthly; }
 function addDaysISO(d, days) { return new Date(d.getTime() + days * 86400000).toISOString(); }
-function subscriptionPatchForPayment(pr, nowISO) { const days = pr.billing_cycle === 'yearly' ? 365 : 30; return { plan: pr.plan, status: 'active', trial_ends_at: null, subscription_cycle: pr.billing_cycle, subscription_started_at: nowISO, subscription_ends_at: addDaysISO(new Date(nowISO), days), last_payment_request_id: pr.id }; }
+/* v71: الدفع المؤكد يثبّت دورة الاشتراك (يوم الشهر + مدة الدورة) حتى يتجدد آليًا في موعده */
+function subscriptionPatchForPayment(pr, nowISO) {
+  const days = pr.billing_cycle === 'yearly' ? 365 : 30;
+  const anchorDay = new Date(nowISO).getUTCDate();
+  return {
+    plan: pr.plan, status: 'active', trial_ends_at: null,
+    subscription_cycle: pr.billing_cycle,
+    subscription_started_at: nowISO,
+    subscription_ends_at: addDaysISO(new Date(nowISO), days),
+    period_days: days,
+    cycle_anchor_day: pr.billing_cycle === 'yearly' ? null : anchorDay,
+    renewal_reminder_stage: 0,
+    last_payment_request_id: pr.id
+  };
+}
 async function logAccountEvent(merchant_id, type, actor, payment_request_id, details) { if (!merchant_id) return; await one('account_events', { method: 'POST', body: { merchant_id, type, actor: actor || 'system', payment_request_id: payment_request_id || null, details: details || {} } }).catch(() => {}); }
 function ticketStatusPatch(status) { const patch = { status, updated_at: new Date().toISOString() }; patch.resolved_at = (status === 'resolved' || status === 'closed') ? new Date().toISOString() : null; return patch; }
 const discountIp = new Map(); /* حد التحقق من كود الخصم: 30/ساعة لكل IP */
@@ -1756,8 +1926,35 @@ async function api(req, res, u) {
     const secret = process.env.CRON_SECRET || '';
     const auth = String(req.headers.authorization || '');
     if (!secret || !(auth === `Bearer ${secret}` || u.searchParams.get('secret') === secret)) return json(res, 401, { error: 'unauthorized' });
-    const out = await runDueReminders(baseUrl(req));
-    return json(res, 200, { ok: true, sent: out.sent.length, skipped: out.skipped.length, details: out.sent });
+    const out = await runAutomation(baseUrl(req));
+    return json(res, 200, {
+      ok: true,
+      sent: out.reminders.length, skipped: out.skipped.length,
+      started_trials: out.started_trials.length, auto_renewed: out.auto_renewed.length,
+      details: { reminders: out.reminders, started_trials: out.started_trials, auto_renewed: out.auto_renewed, skipped: out.skipped }
+    });
+  }
+  /* v71: تشغيل الأتمتة يدويًا من اللوحة — نفس المحرك، بلا تكرار بفضل مؤشر المرحلة */
+  if (p === '/api/provider/automation/run' && method === 'POST') {
+    guardCsrf(req); const b = await readBody(req).catch(() => ({}));
+    const out = await runAutomation(baseUrl(req), { dry: !!b.dry });
+    return json(res, 200, { ok: true, ...out });
+  }
+  /* v71: معاينة الأتمتة: من سيُرسل له ماذا لو عملت الآن — بلا إرسال */
+  if (p === '/api/provider/automation/preview' && method === 'GET') {
+    const out = await runAutomation(baseUrl(req), { dry: true });
+    return json(res, 200, { ok: true, ...out });
+  }
+  /* v71: إشعاراتك — كل ما يحدث تلقائيًا يظهر هنا */
+  if (p === '/api/provider/alerts' && method === 'GET') {
+    const rows = (await one('provider_alerts?select=*&order=created_at.desc&limit=60').catch(() => [])) || [];
+    const unseen = rows.filter(r => !r.seen).length;
+    return json(res, 200, { alerts: rows, unseen });
+  }
+  if (p === '/api/provider/alerts/seen' && method === 'POST') {
+    guardCsrf(req);
+    await one('provider_alerts?seen=eq.false', { method: 'PATCH', body: { seen: true } }).catch(() => {});
+    return json(res, 200, { ok: true });
   }
   /* الدفعة 3: تقرير أسبوعي لكل متجر (الأحد 06:00 UTC = 09:00 الرياض) */
   if (p === '/api/cron/reports' && (method === 'GET' || method === 'POST')) {
@@ -2929,8 +3126,8 @@ async function api(req, res, u) {
     }
     if (p === '/api/provider/reminders/auto' && method === 'POST') {
       guardCsrf(req);
-      const out = await runDueReminders(baseUrl(req));
-      return json(res, 200, { ok: true, sent: out.sent, skipped: out.skipped, count: out.sent.length });
+      const out = await runAutomation(baseUrl(req));
+      return json(res, 200, { ok: true, sent: out.reminders, skipped: out.skipped, count: out.reminders.length, started_trials: out.started_trials, auto_renewed: out.auto_renewed });
     }
     if (p === '/api/provider/overview' && method === 'GET') {
       await purgeExpiredArchived().catch(() => {}); /* احتفاظ 30 يومًا: تنظيف آمن للمؤرشفات المنتهية */
@@ -3198,6 +3395,7 @@ async function api(req, res, u) {
         await logAccountEvent(pr.merchant_id, evType, `provider:${ps.sub}`, pr.id, { ref: pr.ref, invoice_no, plan: pr.plan, cycle: pr.billing_cycle, amount: pr.amount, subscription_ends_at: activated && activated.subscription_ends_at });
       }
       if (pr.discount_code) { await one('rpc/fn_use_discount', { method: 'POST', body: { p_code: pr.discount_code } }).catch(() => {}); /* ذرّي: لا يتجاوز max_uses */ }
+      await providerAlert('payment_confirmed', `دفعة مؤكدة — ${pr.business_name || 'تاجر'}`, `فاتورة ${invoice_no} · ${Number(pr.amount || 0).toLocaleString('en-US')} ر.س · العقد مفعّل.`, { merchant_id: pr.merchant_id, amount: pr.amount, meta: { invoice_no, plan: pr.plan } });
       await one('audit_log', { method: 'POST', body: { actor: 'provider', action: 'payment_confirmed', entity: 'payment_requests', entity_id: pr.id, merchant_id: pr.merchant_id, details: { ref: pr.ref, invoice_no, amount: pr.amount, plan: pr.plan, activated: !!activated } } }).catch(() => {});
       return json(res, 200, { request: upd, invoice_no, activated });
     }

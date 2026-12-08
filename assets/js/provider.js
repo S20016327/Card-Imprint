@@ -46,7 +46,7 @@ async function showPage(page) {
   $$('.side-nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $('#pageTitle').textContent = t('nav.' + page);
   try { history.replaceState(null, '', '#' + page); } catch {}
-  if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue()]); }
+  if (page === 'overview') { await Promise.all([loadOverview(), loadRevenue(), Promise.resolve().then(addAutoToOverview)]); }
   if (page === 'merchants') await loadMerchants();
   if (page === 'plans') await loadPlans();
   if (page === 'audit') await loadAudit();
@@ -854,6 +854,70 @@ function bindRevActions() {
     finally { btn.disabled = false; btn.textContent = old; await loadRevenue().catch(() => {}); }
   });
 }
+
+/* ═══ v71: لوحة الأتمتة — معاينة ما سيحدث + سجل ما حدث ═══
+   الفكرة: المزوّد يرى الأتمتة تعمل أمامه، لا يثق بوعد بأنها تعمل. */
+const AUTO_LABEL = {
+  trial_started:'بدأت تجربة', trial_7:'تذكير: ٧ أيام للتجربة', trial_3:'تذكير: ٣ أيام للتجربة', trial_1:'تذكير: التجربة تنتهي غدًا',
+  grace_note:'دخل فترة السماح', expired_1:'انتهى الاشتراك', expired_7:'أسبوع على الانتهاء', expired_14:'أسبوعان على الانتهاء',
+  renew_7:'تذكير: العقد ينتهي بعد أسبوع', renew_3:'تذكير: العقد ينتهي بعد ٣ أيام', renew_1:'تذكير: العقد ينتهي غدًا'
+};
+const AUTO_REASON = { no_email:'لا بريد مسجّل للتاجر', already:'أُرسل مسبقًا في هذه الدورة', cap:'بلغ سقف البريد اليومي', email_off:'إعداد البريد غير مكتمل', send_failed:'فشل إرسال البريد', too_soon:'أُرسل له قبل قليل' };
+async function loadAutomation() {
+  const box = $('#autoPreview'); if (!box) return;
+  try {
+    const r = await api('/api/provider/automation/preview');
+    const upcoming = (r.reminders || []);
+    const trials = (r.started_trials || []);
+    const renewReq = (r.auto_renewed || []);
+    const skipped = (r.skipped || []).filter(s => s.reason !== 'already');
+    box.innerHTML = `
+      <div class="stats" style="margin-bottom:10px">
+        <div class="stat"><b class="mono-x">${num(upcoming.length)}</b><span>تذكير مستحق الآن</span></div>
+        <div class="stat"><b class="mono-x">${num(trials.length)}</b><span>تجربة ستبدأ تلقائيًا</span></div>
+        <div class="stat"><b class="mono-x">${num(renewReq.length)}</b><span>طلب تجديد سيُنشأ</span></div>
+        <div class="stat"><b class="mono-x">${num(skipped.length)}</b><span>حالة تحتاج انتباهك</span></div>
+      </div>
+      ${upcoming.length ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>ما سيُرسل</th><th>الحالة</th></tr></thead><tbody>
+        ${upcoming.map(x => `<tr><td class="name">${esc(x.name)}</td><td class="mini">${esc(AUTO_LABEL[x.stage] || x.stage)}</td><td>${stPill(x.state || 'trial')}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty" style="padding:12px 0">لا تذكيرات مستحقة في هذه الساعة — وهذا طبيعي</div>`}
+      ${skipped.length ? `<div class="mini" style="margin-top:8px">تحتاج انتباهك: ${skipped.map(x => `${esc(x.name)} — ${esc(AUTO_REASON[x.reason] || x.reason)}`).join(' · ')}</div>` : ''}`;
+    const st = $('#autoStamp'); if (st) st.textContent = 'آخر معاينة: ' + new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour:'2-digit', minute:'2-digit' });
+  } catch (e) {
+    box.innerHTML = `<div class="alert bad">${esc(e.message || 'تعذّرت المعاينة')}</div>`;
+  }
+  /* سجل التذكيرات الحقيقي */
+  const log = $('#autoLog');
+  if (log) {
+    try {
+      const r = await api('/api/provider/subscriptions');
+      const rows = (r.rows || []).filter(x => x.last_reminder);
+      log.innerHTML = rows.length
+        ? `<div class="tablewrap"><table class="data" style="min-width:0"><thead><tr><th>التاجر</th><th>المرحلة</th><th>القناة</th><th>متى</th></tr></thead><tbody>${rows.slice(0, 20).map(x => `<tr><td class="name">${esc(x.name)}</td><td class="mini">${esc(AUTO_LABEL[x.last_reminder.stage] || x.last_reminder.stage)}</td><td class="mini">${esc(x.last_reminder.channel || '—')}</td><td class="mini">${esc(fmtShort(x.last_reminder.at))}</td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="empty" style="padding:12px 0">لم يُرسل شيء بعد — أول تذكير سيظهر هنا بعد تشغيل الأتمتة</div>`;
+    } catch (e) { log.innerHTML = `<div class="mini">${esc(e.message)}</div>`; }
+  }
+}
+function bindAutomation() {
+  const run = $('#autoRun'); if (!run || run.__b) return; run.__b = true;
+  run.addEventListener('click', async () => {
+    if (!confirm('تشغيل الأتمتة الآن؟ ستُرسل التذكيرات المستحقة وتُنشأ طلبات التجديد.')) return;
+    run.disabled = true; const old = run.textContent; run.textContent = '…يعمل';
+    try {
+      const r = await api('/api/provider/automation/run', { method: 'POST', body: {} });
+      const parts = [];
+      if (r.reminders && r.reminders.length) parts.push(`${r.reminders.length} تذكير أُرسل`);
+      if (r.started_trials && r.started_trials.length) parts.push(`${r.started_trials.length} تجربة بدأت`);
+      if (r.auto_renewed && r.auto_renewed.length) parts.push(`${r.auto_renewed.length} طلب تجديد أُنشئ`);
+      $('#autoResult').innerHTML = `<div class="alert ${parts.length ? 'ok' : 'info'}">${parts.length ? '✅ ' + parts.join(' · ') : 'لا شيء مستحق الآن — لا حاجة لأي إجراء'}</div>`;
+      await loadAutomation(); await loadRevenue().catch(() => {});
+    } catch (e) { $('#autoResult').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+    finally { run.disabled = false; run.textContent = old; }
+  });
+  const rf = $('#autoRefresh'); if (rf) rf.addEventListener('click', loadAutomation);
+}
+function addAutoToOverview() { bindAutomation(); loadAutomation(); }
+
 async function loadRevenue() {
   let r;
   try { r = await api('/api/provider/revenue'); }

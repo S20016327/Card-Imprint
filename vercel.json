@@ -158,7 +158,7 @@
   "crons": [
     {
       "path": "/api/cron/reminders",
-      "schedule": "0 5 * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/api/cron/campaigns",
