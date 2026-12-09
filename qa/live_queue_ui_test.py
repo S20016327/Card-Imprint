@@ -10,7 +10,8 @@ state = {
 branches = [{'id': 'b1', 'name': 'فرع الدمام'}]
 
 def order_out(o):
-    return {'id': o['id'], 'num': o['num'], 'status': o['status'], 'label': o.get('label'), 'branch_id': o.get('branch_id'),
+    return {'id': o['id'], 'num': o['num'], 'invoice_number': o.get('invoice_number'),
+            'display_num': o.get('invoice_number') or o['num'], 'status': o['status'], 'label': o.get('label'), 'branch_id': o.get('branch_id'),
             'eta_minutes': o.get('eta_minutes', 8), 'created_at': o['created_at'], 'ready_at': o.get('ready_at'),
             'delivered_at': o.get('delivered_at'), 'cancelled_at': o.get('cancelled_at'), 'cancel_reason': o.get('cancel_reason'),
             'expires_at': '2027-01-01T00:00:00Z', 'has_customer': False, 'order_day': '2026-12-09'}
@@ -39,12 +40,20 @@ def handle(route, request):
         return reply({'settings': state['settings'], 'review_url': state['review'], 'merchant': {'name': 'كافيه الاختبار', 'logo_url': None}, 'branches': branches})
     if path.endswith('/queue/orders') and method == 'POST':
         body = json.loads(request.post_data or '{}')
+        invoice = (body.get('invoice_number') or '').strip().upper() or None
+        if invoice:
+            existing = next((x for x in state['orders'] if x.get('invoice_number') == invoice), None)
+            if existing:
+                if body.get('scan'):
+                    return reply({'found': True, 'order': order_out(existing), 'note': 'الطلب موجود في قائمة البيجر'})
+                return reply({'error': 'رقم الفاتورة مسجل مسبقاً', 'order': order_out(existing)}, 409)
         state['seq'] += 1
-        o = {'id': 'o%d' % state['seq'], 'num': state['seq'], 'status': 'new', 'label': body.get('label'), 'branch_id': body.get('branch_id'),
+        o = {'id': 'o%d' % state['seq'], 'num': state['seq'], 'invoice_number': invoice, 'status': 'new',
+             'label': body.get('label') or (('فاتورة ' + invoice) if invoice else None), 'branch_id': body.get('branch_id'),
              'eta_minutes': body.get('eta_minutes', 8), 'created_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'has_customer': False}
         state['orders'].append(o)
         state['last_create'] = body
-        return reply({'order': order_out(o), 'token': TOKEN, 'url': BASE + '/o/' + TOKEN}, 201)
+        return reply({'created': True, 'order': order_out(o), 'token': TOKEN, 'url': BASE + '/o/' + TOKEN}, 201)
     m = re.search(r'/queue/orders/([^/]+)/status$', path)
     if m and method == 'POST':
         body = json.loads(request.post_data or '{}')
@@ -74,7 +83,7 @@ def handle(route, request):
         if state['public_mode'] == '410': return reply({'error': 'انتهت صلاحية رابط الطلب'}, 410)
         o = state['orders'][-1] if state['orders'] else {'id': 'o1', 'num': 1, 'status': 'new', 'created_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'eta_minutes': 8}
         d = {'merchant': {'name': 'كافيه الاختبار', 'logo_url': None}, 'branch': 'فرع الدمام',
-             'order': {'num': o['num'], 'status': o['status'], 'created_at': o['created_at'], 'eta_minutes': 8, 'expires_at': '2027-01-01T00:00:00Z'},
+             'order': {'num': o['num'], 'invoice_number': o.get('invoice_number'), 'display_num': o.get('invoice_number') or o['num'], 'status': o['status'], 'created_at': o['created_at'], 'eta_minutes': 8, 'expires_at': '2027-01-01T00:00:00Z'},
              'review_url': state['review'], 'poll_seconds': 4}
         if o['status'] == 'delivered': d['done'] = True
         return reply(d)
@@ -148,11 +157,16 @@ with sync_playwright() as p:
     assert not page.locator('#stQueue [data-png]').is_enabled()
     assert not page.locator('#stQueue [data-copy]').is_enabled()
     page.click('#stQueue [data-x]')
-    page.fill('#stQueue [data-f="label"]', 'كيك')
-    page.click('#stQueue [data-act="create"]')
-    page.wait_for_selector('#stQueue .lq-modal .lq-label svg', timeout=8000)
-    page.click('#stQueue [data-x]')
-    page.wait_for_selector('#stQueue .lq-card .num:has-text("#2")', timeout=5000)
+    page.fill('#stQueue [data-f="invoice"]', ' inv-٠٠٤٢ ')
+    page.press('#stQueue [data-f="invoice"]', 'Enter')
+    page.wait_for_selector('#stQueue .lq-card .num:has-text("INV-0042")', timeout=5000)
+    assert state['last_create'] and state['last_create'].get('invoice_number') == 'INV-0042', state['last_create']
+    assert state['seq'] == 2, state['seq']
+    # إعادة مسح الفاتورة نفسها = إظهار الطلب الموجود لا إنشاء نسخة ثانية
+    page.fill('#stQueue [data-f="invoice"]', 'INV-0042')
+    page.press('#stQueue [data-f="invoice"]', 'Enter')
+    page.wait_for_timeout(600)
+    assert state['seq'] == 2, state['seq']
     page.screenshot(path='/tmp/ui_staff_queue.png', full_page=True)
 
     # ── صفحة الزبون ──
@@ -181,6 +195,16 @@ with sync_playwright() as p:
     page.goto(BASE + '/o/' + TOKEN)
     page.wait_for_selector('.err', timeout=8000)
     assert 'انتهت' in page.locator('.err').inner_text()
+
+    # ── باركود USB/Bluetooth دون تحديد الحقل: كتابة سريعة ثم Enter ──
+    page.goto(BASE + '/staff.html')
+    page.wait_for_selector('#stQueue .lq-wrap', timeout=15000)
+    page.wait_for_timeout(500)
+    page.evaluate("if (document.activeElement) document.activeElement.blur()")
+    page.keyboard.type('INV-0003', delay=10)
+    page.keyboard.press('Enter')
+    page.wait_for_selector('#stQueue .lq-card .num:has-text("INV-0003")', timeout=5000)
+    assert state['seq'] == 3, state['seq']
 
     print('JS_ERRORS', json.dumps(errors, ensure_ascii=False))
     real_errors = [e for e in errors if '410' not in e]

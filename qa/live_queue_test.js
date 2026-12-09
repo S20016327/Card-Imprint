@@ -57,6 +57,7 @@ const uniq = [
   r => r.token_hash && `token:${r.token_hash}`,
   r => r.client_ref && `client:${r.merchant_id}:${r.client_ref}`,
   r => `num:${r.merchant_id}:${r.order_day}:${r.num}`,
+  r => r.invoice_number && `invoice:${r.merchant_id}:${r.order_day}:${String(r.invoice_number).toUpperCase()}`,
 ];
 function checkUnique(row, ignoreId) {
   for (const other of db.service_orders) {
@@ -354,6 +355,32 @@ const call = async (method, path, opts = {}) => {
     const rows = db.service_orders.filter(o => o.client_ref === ref);
     const codes = rs.map(r => r.status).sort().join(',');
     return { status: rows.length === 1 && codes === '200,201' ? 200 : 'FAIL', body: `codes=${codes} rows=${rows.length} :: ${rs.map(r => r.body.slice(0,90)).join(' | ')}` };
+  });
+  let invoiceOrder = null, invoiceToken = null;
+  await test('باركود · فاتورة جديدة بلا صنف تُضاف للقائمة', 201, async () => {
+    const r = await call('POST', '/api/staff/queue/orders', { auth: STAFF_COOKIE, portal: 'staff', body: { invoice_number: ' inv-٠٠٤٢ ', scan: true, client_ref: crypto.randomUUID() } });
+    invoiceOrder = r.data && r.data.order;
+    invoiceToken = r.data && r.data.token;
+    const ok = r.status === 201 && r.data.created === true && invoiceOrder && invoiceOrder.invoice_number === 'INV-0042' && invoiceOrder.display_num === 'INV-0042' && invoiceOrder.label === 'فاتورة INV-0042' && /^[a-f0-9]{32}$/.test(invoiceToken || '');
+    return { status: ok ? 201 : 'FAIL', body: r.body };
+  });
+  await test('باركود · مسح الفاتورة نفسها يعرضها ولا يكررها', 200, async () => {
+    const before = db.service_orders.length;
+    const r = await call('POST', '/api/staff/queue/orders', { auth: STAFF_COOKIE, portal: 'staff', body: { invoice_number: 'INV-0042', scan: true, client_ref: crypto.randomUUID() } });
+    const after = db.service_orders.length;
+    return { status: r.status === 200 && r.data.found === true && r.data.order.id === invoiceOrder.id && before === after ? 200 : 'FAIL', body: `before=${before} after=${after} ${r.body}` };
+  });
+  await test('باركود · الإدخال اليدوي لا يسمح بتكرار الفاتورة', 409, async () => {
+    const r = await call('POST', '/api/merchant/queue/orders', { auth: MERCH_COOKIE, body: { invoice_number: 'INV-0042', label: 'طلب مكرر', client_ref: crypto.randomUUID() } });
+    return { status: r.status === 409 && r.data.order && r.data.order.id === invoiceOrder.id ? 409 : 'FAIL', body: r.body };
+  });
+  await test('باركود · رقم أطول من 64 خانة مرفوض', 400, async () => {
+    const r = await call('POST', '/api/staff/queue/orders', { auth: STAFF_COOKIE, portal: 'staff', body: { invoice_number: 'A'.repeat(65), scan: true, client_ref: crypto.randomUUID() } });
+    return { status: r.status, body: r.body };
+  });
+  await test('باركود · صفحة الزبون تعرض رقم الفاتورة', 200, async () => {
+    const r = await call('GET', '/api/public/order/' + invoiceToken);
+    return { status: r.status === 200 && r.data.order.display_num === 'INV-0042' && r.data.order.invoice_number === 'INV-0042' ? 200 : 'FAIL', body: r.body };
   });
   await test('باقة seed · 403', 403, () => call('GET', '/api/merchant/queue', { auth: SEED_COOKIE }));
   await test('انتهاء TTL · 410 + قفل كسول', 410, async () => {

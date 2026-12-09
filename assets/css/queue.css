@@ -8,6 +8,12 @@
 .lq-panel h3{margin:0 0 4px;font-size:16px;color:var(--green,#135643)}
 .lq-sub{font-size:12px;color:var(--muted,#6b7c86);line-height:1.7;margin-bottom:12px}
 .lq-form{display:grid;grid-template-columns:2fr 1fr 1fr .7fr;gap:10px;align-items:end}
+.lq-scan{border:1px dashed rgba(19,86,67,.28);background:linear-gradient(180deg,rgba(19,86,67,.045),rgba(19,86,67,.015));border-radius:14px;padding:12px;margin:0 0 12px}
+.lq-scan-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.lq-scan-row .btn{min-height:42px;white-space:nowrap}
+.lq-scan-status{font-size:11.5px;color:var(--muted,#6b7c86);font-weight:700;margin-top:7px;line-height:1.6}
+.lq-card.lq-hit{animation:lqHit 1.4s ease}
+@keyframes lqHit{0%,100%{box-shadow:0 2px 6px rgba(19,86,67,.04)}25%{box-shadow:0 0 0 4px rgba(218,173,83,.55),0 8px 24px rgba(19,86,67,.16);transform:translateY(-2px)}60%{box-shadow:0 0 0 4px rgba(218,173,83,.28),0 8px 24px rgba(19,86,67,.12)}}
 .lq-field{display:flex;flex-direction:column;gap:5px}
 .lq-field label{font-size:12px;font-weight:800;color:var(--muted,#6b7c86)}
 .lq-field input,.lq-field select{border:1px solid var(--line,#d8e2dc);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:14px;background:#fff;color:inherit;width:100%}
@@ -69,5 +75,5 @@
 .lq-display .foot{text-align:center;font-size:13px;opacity:.7;margin-top:12px}
 .lq-locked{background:var(--cream,#fbf7ee);border:1px solid #f0e3c4;border-radius:16px;padding:22px;text-align:center;line-height:2}
 @media(max-width:1000px){.lq-board{grid-template-columns:repeat(2,minmax(0,1fr))}.lq-form{grid-template-columns:1fr 1fr}.lq-stats{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:620px){.lq-board{grid-template-columns:1fr}.lq-form{grid-template-columns:1fr}.lq-settings{grid-template-columns:1fr}.lq-display .dg{grid-template-columns:1fr;overflow:auto}.lq-display .dqr{max-width:300px}.lq-display .dnum .n{font-size:34px}}
+@media(max-width:620px){.lq-board{grid-template-columns:1fr}.lq-form{grid-template-columns:1fr}.lq-scan-row{grid-template-columns:1fr}.lq-settings{grid-template-columns:1fr}.lq-display .dg{grid-template-columns:1fr;overflow:auto}.lq-display .dqr{max-width:300px}.lq-display .dnum .n{font-size:34px}}
 @media print{.lq-no-print{display:none!important}}

@@ -15,6 +15,18 @@
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); }));
   const fmtHM = iso => { try { return new Date(iso).toLocaleTimeString('ar-u-nu-latn', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
   const fmtDate = iso => { try { return new Date(iso).toLocaleDateString('ar-u-nu-latn', { day: 'numeric', month: 'short' }); } catch { return ''; } };
+  const orderDisplay = o => String(o && o.display_num != null ? o.display_num : (o && o.num != null ? o.num : ''));
+  const orderHash = o => '#' + orderDisplay(o);
+  /* نفس تطبيع الخادم: قارئ الباركود يكتب الرقم ثم Enter، ونحتفظ بالحروف والأصفار. */
+  function normInvoice(raw) {
+    let s = String(raw == null ? '' : raw);
+    try { s = s.normalize('NFKC'); } catch (e) {}
+    return s.replace(/^\](?:C1|e0|Q3|J1)/i, '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/\s+/g, ' ').trim().replace(/^#+/, '').toUpperCase();
+  }
 
   function beep() {
     try {
@@ -84,9 +96,16 @@
         </div>
         <div class="lq-panel">
           <h3>🧾 طلب جديد</h3>
-          <div class="lq-sub">أنشئ الطلب → يظهر QR للملصق فوراً. صوّره الزبون أو اطبعه؛ لا يحتاج تطبيقاً.</div>
+          <div class="lq-sub">امسح باركود الفاتورة ليظهر رقمها في قائمة البيجر، أو أدخل الطلب يدوياً ثم يظهر QR للملصق.</div>
+          <div class="lq-scan">
+            <div class="lq-scan-row">
+              <div class="lq-field"><label>رقم الطلب في الفاتورة / الباركود</label><input data-f="invoice" dir="ltr" inputmode="text" maxlength="64" placeholder="امسح الباركود أو اكتب رقم الفاتورة" autocomplete="off" autocapitalize="characters"></div>
+              <button class="btn gold" data-act="scan-add">＋ إضافة للبيجر</button>
+            </div>
+            <div class="lq-scan-status" data-scan-status>جاهز للمسح — قارئ USB/Bluetooth يعمل مباشرة دون تعريف.</div>
+          </div>
           <div class="lq-form">
-            <div class="lq-field"><label>الطلب / الصنف *</label><input data-f="label" maxlength="120" placeholder="مثال: كنافة — لاتيه"></div>
+            <div class="lq-field"><label>الطلب / الصنف (اختياري مع الفاتورة)</label><input data-f="label" maxlength="120" placeholder="مثال: كنافة — لاتيه"></div>
             <div class="lq-field"><label>الفرع</label><select data-f="branch"><option value="">—</option></select></div>
             <div class="lq-field"><label>جوال الزبون (اختياري — ربط بولاء)</label><input data-f="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx" autocomplete="off"></div>
             <div class="lq-field"><label>التحضير (دقيقة)</label><input data-f="eta" type="number" min="1" max="120" value="8" dir="ltr"></div>
@@ -159,9 +178,9 @@
       if (ACTIVE.includes(o.status)) acts.push(['qr', 'QR', 'ghost'], ['cancelled', 'إلغاء', 'ghost']);
       if (ACTIVE.includes(o.status) && o.loyalty && o.loyalty.can_stamp && !o.loyalty_stamp) acts.unshift(['loyalty-stamp', '🎫 ختم ولاء', '']);
       return `<div class="lq-card ${o.status}" data-id="${o.id}">
-        <div class="top"><span class="num">#${o.num}</span><span class="time">${fmtHM(o.created_at)}</span></div>
-        <div class="lbl">${esc(o.label || 'طلب #' + o.num)}</div>
-        <div class="meta">${o.push_ready ? '🔔 رنين مفعّل' : o.has_customer ? '🔔 زبون ولاء' : 'بدون رنين'}${o.eta_minutes ? ' · ' + o.eta_minutes + ' د' : ''}${o.cancel_reason ? '<br>السبب: ' + esc(o.cancel_reason) : ''}</div>
+        <div class="top"><span class="num">${esc(orderHash(o))}</span><span class="time">${fmtHM(o.created_at)}</span></div>
+        <div class="lbl">${esc(o.label || 'طلب ' + orderHash(o))}</div>
+        <div class="meta">${o.push_ready ? '🔔 رنين مفعّل' : o.has_customer ? '🔔 زبون ولاء' : 'بدون رنين'}${o.invoice_number ? ' · فاتورة · داخلي #' + esc(o.num) : ''}${o.eta_minutes ? ' · ' + o.eta_minutes + ' د' : ''}${o.cancel_reason ? '<br>السبب: ' + esc(o.cancel_reason) : ''}</div>
         ${loyaltyLine(o)}
         <div class="cd" data-cd="${o.id}">${countdown(o)}</div>
         <div class="acts">${acts.map(a => `<button class="btn ${a[2]}" data-do="${a[0]}" data-id="${o.id}">${a[1]}</button>`).join('')}</div>
@@ -176,7 +195,7 @@
       }
       const cancelled = today.filter(o => o.status === 'cancelled');
       $('#lqCancelled', el).innerHTML = cancelled.length
-        ? cancelled.map(o => `<div class="lq-card cancelled" style="display:inline-block;margin:4px;min-width:150px"><div class="top"><span class="num">#${o.num}</span><span class="time">${fmtHM(o.cancelled_at || o.created_at)}</span></div><div class="lbl">${esc(o.label || 'طلب')}</div><div class="meta">${esc(o.cancel_reason || 'بلا سبب')}</div></div>`).join('')
+        ? cancelled.map(o => `<div class="lq-card cancelled" style="display:inline-block;margin:4px;min-width:150px"><div class="top"><span class="num">${esc(orderHash(o))}</span><span class="time">${fmtHM(o.cancelled_at || o.created_at)}</span></div><div class="lbl">${esc(o.label || 'طلب')}</div><div class="meta">${esc(o.cancel_reason || 'بلا سبب')}</div></div>`).join('')
         : 'لا شيء';
       if (S.displayOpen) renderDisplay();
     }
@@ -250,14 +269,88 @@
       phoneLookupTimer = setTimeout(lookupPhoneLoyalty, 450);
     }
 
+    function setScanStatus(msg, kind) {
+      const box = $('[data-scan-status]', el);
+      if (!box) return;
+      box.textContent = msg;
+      box.style.color = kind === 'bad' ? '#a1221b' : (kind === 'ok' ? 'var(--green,#135643)' : '');
+    }
+    function revealOrder(id) {
+      const card = [...el.querySelectorAll('.lq-card')].find(x => x.dataset.id === String(id));
+      if (!card) return;
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      card.classList.remove('lq-hit');
+      void card.offsetWidth;
+      card.classList.add('lq-hit');
+      setTimeout(() => card.classList.remove('lq-hit'), 1800);
+    }
+    function focusInvoice() {
+      const input = $('[data-f="invoice"]', el);
+      if (!input) return;
+      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+    }
+
+    /* مسح الباركود: إن كانت الفاتورة جديدة تُضاف للقائمة، وإن كانت موجودة
+       تُعرض بطاقتها بدل تكرارها. لا نفتح نافذة QR حتى يبقى الكاشير جاهزاً للمسح التالي. */
+    async function scanInvoice() {
+      if (S.busy) return;
+      const input = $('[data-f="invoice"]', el);
+      const invoice = normInvoice(input.value);
+      if (!invoice) {
+        setScanStatus('امسح باركود الفاتورة أو اكتب رقمها ثم Enter', 'bad');
+        toastMsg('امسح باركود الفاتورة أو اكتب رقمها أولاً');
+        focusInvoice();
+        return;
+      }
+      input.value = invoice;
+      S.busy = true;
+      setScanStatus('جارٍ البحث عن الفاتورة في قائمة اليوم…');
+      try {
+        const body = {
+          invoice_number: invoice,
+          scan: true,
+          branch_id: $('[data-f="branch"]', el).value || null,
+          eta_minutes: Number($('[data-f="eta"]', el).value) || 8,
+          client_ref: uuid()
+        };
+        const r = await apiCall(S.base + '/orders', { method: 'POST', body });
+        if (r.found && r.order) {
+          await refresh();
+          revealOrder(r.order.id);
+          setScanStatus(`الفاتورة ${invoice} موجودة — ${LABELS[r.order.status] || r.order.status}`, 'ok');
+          toastMsg(`الطلب ${orderHash(r.order)} موجود مسبقاً في قائمة البيجر`, 'ok');
+          input.value = '';
+        } else if (r.token && r.order) {
+          S.last = { order: r.order, token: r.token, url: r.url };
+          saveLast();
+          await refresh();
+          revealOrder(r.order.id);
+          setScanStatus(`تمت إضافة الفاتورة ${invoice} — جاهز للمسح التالي`, 'ok');
+          toastMsg(`أُضيف طلب الفاتورة ${invoice} إلى قائمة البيجر`, 'ok');
+          input.value = '';
+        } else {
+          setScanStatus(r.note || 'لم يُنشأ طلب جديد', 'bad');
+          toastMsg(r.note || 'لم يُنشأ طلب جديد');
+        }
+      } catch (e) {
+        setScanStatus(e.message || 'تعذّر قراءة الباركود', 'bad');
+        toastMsg(e.message || 'تعذّر قراءة الباركود');
+        try { input.select(); } catch (err) {}
+      }
+      S.busy = false;
+      focusInvoice();
+    }
+
     async function createOrder() {
       if (S.busy) return;
       const label = $('[data-f="label"]', el).value.trim();
-      if (!label) return toastMsg('اكتب الطلب/الصنف أولاً');
+      const invoice = normInvoice($('[data-f="invoice"]', el).value);
+      if (!label && !invoice) return toastMsg('اكتب الطلب/الصنف أو أدخل رقم الفاتورة أولاً');
       S.busy = true;
       try {
         const body = {
           label,
+          invoice_number: invoice,
           branch_id: $('[data-f="branch"]', el).value || null,
           phone: $('[data-f="phone"]', el).value.trim(),
           eta_minutes: Number($('[data-f="eta"]', el).value) || 8,
@@ -270,10 +363,12 @@
           openLabel(S.last);
           if (r.loyalty) toastMsg(`تم ربط الطلب بعميل الولاء ${r.loyalty.first_name || ''} 🎫`, 'ok');
           else if (body.phone) toastMsg('أُنشئ الطلب — الرقم غير مسجّل في الولاء', '');
+          else if (invoice) toastMsg(`أُنشئ طلب الفاتورة ${invoice}`, 'ok');
         } else {
           toastMsg(r.note || 'الطلب مسجّل مسبقاً', 'ok');
         }
         $('[data-f="label"]', el).value = '';
+        $('[data-f="invoice"]', el).value = '';
         $('[data-f="phone"]', el).value = '';
         loyaltyPreviewDefault();
         await refresh();
@@ -360,7 +455,7 @@
         ${store ? `<div class="store">${store}</div>` : ''}
         ${branch ? `<div class="oline">${branch}</div>` : ''}
         <div class="qr">${qr}${cfg.logo ? `<div style="position:absolute;width:22%;height:22%;border-radius:12px;background:${cfg.light};display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;color:${cfg.dark};box-shadow:0 0 0 3px ${cfg.light}">ب</div>` : ''}</div>
-        ${cfg.show_num ? `<div class="onum" style="color:${cfg.dark}">#${o.num}</div>` : ''}
+        ${cfg.show_num ? `<div class="onum" style="color:${cfg.dark}">${esc(orderHash(o))}</div>` : ''}
         <div class="oline" style="color:${cfg.dark}">${esc(cfg.line || '')}</div>
         <div class="oline" style="color:${cfg.dark}">${[date, 'صالح لهذه الزيارة'].filter(Boolean).join(' · ')}</div>
       </div>`;
@@ -370,7 +465,7 @@
       const cfg = editing.cfg;
       host.innerHTML = `<div class="lq-modal-bg" data-close>
         <div class="lq-modal" onclick="event.stopPropagation()">
-          <div class="mh"><h3>🎨 ملصق طلب #${editing.order.num}</h3><button class="btn ghost" data-x>✕</button></div>
+          <div class="mh"><h3>🎨 ملصق طلب ${esc(orderHash(editing.order))}</h3><button class="btn ghost" data-x>✕</button></div>
           <div class="lq-label-preview">
             ${editing.sample ? '<div class="lq-sub" style="text-align:center;margin:0 0 8px;color:#8a5a00">معاينة تصميم فقط — أنشئ طلباً لتفعيل الطباعة والتنزيل</div>' : ''}
             <div data-preview style="position:relative"></div>
@@ -438,7 +533,7 @@
       const w = window.open('', '_blank', 'width=480,height=720');
       if (!w) return toastMsg('اسمح بالنوافذ المنبثقة للطباعة');
       const mm = cfg.size * 10;
-      const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ملصق #${last.order.num}</title>
+      const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ملصق ${esc(orderHash(last.order))}</title>
         <style>@page{margin:8mm}body{margin:0;font-family:Cairo,Tajawal,Arial,sans-serif;display:flex;justify-content:center}.lq-label{width:${mm}mm;min-height:${mm}mm;padding:6mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3mm;text-align:center}.qr{position:relative;width:${mm - 14}mm;height:${mm - 14}mm}.qr svg{width:100%;height:100%;display:block}.store{font-weight:900;font-size:6mm}.onum{font-weight:900;font-size:11mm;direction:ltr}.oline{font-size:3.6mm;line-height:1.7}@media print{.noprint{display:none}}</style></head>
         <body>${labelHtml(cfg, last, true)}<script>window.onload=function(){setTimeout(function(){window.print();},120);};</script></body></html>`;
       w.document.open(); w.document.write(html); w.document.close();
@@ -452,7 +547,7 @@
         const lines = [];
         if (cfg.show_store) lines.push({ t: S.merchant.name || '', s: 44, b: true });
         if (cfg.show_branch && S.branches.length) { const bn = (S.branches.find(b => b.id === last.order.branch_id) || {}).name; if (bn) lines.push({ t: bn, s: 30 }); }
-        if (cfg.show_num) lines.push({ t: '#' + last.order.num, s: 74, b: true });
+        if (cfg.show_num) lines.push({ t: orderHash(last.order), s: 74, b: true });
         if (cfg.line) lines.push({ t: cfg.line, s: 28 });
         lines.push({ t: 'صالح لهذه الزيارة', s: 24 });
         const H = pad * 2 + qrSize + 40 + lines.reduce((a, l) => a + l.s + 26, 0);
@@ -475,7 +570,7 @@
         }
         canvas.toBlob(b => {
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(b); a.download = `طلب-${last.order.num}-QR.png`; a.click();
+          a.href = URL.createObjectURL(b); a.download = `طلب-${orderDisplay(last.order).replace(/[\\/:*?"<>|]/g, '-')}-QR.png`; a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         }, 'image/png');
       };
@@ -508,11 +603,11 @@
         if (cur) last.order = { ...last.order, ...cur };
       }
       if (last && last.url && last.order && ACTIVE.includes(last.order.status)) {
-        qrBox.innerHTML = `<div style="width:100%"><div style="text-align:center;color:#135643;font-weight:900;font-size:20px;margin-bottom:8px">طلب #${last.order.num}</div><div style="width:100%;aspect-ratio:1">${qrSvg(last.url, { dark: S.settings.dark, light: S.settings.light, ec: S.settings.logo ? 'H' : 'M' })}</div></div>`;
+        qrBox.innerHTML = `<div style="width:100%"><div style="text-align:center;color:#135643;font-weight:900;font-size:20px;margin-bottom:8px">طلب ${esc(orderHash(last.order))}</div><div style="width:100%;aspect-ratio:1">${qrSvg(last.url, { dark: S.settings.dark, light: S.settings.light, ec: S.settings.logo ? 'H' : 'M' })}</div></div>`;
       } else {
         qrBox.innerHTML = `<div style="text-align:center;color:#135643"><div style="font-size:54px">🧾</div><div style="font-weight:900;font-size:22px">أنشئ طلباً لإظهار QR</div><div style="font-size:14px;opacity:.7;margin-top:8px">أو اضغط «QR» على أي طلب نشط</div></div>`;
       }
-      nums.innerHTML = active.length ? active.map(o => `<div class="dnum ${o.status === 'ready' ? 'ready' : ''}"><div class="n">#${o.num}</div><div class="s">${LABELS[o.status]}${o.status === 'ready' ? ' · تفضّل بالاستلام' : ''}</div></div>`).join('') : '<div class="dnum"><div class="s" style="font-size:18px">لا طلبات نشطة الآن</div></div>';
+      nums.innerHTML = active.length ? active.map(o => `<div class="dnum ${o.status === 'ready' ? 'ready' : ''}"><div class="n">${esc(orderHash(o))}</div><div class="s">${LABELS[o.status]}${o.status === 'ready' ? ' · تفضّل بالاستلام' : ''}</div></div>`).join('') : '<div class="dnum"><div class="s" style="font-size:18px">لا طلبات نشطة الآن</div></div>';
     }
 
     /* ---------- الأحداث ---------- */
@@ -522,6 +617,7 @@
       const btn = e.target.closest('[data-act],[data-do]');
       if (!btn) return;
       if (btn.dataset.act === 'create') return createOrder();
+      if (btn.dataset.act === 'scan-add') return scanInvoice();
       if (btn.dataset.act === 'refresh') return refresh();
       if (btn.dataset.act === 'display') return toggleDisplay();
       if (btn.dataset.act === 'design') return openLabel(S.last);
@@ -541,21 +637,60 @@
       if (act === 'loyalty-stamp') return stampLoyalty(id);
       if (id && act) setStatus(id, act);
     });
-    el.addEventListener('input', e => { if (e.target.matches('[data-f="phone"]')) scheduleLoyaltyLookup(); });
+    el.addEventListener('input', e => {
+      if (e.target.matches('[data-f="phone"]')) scheduleLoyaltyLookup();
+      if (e.target.matches('[data-f="invoice"]') && e.target.value.trim()) setScanStatus('اضغط Enter أو «إضافة للبيجر»');
+    });
     el.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && e.target.matches('[data-f="label"]')) createOrder();
+      if (e.key === 'Enter' && e.target.matches('[data-f="invoice"]')) { e.preventDefault(); scanInvoice(); return; }
+      if (e.key === 'Enter' && e.target.matches('[data-f="label"]')) { e.preventDefault(); createOrder(); return; }
       if (e.key === 'Enter' && e.target.matches('[data-f="phone"]')) { e.preventDefault(); lookupPhoneLoyalty(); }
     });
 
+    /* قارئ الباركود USB/Bluetooth يرسل الحروف بسرعة ثم Enter. نلتقطه حتى لو لم
+       يكن حقل الفاتورةfocused، دون اعتراض الكتابة العادية داخل الحقول. */
+    let wedge = { buf: '', first: 0, last: 0 };
+    function globalBarcodeKey(e) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || S.busy || S.locked) return;
+      if (editing || S.displayOpen || el.offsetParent === null) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || (t.matches && t.matches('input,textarea,select')))) return;
+      const now = Date.now();
+      if (e.key === 'Enter') {
+        if (wedge.buf.length >= 3 && now - wedge.first < 3000 && now - wedge.last < 300) {
+          const invoice = normInvoice(wedge.buf);
+          wedge.buf = '';
+          if (invoice) {
+            e.preventDefault();
+            e.stopPropagation();
+            $('[data-f="invoice"]', el).value = invoice;
+            scanInvoice();
+          }
+        } else wedge.buf = '';
+        return;
+      }
+      if (!e.key || e.key.length !== 1) return;
+      if (!wedge.buf || now - wedge.last > 180) { wedge.buf = e.key; wedge.first = now; }
+      else wedge.buf += e.key;
+      wedge.last = now;
+      if (wedge.buf.length > 256) wedge.buf = wedge.buf.slice(-256);
+    }
+    document.addEventListener('keydown', globalBarcodeKey, true);
+
     S.refresh = refresh;
+    S.scanInvoice = scanInvoice;
     S.toggleDisplay = toggleDisplay;
-    S.destroy = () => { clearInterval(S.timer); clearInterval(S.clock); };
+    S.destroy = () => {
+      clearInterval(S.timer); clearInterval(S.clock);
+      document.removeEventListener('keydown', globalBarcodeKey, true);
+    };
     (async () => {
       await loadSettings();
       if (S.locked) return;
       await refresh();
       /* ?display=1 أو #queue?display=1: شاشة ثانية جاهزة مباشرة بجلسة التاجر/الكاشير. */
       if (DISPLAY_REQUESTED) toggleDisplay(true);
+      if (S.role === 'staff' || /^#queue/.test(location.hash)) setTimeout(focusInvoice, 250);
       S.timer = setInterval(() => { if (!document.hidden && el.offsetParent !== null) refresh(); }, 4000);
       S.clock = setInterval(tick, 1000);
     })();
