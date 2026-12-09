@@ -342,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v82.3';
+const APP_VERSION = 'v82.4';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -2579,7 +2579,7 @@ function lqOrderOut(r, extra = {}) {
     created_at: r.created_at, ready_at: r.ready_at || null,
     delivered_at: r.delivered_at || null, cancelled_at: r.cancelled_at || null,
     cancel_reason: r.cancel_reason || null, expires_at: r.expires_at,
-    has_customer: !!r.customer_id, ...extra
+    has_customer: !!r.customer_id, push_ready: extra.push_ready === true, ...extra
   };
 }
 async function lqAudit(actor, action, mid, id, details) {
@@ -2654,7 +2654,13 @@ async function lqList(res, { mid, u }) {
     delivered: today.filter(r => r.status === 'delivered').length,
     avg_wait_min: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : 0
   };
-  return json(res, 200, { rows: (rows || []).map(r => lqOrderOut(r)), stats, day });
+  /* إظهار «رنين مفعّل» للطلبات المرتبطة بجهاز زبون فعلاً (لا بمجرد إدخال رقم جوال). */
+  const pushReady = new Set();
+  try {
+    const subs = await one(`push_subscriptions?merchant_id=eq.${mid}&active=is.true&order_id=not.is.null&select=order_id`);
+    for (const s of subs || []) if (s.order_id) pushReady.add(s.order_id);
+  } catch { /* لا تكسر اللوحة لو تعذّر استعلام الاشتراكات */ }
+  return json(res, 200, { rows: (rows || []).map(r => lqOrderOut(r, { push_ready: pushReady.has(r.id) })), stats, day });
 }
 
 async function lqSetStatus(req, res, { mid, actor, id, to, reason }) {

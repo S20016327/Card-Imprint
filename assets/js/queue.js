@@ -88,9 +88,10 @@
           <div class="lq-form">
             <div class="lq-field"><label>الطلب / الصنف *</label><input data-f="label" maxlength="120" placeholder="مثال: كنافة — لاتيه"></div>
             <div class="lq-field"><label>الفرع</label><select data-f="branch"><option value="">—</option></select></div>
-            <div class="lq-field"><label>جوال الزبون (للتنبيه)</label><input data-f="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></div>
+            <div class="lq-field"><label>جوال الزبون (اختياري — ربط بولاء)</label><input data-f="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></div>
             <div class="lq-field"><label>التحضير (دقيقة)</label><input data-f="eta" type="number" min="1" max="120" value="8" dir="ltr"></div>
           </div>
+          <div class="lq-sub" style="margin:8px 0 0">تنبيه الجاهزية لا يُرسل SMS؛ يفعّله الزبون من صفحة الـQR التي يفتحها.</div>
           <div class="lq-chips">
             ${['كنافة', 'قهوة مختصة', 'V60', 'كيك', 'مشروب بارد'].map(x => `<button class="lq-chip" data-chip="${esc(x)}">${esc(x)}</button>`).join('')}
             <button class="btn gold" data-act="create" style="margin-inline-start:auto">＋ إنشاء الطلب وإظهار QR</button>
@@ -145,7 +146,7 @@
       return `<div class="lq-card ${o.status}" data-id="${o.id}">
         <div class="top"><span class="num">#${o.num}</span><span class="time">${fmtHM(o.created_at)}</span></div>
         <div class="lbl">${esc(o.label || 'طلب #' + o.num)}</div>
-        <div class="meta">${o.has_customer ? '🔔 جهاز مرتبط' : 'بدون تنبيه'}${o.eta_minutes ? ' · ' + o.eta_minutes + ' د' : ''}${o.cancel_reason ? '<br>السبب: ' + esc(o.cancel_reason) : ''}</div>
+        <div class="meta">${o.push_ready ? '🔔 رنين مفعّل' : o.has_customer ? '🔔 زبون ولاء' : 'بدون رنين'}${o.eta_minutes ? ' · ' + o.eta_minutes + ' د' : ''}${o.cancel_reason ? '<br>السبب: ' + esc(o.cancel_reason) : ''}</div>
         <div class="cd" data-cd="${o.id}">${countdown(o)}</div>
         <div class="acts">${acts.map(a => `<button class="btn ${a[2]}" data-do="${a[0]}" data-id="${o.id}">${a[1]}</button>`).join('')}</div>
       </div>`;

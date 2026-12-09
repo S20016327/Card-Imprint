@@ -241,6 +241,11 @@ const call = async (method, path, opts = {}) => {
     const ok = r.status === 200 && r.data.ok === true && row && row.order_id === created1.id && row.order_only === true && row.active === true && !row.token_hash;
     return { status: ok ? 200 : 'FAIL', body: r.body };
   });
+  await test('رنين · اللوحة تعرض تفعيل الجهاز فعلاً', 200, async () => {
+    const r = await call('GET', '/api/merchant/queue', { auth: MERCH_COOKIE });
+    const row = r.data && (r.data.rows || []).find(x => x.id === created1.id);
+    return { status: r.status === 200 && row && row.push_ready === true ? 200 : 'FAIL', body: r.body };
+  });
   await test('رنين · الاشتراك يحتاج CSRF', 403, async () => {
     const sub = { endpoint: 'https://push.example/order-device-2', keys: { p256dh: 'C'.repeat(87), auth: 'D'.repeat(22) } };
     const r = await call('POST', '/api/public/order/' + token1 + '/push/subscribe', { body: { subscription: sub }, noCsrf: true });

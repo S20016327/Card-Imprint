@@ -25,11 +25,13 @@
 | GET | `/api/public/order/:token` | عام (توكن) |
 | POST | `/api/public/order/:token/delivered` | عام (توكن + CSRF header) |
 | POST | `/api/public/order/:token/notify` | عام (توكن) |
+| GET | `/api/public/order/:token/push/config` | عام (توكن) — مفتاح VAPID العام |
+| POST | `/api/public/order/:token/push/subscribe` | عام (توكن + CSRF) — ربط جهاز الزبون بالطلب |
 
 ## الاختبار
 ```bash
 node qa/v80_full_test.js      # 23/23 — لا تراجع
-node qa/live_queue_test.js    # 34/34 — الطابور كاملاً + تزامن idempotency + حواف الأمان
+node qa/live_queue_test.js    # 40/40 — الطابور كاملاً + تزامن idempotency + حواف الأمان
 # واجهة المتصفح (يتطلب Playwright + خادماً ثابتاً في جذر المستودع):
 python3 -m http.server 8908 --bind 0.0.0.0 &   # أو أي خادم ثابت
 python3 qa/live_queue_ui_test.py               # تاجر/كاشير/زبون + QR + عرض + تصميم + 410

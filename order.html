@@ -159,7 +159,7 @@ hidden{display:none!important}
     if (state.pushReady) return '<div class="hint">🔔 رنين هذا الجهاز مفعّل لهذا الطلب.</div>';
     if (pushSupported() && Notification.permission === 'denied') return '<div class="hint">الإشعارات محظورة في هذا المتصفح — اسمح بها من إعدادات الموقع ثم أعد المحاولة.</div>';
     if (pushSupported()) return '<button class="btn gold" id="pushBtn">🔔 فعّل رنين هذا الطلب</button>';
-    return '<div class="hint">هذا المتصفح لا يدعم رنين الخلفية — اترك الصفحة مفتوحة.</div>';
+    return '<div class="hint">هذا المتصفح لا يدعم رنين الخلفية — اترك الصفحة مفتوحة والمس الشاشة مرة واحدة لتفعيل الصوت.</div>';
   }
   function render(d){
     header(d);
@@ -195,7 +195,7 @@ hidden{display:none!important}
       actions += state.pushReady ? pushBlock() : '<div class="actions">' + pushBlock() + '</div>';
     } else {
       actions = '<div class="actions">' + pushBlock() + '</div>' +
-        '<div class="hint">اترك الصفحة مفتوحة — سترنّ عند الجاهزية.<br>ولتصلك بعد إغلاقها، فعّل رنين الطلب.</div>';
+        '<div class="hint">لرنين فوري والصفحة مفتوحة: المس الشاشة مرة واحدة.<br>وليصلك التنبيه بعد إغلاقها، اضغط «فعّل رنين هذا الطلب».</div>';
     }
     shell('<div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' + pill + stepHtml(status) + countdown(d) + actions +
       '<div class="hint">🔒 هذه الصفحة تعرض رقم طلبك وحالته فقط — لا اسمك ولا جوالك ولا مشترياتك.</div>');
@@ -203,8 +203,9 @@ hidden{display:none!important}
     if ($('ringBtn')) $('ringBtn').onclick = ring;
     if ($('pushBtn')) $('pushBtn').onclick = enableOrderPush;
     if (state.lastStatus && state.lastStatus !== 'ready' && status === 'ready') {
-      /* إن لم يكن Web Push مفعّلاً نحاول الرنين المحلي؛ المتصفح قد يتطلب لمسة سابقة. */
-      if (!state.pushReady) buzz();
+      /* الرنين المحلي مهم حتى مع Web Push: بعض الجوالات تكتم إشعار المتصفح وهو في المقدمة.
+         buzz() يعمل فقط بعد لمسة سابقة بسبب قواعد autoplay؛ وإشعار النظام يصل دائماً عبر SW. */
+      if (!document.hidden) buzz();
     }
     state.lastStatus = status;
     if (state.timer) clearTimeout(state.timer);
