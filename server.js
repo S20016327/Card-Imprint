@@ -342,7 +342,8 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v82.4';
+const APP_VERSION = 'v82.5';
+const ORDER_READY_VIBRATE = Array.from({ length: 8 }, () => [450, 250, 450, 250, 450, 250, 450, 1250]).flat();
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -2805,7 +2806,7 @@ async function lqNotifyOrder(o) {
     title: 'طلبك جاهز 🔔',
     body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`,
     tag: 'order-ready-' + o.id,
-    vibrate: [220, 90, 220, 90, 360]
+    vibrate: ORDER_READY_VIBRATE
   };
   let r = await pushToOrder(o.id, payload);
   /* توافق مع الزبون المسجّل مسبقًا في تطبيق الولاء: لا نكرر الإرسال إذا نجح رنين الطلب. */

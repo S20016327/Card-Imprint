@@ -70,7 +70,9 @@ hidden{display:none!important}
   'use strict';
   var TOKEN = (location.pathname.match(/^\/o\/([a-f0-9]{32})/) || [])[1];
   var API = '/api/public/order/' + TOKEN;
-  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false, pushReady:false, pushBusy:false, audio:null, swReg:null };
+  var RING_SRC = '/assets/audio/order-ready-v4.mp3';
+  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false, pushReady:false, pushBusy:false, audio:null, swReg:null,
+    ringBuffer:null, ringLoading:false, ringAudio:null, ringSource:null, ringTimer:null, ringing:false, ringBlocked:false, ringed:false, userActivated:false };
   var $ = function(id){ return document.getElementById(id); };
   var AR = function(n){ return Number(n).toLocaleString('ar-EG'); };
   var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
@@ -96,18 +98,60 @@ hidden{display:none!important}
     if (state.swReg) return Promise.resolve(state.swReg);
     return navigator.serviceWorker.register('/sw.js', { scope:'/' }).then(function(r){ state.swReg = r; return r; });
   }
-  /* المتصفحات تمنع الصوت قبل أول لمسة؛ نهيّئ AudioContext من لمسة المستخدم ثم نعيد استخدامه. */
+  /* المتصفحات تمنع الصوت قبل أول لمسة. نهيّئ Web Audio ونحمّل النغمة التي اختارها
+     التاجر مسبقاً، ثم نشغّل الملف نفسه (لا صفارة قصيرة) عندما يصبح الطلب جاهزاً. */
   function ensureAudio(){
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
+      /* إنشاء AudioContext قبل أي لمسة يولّد تحذيراً وقد يبقى معلّقاً؛ نؤجله للمسة. */
+      if (!state.audio && !state.userActivated) return null;
       if (!state.audio) state.audio = new Ctx();
-      if (state.audio.state === 'suspended') state.audio.resume();
+      if (state.audio.state === 'suspended') {
+        var resuming = state.audio.resume();
+        if (resuming && resuming.catch) resuming.catch(function(){});
+      }
       return state.audio;
     } catch(e){ return null; }
   }
-  document.addEventListener('pointerdown', ensureAudio, { passive:true });
-  document.addEventListener('keydown', ensureAudio);
+  function primeAudio(fromGesture){
+    if (fromGesture) state.userActivated = true;
+    var ctx = ensureAudio();
+    if (!state.ringAudio) {
+      try {
+        var a = new Audio();
+        a.preload = 'auto';
+        a.src = RING_SRC;
+        state.ringAudio = a;
+        a.load();
+      } catch(e){}
+    }
+    /* Safari يحتاج تشغيلًا صامتًا داخل لمسة المستخدم قبل السماح بالرنين لاحقاً. */
+    if (fromGesture && state.ringAudio && state.ringAudio.paused && !state.ringing) {
+      try {
+        var unlockAudio = state.ringAudio;
+        unlockAudio.muted = true;
+        var unlocking = unlockAudio.play();
+        if (unlocking && unlocking.then) unlocking.then(function(){
+          unlockAudio.muted = false;
+          if (!state.ringing) { unlockAudio.pause(); try { unlockAudio.currentTime = 0; } catch(e){} }
+        }).catch(function(){ unlockAudio.muted = false; });
+      } catch(e){ try { state.ringAudio.muted = false; } catch(_){} }
+    }
+    if (!ctx || state.ringBuffer || state.ringLoading) return;
+    state.ringLoading = true;
+    fetch(RING_SRC, { credentials:'same-origin' }).then(function(r){
+      if (!r.ok) throw new Error('ring_fetch');
+      return r.arrayBuffer();
+    }).then(function(buf){
+      return new Promise(function(resolve, reject){ ctx.decodeAudioData(buf, resolve, reject); });
+    }).then(function(decoded){
+      state.ringBuffer = decoded;
+      state.ringLoading = false;
+    }).catch(function(){ state.ringLoading = false; });
+  }
+  document.addEventListener('pointerdown', function(){ primeAudio(true); }, { passive:true });
+  document.addEventListener('keydown', function(){ primeAudio(true); });
   function buzz(){
     try { if (navigator.vibrate) navigator.vibrate([220,90,220,90,360]); } catch(e){}
     try {
@@ -123,6 +167,81 @@ hidden{display:none!important}
         o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+0.22);
       });
     } catch(e){}
+  }
+  function longVibrate(){
+    try {
+      if (!navigator.vibrate) return;
+      var pattern = [];
+      for (var i=0;i<8;i++) pattern.push(450,250,450,250,450,250,450,1250);
+      navigator.vibrate(pattern);
+    } catch(e){}
+  }
+  function finishOrderRing(){
+    state.ringing = false;
+    state.ringSource = null;
+    state.ringTimer = null;
+    try { if (state.userActivated && navigator.vibrate) navigator.vibrate(0); } catch(e){}
+    if (state.data && !state.stopped) render(state.data);
+  }
+  function stopOrderRing(update){
+    state.ringing = false;
+    state.ringBlocked = false;
+    if (state.ringTimer) { clearTimeout(state.ringTimer); state.ringTimer = null; }
+    if (state.ringSource) {
+      try { state.ringSource.onended = null; state.ringSource.stop(); } catch(e){}
+      try { state.ringSource.disconnect(); } catch(e){}
+      state.ringSource = null;
+    }
+    if (state.ringAudio) {
+      try { state.ringAudio.onended = null; state.ringAudio.pause(); state.ringAudio.currentTime = 0; } catch(e){}
+    }
+    try { if (state.userActivated && navigator.vibrate) navigator.vibrate(0); } catch(e){}
+    if (update && state.data && !state.stopped) render(state.data);
+  }
+  function startOrderRing(force){
+    if (document.hidden || state.stopped) return;
+    if (state.ringing && !force) return;
+    stopOrderRing(false);
+    state.ringing = true;
+    state.ringBlocked = false;
+    if (state.data) render(state.data);
+    if (state.userActivated) longVibrate();
+    var ctx = ensureAudio();
+    if (ctx && ctx.state === 'running' && state.ringBuffer) {
+      try {
+        var src = ctx.createBufferSource();
+        var gain = ctx.createGain();
+        src.buffer = state.ringBuffer;
+        gain.gain.value = 1;
+        src.connect(gain); gain.connect(ctx.destination);
+        state.ringSource = src;
+        src.onended = function(){ if (state.ringSource === src) finishOrderRing(); };
+        src.start(0);
+        state.ringTimer = setTimeout(function(){ if (state.ringing) stopOrderRing(true); },
+          Math.ceil(state.ringBuffer.duration*1000) + 500);
+        return;
+      } catch(e){ state.ringSource = null; }
+    }
+    /* بديل HTMLAudio للأجهزة التي لم تجهز Web Audio بعد. */
+    try {
+      var a = state.ringAudio || new Audio();
+      if (!state.ringAudio) { a.preload = 'auto'; a.src = RING_SRC; state.ringAudio = a; }
+      a.muted = false; a.volume = 1; a.loop = false;
+      try { a.currentTime = 0; } catch(e){}
+      a.onended = function(){ finishOrderRing(); };
+      var playing = a.play();
+      if (playing && playing.catch) playing.catch(function(){
+        state.ringing = false;
+        state.ringBlocked = true;
+        try { if (state.userActivated && navigator.vibrate) navigator.vibrate(0); } catch(e){}
+        if (state.data && !state.stopped) render(state.data);
+      });
+      state.ringTimer = setTimeout(function(){ if (state.ringing) stopOrderRing(true); }, 32000);
+    } catch(e){
+      state.ringing = false;
+      state.ringBlocked = true;
+      if (state.data && !state.stopped) render(state.data);
+    }
   }
   function shell(inner){ $('body').innerHTML = inner; }
   function header(d){
@@ -165,6 +284,7 @@ hidden{display:none!important}
     header(d);
     var o = d.order || {};
     if (d.done){
+      stopOrderRing(false);
       document.title = 'تم التسليم · بصمة إبداع';
       var review = d.review_url ? '<a class="btn review" style="text-decoration:none;display:block" href="'+esc(d.review_url)+'" target="_blank" rel="noopener">⭐ قيّمنا على Google</a>' : '';
       shell('<div class="bigicon">✅</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
@@ -176,6 +296,7 @@ hidden{display:none!important}
       return;
     }
     if (d.cancelled){
+      stopOrderRing(false);
       document.title = 'أُلغي الطلب · بصمة إبداع';
       shell('<div class="bigicon">↩️</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
         '<div class="pill cancel">أُلغي الطلب</div>' +
@@ -190,7 +311,9 @@ hidden{display:none!important}
                '<div class="pill">🧾 وصل للمتجر</div>';
     var actions = '';
     if (status === 'ready') {
-      actions = '<div class="actions"><button class="btn primary" id="gotBtn">استلمت طلبي ✓</button>' +
+      var ringControl = state.ringing ? '<button class="btn gold" id="stopRingBtn">🔕 إيقاف الرنين</button>' :
+        (state.ringBlocked ? '<button class="btn gold" id="localRingBtn">🔔 شغّل نغمة الطلب</button>' : '');
+      actions = '<div class="actions"><button class="btn primary" id="gotBtn">استلمت طلبي ✓</button>' + ringControl +
         (state.pushReady ? '<button class="btn ghost" id="ringBtn">🔔 أعد إرسال الرنين</button>' : '') + '</div>';
       actions += state.pushReady ? pushBlock() : '<div class="actions">' + pushBlock() + '</div>';
     } else {
@@ -202,10 +325,11 @@ hidden{display:none!important}
     if ($('gotBtn')) $('gotBtn').onclick = confirmDelivered;
     if ($('ringBtn')) $('ringBtn').onclick = ring;
     if ($('pushBtn')) $('pushBtn').onclick = enableOrderPush;
-    if (state.lastStatus && state.lastStatus !== 'ready' && status === 'ready') {
-      /* الرنين المحلي مهم حتى مع Web Push: بعض الجوالات تكتم إشعار المتصفح وهو في المقدمة.
-         buzz() يعمل فقط بعد لمسة سابقة بسبب قواعد autoplay؛ وإشعار النظام يصل دائماً عبر SW. */
-      if (!document.hidden) buzz();
+    if ($('stopRingBtn')) $('stopRingBtn').onclick = function(){ stopOrderRing(true); };
+    if ($('localRingBtn')) $('localRingBtn').onclick = function(){ startOrderRing(true); };
+    if (status === 'ready' && !state.ringed && !document.hidden) {
+      state.ringed = true;
+      startOrderRing(false);
     }
     state.lastStatus = status;
     if (state.timer) clearTimeout(state.timer);
@@ -213,6 +337,7 @@ hidden{display:none!important}
   }
   function enableOrderPush(){
     if (state.pushBusy) return;
+    primeAudio(true);
     state.pushBusy = true;
     var btn = $('pushBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التفعيل…'; }
@@ -263,6 +388,7 @@ hidden{display:none!important}
     api(API + '/delivered', { method:'POST', body:{} }).then(function(r){
       state.busy = false;
       if (r.ok) {
+        stopOrderRing(false);
         var cur = state.data || {};
         state.data = { merchant: cur.merchant, branch: cur.branch, order: cur.order, done: true, review_url: r.data.review_url };
         render(state.data);
@@ -273,16 +399,18 @@ hidden{display:none!important}
   }
   function ring(){
     if (state.busy) return;
+    primeAudio(true);
     state.busy = true; if ($('ringBtn')) $('ringBtn').disabled = true;
     api(API + '/notify', { method:'POST', body:{} }).then(function(r){
       state.busy = false; if ($('ringBtn')) $('ringBtn').disabled = false;
       if (r.ok) {
         alert((r.data && r.data.note) || (r.data.sent ? 'تم إرسال الرنين 🔔' : 'لم يُرسل الرنين'));
+        if (!document.hidden) startOrderRing(true);
       }
       else alert((r.data && r.data.error) || 'تعذّر إرسال الرنين');
     }).catch(function(){ state.busy=false; if ($('ringBtn')) $('ringBtn').disabled=false; alert('تعذّر الاتصال — حاول مجدداً'); });
   }
-  function stop(){ state.stopped = true; if (state.timer) clearTimeout(state.timer); }
+  function stop(){ state.stopped = true; stopOrderRing(false); if (state.timer) clearTimeout(state.timer); }
   function showFatal(msg){
     header(state.data);
     shell('<div class="bigicon">🔒</div><div class="err">'+esc(msg)+'</div><div class="hint">إن كان طلبك لا يزال قائماً فاطلب من المتجر رابطاً جديداً.</div>');
@@ -300,7 +428,17 @@ hidden{display:none!important}
       state.timer = setTimeout(load, 6000);
     });
   }
-  document.addEventListener('visibilitychange', function(){ if (!document.hidden && !state.stopped) load(); });
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) stopOrderRing(false);
+    else if (!state.stopped) load();
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function(e){
+      var d = e.data || {};
+      if (d.type === 'order:status-check' && !state.stopped) load();
+      if (d.type === 'push:resubscribe') syncExistingPush();
+    });
+  }
   load();
   syncExistingPush();
 })();
