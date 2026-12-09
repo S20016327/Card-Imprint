@@ -71,7 +71,7 @@ hidden{display:none!important}
   var TOKEN = (location.pathname.match(/^\/o\/([a-f0-9]{32})/) || [])[1];
   var API = '/api/public/order/' + TOKEN;
   var RING_SRC = '/assets/audio/order-ready-v4.mp3';
-  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false, pushReady:false, pushBusy:false, audio:null, swReg:null,
+  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false, pushReady:false, pushBusy:false, audio:null, swReg:null, swReady:null,
     ringBuffer:null, ringLoading:false, ringAudio:null, ringSource:null, ringTimer:null, ringing:false, ringBlocked:false, ringed:false, userActivated:false };
   var $ = function(id){ return document.getElementById(id); };
   var AR = function(n){ return Number(n).toLocaleString('ar-EG'); };
@@ -94,9 +94,56 @@ hidden{display:none!important}
     for (var i=0;i<raw.length;i++) out[i] = raw.charCodeAt(i);
     return out;
   }
+  function waitForActiveWorker(reg){
+    return new Promise(function(resolve, reject){
+      var settled = false;
+      var timer = setTimeout(function(){
+        if (settled) return;
+        settled = true;
+        reject(new Error('تأخّر تفعيل رنين المتصفح — أعد المحاولة بعد لحظات.'));
+      }, 15000);
+      function done(){
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(reg);
+      }
+      function fail(){
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('تعذّر تفعيل رنين المتصفح — حدّث الصفحة وحاول مجدداً.'));
+      }
+      function watch(w){
+        if (!w) return;
+        if (w.state === 'activated') return done();
+        if (w.state === 'redundant') return fail();
+        w.addEventListener('statechange', function(){
+          if (w.state === 'activated') done();
+          else if (w.state === 'redundant') fail();
+        });
+      }
+      if (reg.active && reg.active.state === 'activated') return done();
+      watch(reg.installing);
+      watch(reg.waiting);
+      watch(reg.active);
+      reg.addEventListener('updatefound', function(){ watch(reg.installing); });
+    });
+  }
   function swRegister(){
-    if (state.swReg) return Promise.resolve(state.swReg);
-    return navigator.serviceWorker.register('/sw.js', { scope:'/' }).then(function(r){ state.swReg = r; return r; });
+    if (state.swReg && state.swReg.active && state.swReg.active.state === 'activated') return Promise.resolve(state.swReg);
+    if (state.swReady) return state.swReady;
+    state.swReady = navigator.serviceWorker.register('/sw.js', { scope:'/' }).then(function(reg){
+      state.swReg = reg;
+      return waitForActiveWorker(reg);
+    }).then(function(reg){
+      state.swReg = reg;
+      return reg;
+    }).catch(function(e){
+      state.swReady = null;
+      throw e;
+    });
+    return state.swReady;
   }
   /* المتصفحات تمنع الصوت قبل أول لمسة. نهيّئ Web Audio ونحمّل النغمة التي اختارها
      التاجر مسبقاً، ثم نشغّل الملف نفسه (لا صفارة قصيرة) عندما يصبح الطلب جاهزاً. */
