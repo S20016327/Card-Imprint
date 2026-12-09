@@ -11,6 +11,7 @@ const SEED_MERCH = 'ffffffff-6666-4666-8666-666666666666';
 const SEED_ACC = '99999999-7777-4777-8777-777777777777';
 const BRANCH_ID = 'cccccccc-3333-4333-8333-333333333333';
 const CUST_ID = 'c1c1c1c1-1111-4111-8111-111111111111';
+const CARD_ID = 'c2c2c2c2-2222-4222-8222-222222222222';
 const NOW = new Date().toISOString();
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const lqHash = t => sha('live-queue:' + t);
@@ -38,6 +39,16 @@ const db = {
 };
 /* جداول حقيقية أخرى قد يلمسها التقرير اليومي — فارغة حتى تمر صرامة 42P01 */
 for (const t of ["account_events", "analytics_events", "bank_accounts", "birthday_gifts", "campaign_deliveries", "campaigns", "card_links", "card_poster_requests", "challenge_members", "challenges", "circle_events", "customer_directory", "customer_item_counts", "customer_otps", "customer_wallet", "daily_reports", "deletion_requests", "discount_codes", "email_daily", "email_sends", "flash_claims", "gift_stamps", "loyalty_programs", "merchant_api_keys", "merchant_offers", "merchant_reports", "merchant_signups", "merchant_stats", "merchant_welcome", "otp_throttle", "paylink_requests", "payment_links", "payment_requests", "pos_connections", "pos_orders", "promo_banners", "provider_alerts", "publish_events", "publish_jobs", "redemptions", "referrals", "reward_items", "reward_redemptions", "self_checks", "site_promos", "social_accounts", "stamps", "subscription_reminders", "support_tickets", "ticket_messages", "ticket_templates", "wallet_cards"]) if (!(t in db)) db[t] = [];
+/* عميل ولاء بكرت نشط — لاختبار ربط الطابور وختم الزيارة دون تكرار. */
+db.customer_directory = [{
+  id: CUST_ID, merchant_id: MERCH_ID, first_name: 'سارة', phone: '+966555555555', email: null,
+  status: 'active', tier: 'فضية', card_id: CARD_ID, card_status: 'active', stamps_count: 2,
+  stamps_required: 8, lifetime_stamps: 2, reward_text: 'قهوة مجانية', origin_branch_id: BRANCH_ID
+}];
+db.wallet_cards = [{
+  id: CARD_ID, merchant_id: MERCH_ID, customer_id: CUST_ID, program_id: 'p1p1p1p1-1111-4111-8111-111111111111',
+  origin_branch_id: BRANCH_ID, stamps_count: 2, lifetime_stamps: 2, tier: 'فضية', status: 'active'
+}];
 
 const sbHits = [];
 const realFetch = global.fetch;
@@ -180,11 +191,20 @@ const call = async (method, path, opts = {}) => {
     return { status: r.status === 200 && saved && saved.size === 10 && saved.logo === true && saved.show_num === false && r.data.review_url.includes('g.page') ? 200 : 'FAIL', body: r.body };
   });
   await test('إنشاء · بلا صنف', 400, () => call('POST', '/api/merchant/queue/orders', { auth: MERCH_COOKIE, body: { label: '' } }));
+  await test('ولاء · البحث بالجوال لا يكشف الرقم', 200, async () => {
+    const r = await call('GET', '/api/merchant/queue/customer?phone=' + encodeURIComponent('0555555555'), { auth: MERCH_COOKIE });
+    const txt = JSON.stringify(r.data);
+    return { status: r.status === 200 && r.data.found === true && r.data.loyalty.first_name === 'سارة' && r.data.loyalty.stamps_count === 2 && r.data.loyalty.can_stamp === true && !txt.includes('555555555') ? 200 : 'FAIL', body: r.body };
+  });
+  await test('ولاء · رقم غير مسجل = found:false', 200, async () => {
+    const r = await call('GET', '/api/merchant/queue/customer?phone=' + encodeURIComponent('0500000000'), { auth: MERCH_COOKIE });
+    return { status: r.status === 200 && r.data.found === false ? 200 : 'FAIL', body: r.body };
+  });
   await test('إنشاء · طلب #1 + ربط عميل', 201, async () => {
     const r = await call('POST', '/api/merchant/queue/orders', { auth: MERCH_COOKIE, body: { label: 'كنافة', branch_id: BRANCH_ID, phone: '0555555555', eta_minutes: 8, client_ref: clientRef } });
     created1 = r.data && r.data.order; token1 = r.data && r.data.token;
     const row = db.service_orders[0];
-    const ok = r.status === 201 && created1 && created1.num === 1 && created1.has_customer === true && /^[a-f0-9]{32}$/.test(token1 || '') && r.data.url.includes('/o/' + token1) && row.token_hash === lqHash(token1) && row.token_hash !== token1;
+    const ok = r.status === 201 && created1 && created1.num === 1 && created1.has_customer === true && /^[a-f0-9]{32}$/.test(token1 || '') && r.data.url.includes('/o/' + token1) && row.token_hash === lqHash(token1) && row.token_hash !== token1 && r.data.loyalty && r.data.loyalty.id === CUST_ID && r.data.loyalty.can_stamp === true;
     return { status: ok ? 201 : 'FAIL', body: r.body };
   });
   await test('إنشاء · نفس client_ref = idempotent', 200, async () => {
@@ -192,14 +212,25 @@ const call = async (method, path, opts = {}) => {
     return { status: r.status === 200 && r.data.duplicate === true && r.data.order.id === created1.id && db.service_orders.length === 1 ? 200 : 'FAIL', body: r.body };
   });
   await test('إنشاء · طلب #2 برقم متتابع', 201, async () => {
-    const r = await call('POST', '/api/merchant/queue/orders', { auth: MERCH_COOKIE, body: { label: 'V60', client_ref: crypto.randomUUID() } });
+    const r = await call('POST', '/api/merchant/queue/orders', { auth: MERCH_COOKIE, body: { label: 'V60', phone: '0555555555', client_ref: crypto.randomUUID() } });
     created2 = r.data && r.data.order; token2 = r.data && r.data.token;
     return { status: r.status === 201 && created2.num === 2 ? 201 : 'FAIL', body: r.body };
   });
   await test('قائمة · إحصاءات اليوم', 200, async () => {
     const r = await call('GET', '/api/merchant/queue', { auth: MERCH_COOKIE });
     const s = r.data && r.data.stats;
-    return { status: r.status === 200 && s && s.today === 2 && s.waiting === 2 && s.ready === 0 ? 200 : 'FAIL', body: r.body };
+    const row = r.data && (r.data.rows || []).find(x => x.id === created1.id);
+    return { status: r.status === 200 && s && s.today === 2 && s.waiting === 2 && s.ready === 0 && row && row.loyalty && row.loyalty.first_name === 'سارة' && row.loyalty.stamps_count === 2 && row.loyalty.can_stamp === true ? 200 : 'FAIL', body: r.body };
+  });
+  await test('ولاء · ختم يدوي للطلب الثاني + منع التكرار', 200, async () => {
+    const r1 = await call('POST', `/api/merchant/queue/orders/${created2.id}/loyalty`, { auth: MERCH_COOKIE, body: {} });
+    const stamps = db.stamps.filter(s => s.idempotency_key === MERCH_ID + ':queue-loyalty-' + created2.id);
+    const r2 = await call('POST', `/api/merchant/queue/orders/${created2.id}/loyalty`, { auth: MERCH_COOKIE, body: {} });
+    const after = db.stamps.filter(s => s.idempotency_key === MERCH_ID + ':queue-loyalty-' + created2.id);
+    const listed = await call('GET', '/api/merchant/queue', { auth: MERCH_COOKIE });
+    const row = listed.data && (listed.data.rows || []).find(x => x.id === created2.id);
+    const ok = r1.status === 200 && r1.data.ok === true && stamps.length === 1 && stamps[0].source === 'pos' && r2.status === 200 && r2.data.duplicate === true && after.length === 1 && row && row.loyalty_stamp && row.loyalty_stamp.id === stamps[0].id;
+    return { status: ok ? 200 : 'FAIL', body: JSON.stringify({ first: r1.body, second: r2.body, stamps: stamps.length, after: after.length, listed: row && row.loyalty_stamp }) };
   });
   await test('قائمة · طلب أمس لا يظهر في لوحة اليوم', 200, async () => {
     db.service_orders.push({ id: crypto.randomUUID(), merchant_id: MERCH_ID, num: 999, order_day: '2000-01-01', label: 'طلب قديم', status: 'new', created_at: '2000-01-01T10:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z' });
@@ -227,7 +258,7 @@ const call = async (method, path, opts = {}) => {
   });
   await test('عام · الحالة جاهز', 200, async () => {
     const r = await call('GET', '/api/public/order/' + token1);
-    return { status: r.status === 200 && r.data.order.status === 'ready' && r.data.poll_seconds === 4 ? 200 : 'FAIL', body: r.body };
+    return { status: r.status === 200 && r.data.order.status === 'ready' && r.data.poll_seconds === 4 && r.data.loyalty_linked === true ? 200 : 'FAIL', body: r.body };
   });
   await test('رنين · إعدادات Web Push العامة', 200, async () => {
     const r = await call('GET', '/api/public/order/' + token1 + '/push/config');
@@ -259,9 +290,12 @@ const call = async (method, path, opts = {}) => {
     const r = await realFetch(HOST + '/api/public/order/' + token1 + '/delivered', { method: 'POST', headers: { Origin: HOST, 'Content-Type': 'application/json' }, body: '{}' });
     return { status: r.status, body: await r.text() };
   });
-  await test('عام · تأكيد الاستلام + رابط التقييم', 200, async () => {
+  await test('عام · تأكيد الاستلام + رابط التقييم + ختم الولاء', 200, async () => {
     const r = await call('POST', '/api/public/order/' + token1 + '/delivered', { body: {} });
-    return { status: r.status === 200 && r.data.done === true && r.data.review_url.includes('g.page') ? 200 : 'FAIL', body: r.body };
+    const stamp = db.stamps.find(s => s.idempotency_key === MERCH_ID + ':queue-loyalty-' + created1.id);
+    const again = await call('GET', '/api/public/order/' + token1);
+    const ok = r.status === 200 && r.data.done === true && r.data.review_url.includes('g.page') && r.data.loyalty_awarded === true && stamp && stamp.source === 'pos' && again.status === 200 && again.data.loyalty_awarded === true;
+    return { status: ok ? 200 : 'FAIL', body: JSON.stringify({ resp: r.body, stamp: stamp && stamp.id, refresh: again.body }) };
   });
   await test('عام · مهلة السماح تعرض «بالعافية»', 200, async () => {
     const r = await call('GET', '/api/public/order/' + token1);
@@ -287,9 +321,10 @@ const call = async (method, path, opts = {}) => {
   await test('إلغاء · لا يمكن التسليم بعده', 409, () => call('POST', `/api/merchant/queue/orders/${created2.id}/status`, { auth: MERCH_COOKIE, body: { status: 'delivered' } }));
   await test('كاشير · يرى اللوحة وينشئ', 201, async () => {
     const list = await call('GET', '/api/staff/queue', { auth: STAFF_COOKIE, portal: 'staff' });
-    const r = await call('POST', '/api/staff/queue/orders', { auth: STAFF_COOKIE, portal: 'staff', body: { label: 'كيك', client_ref: crypto.randomUUID() } });
+    const lk = await call('GET', '/api/staff/queue/customer?phone=' + encodeURIComponent('0555555555'), { auth: STAFF_COOKIE, portal: 'staff' });
+    const r = await call('POST', '/api/staff/queue/orders', { auth: STAFF_COOKIE, portal: 'staff', body: { label: 'كيك', phone: '0555555555', client_ref: crypto.randomUUID() } });
     staffToken = r.data && r.data.token;
-    return { status: list.status === 200 && r.status === 201 && r.data.order.num === 3 ? 201 : 'FAIL', body: list.body.slice(0, 80) + ' ' + r.body };
+    return { status: list.status === 200 && lk.status === 200 && lk.data.found === true && r.status === 201 && r.data.order.num === 3 && r.data.loyalty && r.data.loyalty.id === CUST_ID ? 201 : 'FAIL', body: list.body.slice(0, 80) + ' ' + r.body };
   });
   await test('كاشير · لا يصل لمسارات التاجر', 401, () => call('GET', '/api/merchant/queue', { auth: STAFF_COOKIE }));
   await test('كاشير · لا يحفظ إعدادات QR (للتاجر فقط)', 404, () => call('PUT', '/api/staff/queue/settings', { auth: STAFF_COOKIE, portal: 'staff', body: { settings: { size: 12 } } }));
@@ -297,6 +332,12 @@ const call = async (method, path, opts = {}) => {
     const third = db.service_orders.find(o => o.num === 3);
     const r = await call('POST', `/api/staff/queue/orders/${third.id}/status`, { auth: STAFF_COOKIE, portal: 'staff', body: { status: 'ready' } });
     return { status: r.status === 200 && r.data.order.status === 'ready' ? 200 : 'FAIL', body: r.body };
+  });
+  await test('كاشير · ختم ولاء من الطلب', 200, async () => {
+    const third = db.service_orders.find(o => o.num === 3);
+    const r = await call('POST', `/api/staff/queue/orders/${third.id}/loyalty`, { auth: STAFF_COOKIE, portal: 'staff', body: {} });
+    const stamp = db.stamps.find(s => s.idempotency_key === MERCH_ID + ':queue-loyalty-' + third.id);
+    return { status: r.status === 200 && r.data.ok === true && stamp && stamp.source === 'pos' ? 200 : 'FAIL', body: r.body };
   });
   await test('كاشير · إعادة رنين', 200, async () => {
     const third = db.service_orders.find(o => o.num === 3);

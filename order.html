@@ -334,9 +334,11 @@ hidden{display:none!important}
       stopOrderRing(false);
       document.title = 'تم التسليم · بصمة إبداع';
       var review = d.review_url ? '<a class="btn review" style="text-decoration:none;display:block" href="'+esc(d.review_url)+'" target="_blank" rel="noopener">⭐ قيّمنا على Google</a>' : '';
+      var loyalty = d.loyalty_awarded ? '<div class="eta">🎫 تم احتساب ختم الولاء لهذا الطلب</div>' : '';
       shell('<div class="bigicon">✅</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
         '<div class="pill done">تم التسليم · بالعافية!</div>' +
         '<div class="eta">شكراً لزيارتك — نتمنى رؤيتك قريباً 💚</div>' +
+        loyalty +
         '<div class="actions">'+review+'</div>' +
         '<div class="hint">انتهت صلاحية هذا الرابط بعد قليل ولن يعرض أي بيانات.</div>');
       stop();
@@ -368,6 +370,7 @@ hidden{display:none!important}
         '<div class="hint">لرنين فوري والصفحة مفتوحة: المس الشاشة مرة واحدة.<br>وليصلك التنبيه بعد إغلاقها، اضغط «فعّل رنين هذا الطلب».</div>';
     }
     shell('<div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' + pill + stepHtml(status) + countdown(d) + actions +
+      (d.loyalty_linked ? '<div class="hint">🎫 طلبك مرتبط بكرت الولاء — يُحتسب الختم عند التسليم.</div>' : '') +
       '<div class="hint">🔒 هذه الصفحة تعرض رقم طلبك وحالته فقط — لا اسمك ولا جوالك ولا مشترياتك.</div>');
     if ($('gotBtn')) $('gotBtn').onclick = confirmDelivered;
     if ($('ringBtn')) $('ringBtn').onclick = ring;
@@ -437,7 +440,7 @@ hidden{display:none!important}
       if (r.ok) {
         stopOrderRing(false);
         var cur = state.data || {};
-        state.data = { merchant: cur.merchant, branch: cur.branch, order: cur.order, done: true, review_url: r.data.review_url };
+        state.data = { merchant: cur.merchant, branch: cur.branch, order: cur.order, done: true, review_url: r.data.review_url, loyalty_awarded: r.data.loyalty_awarded === true };
         render(state.data);
         buzz();
       }

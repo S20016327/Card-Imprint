@@ -342,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v82.6';
+const APP_VERSION = 'v82.7';
 const ORDER_READY_VIBRATE = Array.from({ length: 8 }, () => [450, 250, 450, 250, 450, 250, 450, 1250]).flat();
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
@@ -2562,6 +2562,45 @@ const lqDay = (d = new Date()) => new Date(d.getTime() + 3 * 3600e3).toISOString
 const lqToken = () => crypto.randomBytes(16).toString('hex');
 const lqHash = t => sha256(`live-queue:${t}`);
 const lqUrl = (req, t) => `${baseUrl(req)}/o/${t}`;
+const lqLoyaltyKey = id => `queue-loyalty-${id}`;
+
+/* عرض آمن لبيانات ولاء العميل داخل شاشة الطابور — لا نُرجع الجوال ولا البريد. */
+function lqLoyaltyOut(row) {
+  if (!row) return null;
+  const required = Number(row.stamps_required) || 0;
+  const count = Number(row.stamps_count) || 0;
+  const cardStatus = row.card_status || 'none';
+  return {
+    id: row.id,
+    first_name: String(row.first_name || '').slice(0, 80),
+    card_id: row.card_id || null,
+    card_status: cardStatus,
+    stamps_count: count,
+    stamps_required: required,
+    reward_text: String(row.reward_text || '').slice(0, 120),
+    can_stamp: !!row.card_id && cardStatus === 'active' && required > 0 && count < required
+  };
+}
+async function lqLoyaltySnapshot(mid, customerId) {
+  if (!customerId) return null;
+  const row = await customerRow(mid, customerId);
+  return row ? lqLoyaltyOut(row) : null;
+}
+async function lqOrderHasStamp(mid, orderId) {
+  const key = `${mid}:${lqLoyaltyKey(orderId)}`;
+  const rows = await one(`stamps?merchant_id=eq.${mid}&idempotency_key=eq.${encodeURIComponent(key)}&select=id,voided_at&limit=1`).catch(() => []);
+  return !!(rows && rows[0] && !rows[0].voided_at);
+}
+async function lqLoyaltyByPhone(mid, rawPhone) {
+  const phone = normPhone(rawPhone);
+  if (!phone) return null;
+  const ph = sha256(`${mid}:${phone}`);
+  const rows = await one(`customers?merchant_id=eq.${mid}&phone_hash=eq.${ph}&select=id,first_name`);
+  const customer = rows && rows[0];
+  if (!customer) return null;
+  const snap = await lqLoyaltySnapshot(mid, customer.id);
+  return snap || { id: customer.id, first_name: String(customer.first_name || '').slice(0, 80), card_id: null, card_status: 'none', stamps_count: 0, stamps_required: 0, reward_text: '', can_stamp: false };
+}
 
 function lqSettings(raw) {
   const s = { ...LQ_DEFAULT_SETTINGS };
@@ -2587,6 +2626,51 @@ async function lqAudit(actor, action, mid, id, details) {
   await one('audit_log', { method: 'POST', body: { actor, action, entity: 'service_orders', entity_id: id, merchant_id: mid, details: details || {} } }).catch(() => {});
 }
 
+/* ختم ولاء واحد لكل طلب — مفتاح idempotency حتمي يمنع التكرار عند الختم اليدوي
+   أو التلقائي أو الضغط المزدوج. مصدر «pos» لأن العملية تتم عند الكاشير/التسليم. */
+async function lqAwardLoyalty(mid, order, actor) {
+  if (!order || !order.customer_id) return { ok: false, skipped: true, error: 'الطلب غير مرتبط بعميل ولاء' };
+  let out;
+  try {
+    const r = await applyStamp(mid, {
+      customer_id: order.customer_id,
+      branch_id: order.branch_id || null,
+      source: 'pos',
+      idempotency_key: lqLoyaltyKey(order.id)
+    }, { headers: {} });
+    const body = r.body || {};
+    out = {
+      ok: r.status === 200 || r.status === 201,
+      duplicate: !!body.duplicate,
+      customer: body.customer ? lqLoyaltyOut(body.customer) : null,
+      error: body.error || null,
+      code: body.code || null
+    };
+  } catch (e) {
+    out = { ok: false, error: String((e && e.message) || e).slice(0, 200) };
+  }
+  await lqAudit(actor || 'system', 'queue.loyalty_stamp', mid, order.id, {
+    num: order.num, ok: out.ok, duplicate: out.duplicate === true, code: out.code || undefined
+  });
+  return out;
+}
+async function lqLookupPhone(req, res, { mid, u }) {
+  let customer;
+  try { customer = await lqLoyaltyByPhone(mid, u.searchParams.get('phone')); }
+  catch (e) { return json(res, e.status || 400, { error: e.message || 'رقم الجوال غير صالح' }); }
+  if (!customer) return json(res, 200, { found: false });
+  return json(res, 200, { found: true, loyalty: customer });
+}
+async function lqManualStamp(res, { mid, actor, id }) {
+  const rows = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&select=*`);
+  const order = rows && rows[0];
+  if (!order) return json(res, 404, { error: 'الطلب غير موجود' });
+  if (!order.customer_id) return json(res, 400, { error: 'هذا الطلب غير مرتبط بعميل ولاء' });
+  if (order.status === 'cancelled') return json(res, 409, { error: 'لا يمكن ختم طلب ملغى' });
+  const result = await lqAwardLoyalty(mid, order, actor);
+  return json(res, result.ok ? 200 : 409, result);
+}
+
 /* إنشاء طلب: idempotency بـclient_ref + رقم يومي محمي بفهرس فريد (إعادة محاولة عند التزاحم) */
 async function lqCreate(req, res, { mid, actor, body }) {
   const label = lqTxt(body.label, 120);
@@ -2602,11 +2686,13 @@ async function lqCreate(req, res, { mid, actor, body }) {
     return json(res, 200, { order: lqOrderOut(existing[0]), duplicate: true, note: 'الطلب مسجّل مسبقًا — استخدم «إعادة إصدار QR» إن احتجت رابطًا جديدًا' });
   }
   let customerId = null;
+  let loyalty = null;
   const phone = normPhone(body.phone);
   if (phone) {
     const ph = sha256(`${mid}:${phone}`);
     const c = await one(`customers?merchant_id=eq.${mid}&phone_hash=eq.${ph}&select=id`);
     customerId = (c && c[0] && c[0].id) || null;
+    if (customerId) loyalty = await lqLoyaltySnapshot(mid, customerId);
   }
   const eta = Math.min(120, Math.max(1, parseInt(body.eta_minutes, 10) || 8));
   const day = lqDay();
@@ -2636,7 +2722,7 @@ async function lqCreate(req, res, { mid, actor, body }) {
   }
   if (!row) throw lastErr || new Error('تعذر إنشاء الطلب');
   await lqAudit(actor, 'queue.create', mid, row.id, { num: row.num, branch_id: branchId, has_customer: !!customerId });
-  return json(res, 201, { order: lqOrderOut(row), token, url: lqUrl(req, token) });
+  return json(res, 201, { order: lqOrderOut(row), loyalty, loyalty_found: !!customerId, token, url: lqUrl(req, token) });
 }
 
 async function lqList(res, { mid, u }) {
@@ -2661,7 +2747,32 @@ async function lqList(res, { mid, u }) {
     const subs = await one(`push_subscriptions?merchant_id=eq.${mid}&active=is.true&order_id=not.is.null&select=order_id`);
     for (const s of subs || []) if (s.order_id) pushReady.add(s.order_id);
   } catch { /* لا تكسر اللوحة لو تعذّر استعلام الاشتراكات */ }
-  return json(res, 200, { rows: (rows || []).map(r => lqOrderOut(r, { push_ready: pushReady.has(r.id) })), stats, day });
+  /* ربط الطابور بالولاء: اسم العميل ورصيد الكرت للطلبات المرتبطة برقم جوال معروف.
+     لا نُرجع الجوال/البريد، ولا نعتمد على customer_id بعد التسليم لأنه يُصفَّر للخصوصية. */
+  const customerIds = [...new Set((rows || []).map(r => r.customer_id).filter(Boolean))];
+  const loyaltyByCustomer = new Map();
+  if (customerIds.length) {
+    const cs = await one(`customer_directory?merchant_id=eq.${mid}&id=in.(${customerIds.join(',')})&select=id,first_name,card_id,card_status,stamps_count,stamps_required,reward_text`).catch(() => []);
+    for (const c of cs || []) loyaltyByCustomer.set(c.id, lqLoyaltyOut(c));
+  }
+  /* حالة ختم كل طلب تُستمد من مفتاح idempotency الحتمي؛ تبقى ظاهرة بعد تصفير customer_id.
+     لا نرسل قائمة مفاتيح طويلة في URL — بادئة الطابور + نافذة اليوم تكفي. */
+  const stampByOrder = new Map();
+  if ((rows || []).length) {
+    const since = new Date(Date.now() - 36 * 3600e3).toISOString();
+    const ss = await one(`stamps?merchant_id=eq.${mid}&idempotency_key=like.*queue-loyalty-*&created_at=gte.${since}&select=id,idempotency_key,voided_at`).catch(() => []);
+    for (const s of ss || []) stampByOrder.set(s.idempotency_key, s);
+  }
+  return json(res, 200, {
+    rows: (rows || []).map(r => {
+      const extra = { push_ready: pushReady.has(r.id) };
+      if (r.customer_id && loyaltyByCustomer.has(r.customer_id)) extra.loyalty = loyaltyByCustomer.get(r.customer_id);
+      const stamp = stampByOrder.get(`${mid}:${lqLoyaltyKey(r.id)}`);
+      if (stamp) extra.loyalty_stamp = { id: stamp.id, voided_at: stamp.voided_at || null };
+      return lqOrderOut(r, extra);
+    }),
+    stats, day
+  });
 }
 
 async function lqSetStatus(req, res, { mid, actor, id, to, reason }) {
@@ -2684,13 +2795,16 @@ async function lqSetStatus(req, res, { mid, actor, id, to, reason }) {
   if (!row) return json(res, 409, { error: 'تغيّرت حالة الطلب من جهاز آخر — حدّث اللوحة' });
   /* v82.3: الرنين الحقيقي للزبون — لا نكتفي برنين جهاز الكاشير. */
   let notify = null;
+  let loyalty = null;
   if (to === 'ready') notify = await lqNotifyOrder({ ...cur, status: 'ready' });
   if (to === 'delivered' || to === 'cancelled') {
     /* اشتراك الطلب المجهول لم يعد له غرض؛ اشتراك الولاء (customer_id) يبقى كما هو. */
     await sb(`push_subscriptions?order_id=eq.${id}&order_only=is.true`, { method: 'PATCH', body: { active: false } }).catch(() => {});
   }
-  await lqAudit(actor, `queue.${to}`, mid, row.id, { from: cur.status, num: row.num, reason: patch.cancel_reason || undefined, push_sent: notify ? notify.sent : undefined });
-  return json(res, 200, { order: lqOrderOut(row), notify });
+  /* v82.7: عند التسليم نمنح ختم ولاء واحداً إن كان الطلب مرتبطاً بعميل له كرت. */
+  if (to === 'delivered' && cur.customer_id) loyalty = await lqAwardLoyalty(mid, cur, actor);
+  await lqAudit(actor, `queue.${to}`, mid, row.id, { from: cur.status, num: row.num, reason: patch.cancel_reason || undefined, push_sent: notify ? notify.sent : undefined, loyalty_stamp: loyalty ? loyalty.ok === true : undefined });
+  return json(res, 200, { order: lqOrderOut(row), notify, loyalty });
 }
 
 /* إعادة إصدار QR: يولّد توكناً جديداً ويُبطل القديم ذرّياً (طبعة خاطئة/ضياع) */
@@ -2760,7 +2874,7 @@ async function lqPublicGet(res, token) {
   const now = Date.now();
   if (o.status === 'delivered') {
     const at = o.delivered_at ? new Date(o.delivered_at).getTime() : now;
-    if (now - at <= LQ_GRACE_MS) return json(res, 200, { ...base, done: true });
+    if (now - at <= LQ_GRACE_MS) return json(res, 200, { ...base, done: true, loyalty_awarded: await lqOrderHasStamp(o.merchant_id, o.id) });
     await sb(`service_orders?id=eq.${o.id}`, { method: 'PATCH', body: { token_hash: null } }).catch(() => {});
     return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
   }
@@ -2777,6 +2891,7 @@ async function lqPublicGet(res, token) {
   return json(res, 200, {
     ...base,
     order: { ...base.order, created_at: o.created_at, ready_at: o.ready_at, eta_minutes: o.eta_minutes || null, expires_at: o.expires_at },
+    loyalty_linked: !!o.customer_id,
     poll_seconds: 4
   });
 }
@@ -2794,8 +2909,10 @@ async function lqPublicDelivered(res, token) {
   });
   if (!upd || !upd.length) return json(res, 409, { error: 'تغيّرت حالة الطلب — حدّث الصفحة' });
   await sb(`push_subscriptions?order_id=eq.${o.id}&order_only=is.true`, { method: 'PATCH', body: { active: false } }).catch(() => {});
-  await lqAudit('customer:public', 'queue.delivered', o.merchant_id, o.id, { num: o.num, via: 'qr' });
-  return json(res, 200, { ok: true, done: true, review_url: base.review_url });
+  /* v82.7: نفس ختم التسليم عندما يؤكد الزبون الاستلام من صفحة الطلب. */
+  const loyalty = o.customer_id ? await lqAwardLoyalty(o.merchant_id, o, 'customer:public') : null;
+  await lqAudit('customer:public', 'queue.delivered', o.merchant_id, o.id, { num: o.num, via: 'qr', loyalty_stamp: loyalty ? loyalty.ok === true : undefined });
+  return json(res, 200, { ok: true, done: true, review_url: base.review_url, loyalty_awarded: !!(loyalty && loyalty.ok) });
 }
 /* v82.3: رنين موحّد للطلب — جهاز/أجهزة الزبون المرتبطة بالطلب، ثم اشتراك الولاء إن وُجد.
    لا يُرسل أي إشعار للزبون إذا كان الطلب بلا اشتراك؛ النتيجة تُعاد بصدق للواجهة. */
@@ -4015,9 +4132,15 @@ async function api(req, res, u) {
         return lqSettingsPut(req, res, { mid, actor: `merchant:${s.sub}`, merchant, body: b });
       }
       if (p === '/api/merchant/queue' && method === 'GET') return lqList(res, { mid, u });
+      if (p === '/api/merchant/queue/customer' && method === 'GET') return lqLookupPhone(req, res, { mid, u });
       if (p === '/api/merchant/queue/orders' && method === 'POST') {
         guardCsrf(req); const b = await readBody(req);
         return lqCreate(req, res, { mid, actor: `merchant:${s.sub}`, body: b });
+      }
+      const ql = p.match(/^\/api\/merchant\/queue\/orders\/([0-9a-f-]{36})\/loyalty$/);
+      if (ql && method === 'POST') {
+        guardCsrf(req);
+        return lqManualStamp(res, { mid, actor: `merchant:${s.sub}`, id: ql[1] });
       }
       const qm = p.match(/^\/api\/merchant\/queue\/orders\/([0-9a-f-]{36})\/(status|reissue|notify)$/);
       if (qm && method === 'POST') {
@@ -5230,9 +5353,15 @@ async function api(req, res, u) {
       await requireFeature(merchant, 'live_queue', 'الطابور الحي غير متاح في باقة المتجر');
       if (p === '/api/staff/queue/settings' && method === 'GET') return lqSettingsGet(res, merchant);
       if (p === '/api/staff/queue' && method === 'GET') return lqList(res, { mid, u });
+      if (p === '/api/staff/queue/customer' && method === 'GET') return lqLookupPhone(req, res, { mid, u });
       if (p === '/api/staff/queue/orders' && method === 'POST') {
         guardCsrf(req); const b = await readBody(req);
         return lqCreate(req, res, { mid, actor: `staff:${s.sub}`, body: b });
+      }
+      const ql = p.match(/^\/api\/staff\/queue\/orders\/([0-9a-f-]{36})\/loyalty$/);
+      if (ql && method === 'POST') {
+        guardCsrf(req);
+        return lqManualStamp(res, { mid, actor: `staff:${s.sub}`, id: ql[1] });
       }
       const qm = p.match(/^\/api\/staff\/queue\/orders\/([0-9a-f-]{36})\/(status|reissue|notify)$/);
       if (qm && method === 'POST') {

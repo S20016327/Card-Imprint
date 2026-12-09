@@ -88,10 +88,11 @@
           <div class="lq-form">
             <div class="lq-field"><label>الطلب / الصنف *</label><input data-f="label" maxlength="120" placeholder="مثال: كنافة — لاتيه"></div>
             <div class="lq-field"><label>الفرع</label><select data-f="branch"><option value="">—</option></select></div>
-            <div class="lq-field"><label>جوال الزبون (اختياري — ربط بولاء)</label><input data-f="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></div>
+            <div class="lq-field"><label>جوال الزبون (اختياري — ربط بولاء)</label><input data-f="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx" autocomplete="off"></div>
             <div class="lq-field"><label>التحضير (دقيقة)</label><input data-f="eta" type="number" min="1" max="120" value="8" dir="ltr"></div>
           </div>
-          <div class="lq-sub" style="margin:8px 0 0">تنبيه الجاهزية لا يُرسل SMS؛ يفعّله الزبون من صفحة الـQR التي يفتحها.</div>
+          <div class="lq-sub" data-loyalty-preview style="margin:8px 0 0">أدخل جوال عميل مسجّل في الولاء؛ يُربط الطلب بكرته ويُختم تلقائياً عند التسليم.</div>
+          <div class="lq-sub" style="margin:4px 0 0">تنبيه الجاهزية لا يُرسل SMS؛ يفعّله الزبون من صفحة الـQR التي يفتحها.</div>
           <div class="lq-chips">
             ${['كنافة', 'قهوة مختصة', 'V60', 'كيك', 'مشروب بارد'].map(x => `<button class="lq-chip" data-chip="${esc(x)}">${esc(x)}</button>`).join('')}
             <button class="btn gold" data-act="create" style="margin-inline-start:auto">＋ إنشاء الطلب وإظهار QR</button>
@@ -137,16 +138,31 @@
       const m = Math.floor(left / 60), s = left % 60;
       return `متبقٍ تقريباً ${m}:${s < 10 ? '0' : ''}${s}`;
     }
+    function loyaltyLine(o) {
+      const stamp = o.loyalty_stamp;
+      if (stamp && !stamp.voided_at) return '<div class="meta loyalty">🎫 خُتم هذا الطلب في الولاء</div>';
+      if (stamp && stamp.voided_at) return '<div class="meta loyalty">🎫 أُلغي ختم هذا الطلب — يمكن تصحيحه من سجل الولاء</div>';
+      if (o.loyalty) {
+        const l = o.loyalty;
+        if (!l.card_id) return `<div class="meta loyalty">🎫 ${esc(l.first_name || 'عميل')} · لا يوجد كرت ولاء</div>`;
+        const note = l.can_stamp ? '' : (l.card_status === 'active' ? ' · الكرت مكتمل — استبدل المكافأة' : ' · الكرت غير نشط');
+        return `<div class="meta loyalty">🎫 ${esc(l.first_name || 'عميل')} · ${l.stamps_count}/${l.stamps_required}${note}</div>`;
+      }
+      if (o.has_customer) return '<div class="meta loyalty">🎫 مرتبط بعميل ولاء</div>';
+      return '';
+    }
     function card(o) {
       const acts = [];
       if (o.status === 'new') acts.push(['preparing', 'ابدأ التحضير', ''], ['ready', 'جاهز 🔔', 'gold']);
       if (o.status === 'preparing') acts.push(['ready', 'جاهز 🔔', 'gold']);
       if (o.status === 'ready') acts.push(['delivered', 'سُلِّم ✓', ''], ['ring', '🔔 رنين', 'ghost']);
       if (ACTIVE.includes(o.status)) acts.push(['qr', 'QR', 'ghost'], ['cancelled', 'إلغاء', 'ghost']);
+      if (ACTIVE.includes(o.status) && o.loyalty && o.loyalty.can_stamp && !o.loyalty_stamp) acts.unshift(['loyalty-stamp', '🎫 ختم ولاء', '']);
       return `<div class="lq-card ${o.status}" data-id="${o.id}">
         <div class="top"><span class="num">#${o.num}</span><span class="time">${fmtHM(o.created_at)}</span></div>
         <div class="lbl">${esc(o.label || 'طلب #' + o.num)}</div>
         <div class="meta">${o.push_ready ? '🔔 رنين مفعّل' : o.has_customer ? '🔔 زبون ولاء' : 'بدون رنين'}${o.eta_minutes ? ' · ' + o.eta_minutes + ' د' : ''}${o.cancel_reason ? '<br>السبب: ' + esc(o.cancel_reason) : ''}</div>
+        ${loyaltyLine(o)}
         <div class="cd" data-cd="${o.id}">${countdown(o)}</div>
         <div class="acts">${acts.map(a => `<button class="btn ${a[2]}" data-do="${a[0]}" data-id="${o.id}">${a[1]}</button>`).join('')}</div>
       </div>`;
@@ -198,6 +214,42 @@
     }
     function renderError(msg) { setSync(msg); }
 
+    /* معاينة ربط الولاء قبل إنشاء الطلب — تعرض الاسم والرصيد فقط، لا الجوال. */
+    let phoneLookupTimer = null;
+    function loyaltyPreviewDefault() {
+      const box = $('[data-loyalty-preview]', el);
+      if (box) box.textContent = 'أدخل جوال عميل مسجّل في الولاء؛ يُربط الطلب بكرته ويُختم تلقائياً عند التسليم.';
+    }
+    function loyaltyPreview(l) {
+      if (!l) return 'الرقم غير مسجّل في الولاء — سيُنشأ الطلب دون ختم.';
+      const name = String(l.first_name || 'عميل');
+      if (!l.card_id) return `🎫 ${name} — لا يوجد كرت ولاء بعد.`;
+      const note = l.can_stamp ? 'سيُختم عند التسليم' : (l.card_status === 'active' ? 'الكرت مكتمل — استبدل المكافأة أولاً' : 'الكرت غير نشط');
+      return `🎫 ${name} · ${l.stamps_count}/${l.stamps_required} — ${note}.`;
+    }
+    async function lookupPhoneLoyalty() {
+      const input = $('[data-f="phone"]', el);
+      const box = $('[data-loyalty-preview]', el);
+      const phone = input.value.trim();
+      if (!phone) { loyaltyPreviewDefault(); return; }
+      box.textContent = 'جارٍ التحقق من الولاء…';
+      try {
+        const r = await apiCall(S.base + '/customer?phone=' + encodeURIComponent(phone));
+        if (input.value.trim() !== phone) return;
+        box.textContent = r.found ? loyaltyPreview(r.loyalty) : loyaltyPreview(null);
+      } catch (e) {
+        if (input.value.trim() !== phone) return;
+        box.textContent = e.message || 'تعذّر التحقق من رقم الولاء';
+      }
+    }
+    function scheduleLoyaltyLookup() {
+      clearTimeout(phoneLookupTimer);
+      const phone = $('[data-f="phone"]', el).value.trim();
+      if (!phone) { loyaltyPreviewDefault(); return; }
+      if (phone.replace(/\D/g, '').length < 9) return;
+      phoneLookupTimer = setTimeout(lookupPhoneLoyalty, 450);
+    }
+
     async function createOrder() {
       if (S.busy) return;
       const label = $('[data-f="label"]', el).value.trim();
@@ -216,11 +268,14 @@
           S.last = { order: r.order, token: r.token, url: r.url };
           saveLast();
           openLabel(S.last);
+          if (r.loyalty) toastMsg(`تم ربط الطلب بعميل الولاء ${r.loyalty.first_name || ''} 🎫`, 'ok');
+          else if (body.phone) toastMsg('أُنشئ الطلب — الرقم غير مسجّل في الولاء', '');
         } else {
           toastMsg(r.note || 'الطلب مسجّل مسبقاً', 'ok');
         }
         $('[data-f="label"]', el).value = '';
         $('[data-f="phone"]', el).value = '';
+        loyaltyPreviewDefault();
         await refresh();
       } catch (e) { toastMsg(e.message || 'تعذّر إنشاء الطلب'); }
       S.busy = false;
@@ -241,8 +296,22 @@
           if (r && r.notify && r.notify.sent) toastMsg('تم إرسال الرنين للزبون 🔔', 'ok');
           else toastMsg('الطلب جاهز — لا يوجد رنين مفعّل على جهاز الزبون', '');
         }
+        if (to === 'delivered' && r && r.loyalty) {
+          if (r.loyalty.ok) toastMsg(r.loyalty.duplicate ? 'الطلب مختوم في الولاء مسبقاً 🎫' : 'تم ختم زيارة الولاء للعميل 🎫', 'ok');
+          else toastMsg(r.loyalty.error || 'تعذّر ختم الولاء — يمكن إضافته من شاشة الولاء', 'bad');
+        }
         await refresh();
       } catch (e) { toastMsg(e.message || 'تعذّر تحديث الحالة'); }
+      S.busy = false;
+    }
+    async function stampLoyalty(id) {
+      if (S.busy) return;
+      S.busy = true;
+      try {
+        const r = await apiCall(`${S.base}/orders/${id}/loyalty`, { method: 'POST', body: {} });
+        toastMsg(r.duplicate ? 'هذا الطلب مختوم في الولاء مسبقاً 🎫' : 'تمت إضافة ختم الولاء 🎫', 'ok');
+        await refresh();
+      } catch (e) { toastMsg(e.message || 'تعذّر ختم الولاء — راجع شاشة الولاء'); }
       S.busy = false;
     }
     async function reissue(id) {
@@ -469,9 +538,14 @@
         return reissue(id);
       }
       if (act === 'ring') return renotify(id);
+      if (act === 'loyalty-stamp') return stampLoyalty(id);
       if (id && act) setStatus(id, act);
     });
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-f="label"]')) createOrder(); });
+    el.addEventListener('input', e => { if (e.target.matches('[data-f="phone"]')) scheduleLoyaltyLookup(); });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('[data-f="label"]')) createOrder();
+      if (e.key === 'Enter' && e.target.matches('[data-f="phone"]')) { e.preventDefault(); lookupPhoneLoyalty(); }
+    });
 
     S.refresh = refresh;
     S.toggleDisplay = toggleDisplay;

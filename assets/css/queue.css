@@ -28,6 +28,7 @@
 .lq-card .time{font-size:11px;color:var(--muted,#6b7c86);direction:ltr;font-variant-numeric:tabular-nums}
 .lq-card .lbl{font-weight:800;font-size:14px;margin-top:3px;word-break:break-word}
 .lq-card .meta{font-size:11px;color:var(--muted,#6b7c86);margin-top:4px;line-height:1.7}
+.lq-card .meta.loyalty{color:var(--green,#135643);font-weight:800}
 .lq-card .cd{font-size:12px;font-weight:800;color:#8a5a00;margin-top:6px;font-variant-numeric:tabular-nums}
 .lq-card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
 .lq-card .btn{padding:7px 11px;font-size:12px;border-radius:9px;min-height:0}
