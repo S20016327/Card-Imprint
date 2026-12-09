@@ -2630,7 +2630,8 @@ async function lqCreate(req, res, { mid, actor, body }) {
 async function lqList(res, { mid, u }) {
   const day = lqDay();
   const limit = Math.min(200, Math.max(1, parseInt(u.searchParams.get('limit') || '100', 10)));
-  const rows = await one(`service_orders?merchant_id=eq.${mid}&select=*&order=created_at.desc&limit=${limit}`);
+  /* اللوحة يومية: التصفية في قاعدة البيانات أولاً (لا تعتمد على limit بعد خلط أيام المتجر) */
+  const rows = await one(`service_orders?merchant_id=eq.${mid}&order_day=eq.${day}&select=*&order=created_at.desc&limit=${limit}`);
   const today = (rows || []).filter(r => String(r.order_day) === day);
   const waits = today.filter(r => r.status === 'delivered' && r.delivered_at)
     .map(r => (new Date(r.delivered_at) - new Date(r.created_at)) / 60000)

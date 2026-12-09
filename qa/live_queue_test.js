@@ -199,6 +199,14 @@ const call = async (method, path, opts = {}) => {
     const s = r.data && r.data.stats;
     return { status: r.status === 200 && s && s.today === 2 && s.waiting === 2 && s.ready === 0 ? 200 : 'FAIL', body: r.body };
   });
+  await test('قائمة · طلب أمس لا يظهر في لوحة اليوم', 200, async () => {
+    db.service_orders.push({ id: crypto.randomUUID(), merchant_id: MERCH_ID, num: 999, order_day: '2000-01-01', label: 'طلب قديم', status: 'new', created_at: '2000-01-01T10:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z' });
+    const r = await call('GET', '/api/merchant/queue', { auth: MERCH_COOKIE });
+    const rows = r.data && r.data.rows;
+    const ok = r.status === 200 && rows.length === 2 && rows.every(x => x.order_day === r.data.day) && !rows.some(x => x.num === 999) && r.data.stats.today === 2;
+    db.service_orders = db.service_orders.filter(x => x.num !== 999);
+    return { status: ok ? 200 : 'FAIL', body: r.body };
+  });
   await test('عام · توكن غير صالح', 404, () => call('GET', '/api/public/order/' + 'a'.repeat(32)));
   await test('عام · لا يتسرب الاسم/الجوال/الطلبية', 200, async () => {
     const r = await call('GET', '/api/public/order/' + token1);
