@@ -28,36 +28,44 @@
       "continue": true
     },
     {
-      "src": "/(server|wallet|cardart|samsung|apple)\\.js",
-      "status": 404
+      "src": "/(server|wallet|cardart|samsung|apple|subscription|brandart|customer-cap)\\.js",
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/migrations(/.*)?",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/qa(/.*)?",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/معاينة-(.*)",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/%D9%85%D8%B9%D8%A7%D9%8A%D9%86%D8%A9-(.*)",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/(Dockerfile|render\\.yaml|vercel\\.json|supabase-schema\\.sql|package\\.json|package-lock\\.json)",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/\\.env.*",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/\\.git(/.*)?",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     },
     {
       "src": "/api/(.*)",
@@ -152,11 +160,27 @@
       "dest": "/blog/index.html"
     },
     {
+      "src": "/tools(/.*)?",
+      "dest": "/404.html",
+      "status": 404
+    },
+    {
+      "src": "/.*\\.(sql|md|py|sh|log)$",
+      "dest": "/404.html",
+      "status": 404
+    },
+    {
+      "src": "/\\.(gitignore|dockerignore)$",
+      "dest": "/404.html",
+      "status": 404
+    },
+    {
       "handle": "filesystem"
     },
     {
       "src": "/(.*)",
-      "status": 404
+      "status": 404,
+      "dest": "/404.html"
     }
   ],
   "crons": [

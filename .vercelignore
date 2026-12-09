@@ -1,0 +1,15 @@
+# ملفات تطوير/توثيق/اختبار لا تحتاجها الواجهة أو دالة Node في الإنتاج.
+# server.js وwallet.js وcardart.js... تبقى ضمن حزمة الدالة، وتُحجب من الويب في vercel.json.
+migrations
+qa
+tools
+legacy
+*.sql
+*.md
+*.py
+*.sh
+*.log
+Dockerfile
+render.yaml
+.dockerignore
+test-customer-cap.js
