@@ -2,7 +2,7 @@
 /* Merchant Console — bilingual (AR default / EN toggle), Latin numbers */
 let ME = null, MERCHANT = null, FEATURES = {}, BRANCHES = [], PROGRAM = null, CAMPAIGNS = [], ANALYTICS = null;
 let custPage = 1, custTotal = 0, custLimit = 20, current = null, currentPage = 'overview';
-const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️', weekly_reports: '📊' };
+const FEAT_ICON = { customers: '👥', custom_links: '🔗', circle_notifications: '📍', wallet_passes: '💳', basic_reports: '📊', campaigns: '🎉', ai_taste: '✨', pos_integrations: '🧾', advanced_reports: '📈', api_access: '🔌', team_roles: '🧑‍💼', unlimited_branches: '🏬', custom_card_art: '🎨', gift_stamps: '🎁', group_challenges: '🏆', referrals: '🤝', rewards_market: '🛍️', weekly_reports: '📊', live_queue: '🔔' };
 const PLAN_PRICE = { seed: 'SAR 0', athar: 'SAR 149', ibdaa: 'SAR 349', chains: 'SAR 899+' };
 /* أيقونة الختم تتبع فئة النشاط (v49) — لا نفترض القهوة لغير المقاهي */
 const mCatIcon = () => (window.BasmaCategories && MERCHANT && window.BasmaCategories.icon(MERCHANT.category)) || '☕';
@@ -15,10 +15,14 @@ async function init() {
   await loadSettings();
   await showPage(initialMerchantPage());
 }
-const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'offers', 'team', 'api', 'growth', 'pos', 'reports', 'brand', 'poster', 'plan', 'tickets'];
+const MERCHANT_PAGES = ['overview', 'customers', 'links', 'program', 'branches', 'circle', 'campaigns', 'offers', 'team', 'api', 'growth', 'pos', 'queue', 'reports', 'brand', 'poster', 'plan', 'tickets'];
+function merchantHashPage() {
+  /* ندعم #queue و #/queue?display=1 (وضع الشاشة الثانية) دون كسر التنقل الحالي. */
+  const h = String(location.hash || '').replace(/^#\/?/, '').split('?')[0].trim();
+  return MERCHANT_PAGES.includes(h) ? h : null;
+}
 function initialMerchantPage() {
-  const h = String(location.hash || '').replace('#', '').trim();
-  return MERCHANT_PAGES.includes(h) ? h : 'overview';
+  return merchantHashPage() || 'overview';
 }
 function onLangChange() {
   $('#sideMeta').innerHTML = `${badge(planName(MERCHANT.plan), 'gold')} ${badge(merchantStatus(MERCHANT.status)[0], merchantStatus(MERCHANT.status)[1])}`;
@@ -29,8 +33,8 @@ function onLangChange() {
 /* تغيّر الهاش داخل نفس الصفحة يفتح الصفحة المطلوبة (روابط مباشرة + زر الرجوع). */
 window.addEventListener('hashchange', () => {
   if (!MERCHANT) return; /* تجاهل تغيّر الهاش قبل اكتمال init (لا نداءات ولا رسم مبكر) */
-  const h = String(location.hash || '').replace('#', '').trim();
-  if (MERCHANT_PAGES.includes(h) && h !== currentPage) showPage(h);
+  const h = merchantHashPage();
+  if (h && h !== currentPage) showPage(h);
 });
 function bindNav() {
   $$('.side-nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPage(a.dataset.page); $('#sidebar').classList.remove('show'); }));
@@ -72,6 +76,7 @@ async function showPage(page) {
   if (page === 'api') await loadApi();
   if (page === 'growth') await renderGrowth();
   if (page === 'pos') await loadPos();
+  if (page === 'queue' && window.BasmaQueue) window.BasmaQueue.mount($('#lqMerchant'), { role: 'merchant' });
   if (page === 'reports') await loadReports();
   if (page === 'brand') await renderBrand();
   if (page === 'poster') await renderPoster();
@@ -1045,7 +1050,7 @@ const FEAT_LABEL_AR = {
   ai_taste: 'الذوق الذكي', pos_integrations: 'ربط الكاشير', advanced_reports: 'تقارير متقدمة',
   api_access: 'وصول API', team_roles: 'فريق وأدوار', unlimited_branches: 'فروع غير محدودة',
   custom_card_art: 'تصميم كرت خاص', gift_stamps: 'أختام الهدايا', group_challenges: 'تحديات جماعية',
-  referrals: 'الإحالات', rewards_market: 'سوق المكافآت', weekly_reports: 'تقارير أسبوعية'
+  referrals: 'الإحالات', rewards_market: 'سوق المكافآت', weekly_reports: 'تقارير أسبوعية', live_queue: 'الطابور الحي'
 };
 const SAR = n => `SAR ${Number(n || 0).toLocaleString('en-US')}`;
 let BILL = null;

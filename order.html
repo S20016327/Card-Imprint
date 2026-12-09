@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>طلبك · بصمة إبداع</title>
+<link rel="icon" href="/logo-icon.png">
+<style>
+:root{--green:#135643;--green2:#0e4436;--gold:#DAAD53;--ink:#10221b;--muted:#64766d;--line:#e3ebe6;--soft:#f4f8f6;--cream:#fbf7ee;--bad:#b3261e}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:linear-gradient(180deg,#f7faf8 0%,#eef4f0 100%);color:var(--ink);font-family:'Cairo','Tajawal',system-ui,-apple-system,'Segoe UI',sans-serif}
+body{display:flex;align-items:center;justify-content:center;padding:18px 14px calc(18px + env(safe-area-inset-bottom))}
+.wrap{width:100%;max-width:440px}
+.card{background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 18px 50px rgba(19,86,67,.10);overflow:hidden}
+.hd{padding:20px 22px 14px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fff,#fbfdfc)}
+.logo{width:46px;height:46px;border-radius:14px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;flex:none;overflow:hidden}
+.logo img{width:100%;height:100%;object-fit:cover}
+.hd .n{font-weight:800;font-size:16px}
+.hd .b{font-size:12.5px;color:var(--muted);margin-top:2px}
+.bd{padding:24px 22px;text-align:center}
+.num{font-family:'Cairo',sans-serif;font-weight:900;font-size:64px;line-height:1;color:var(--green);letter-spacing:1px;direction:ltr}
+.num small{display:block;font-size:12px;color:var(--muted);font-weight:700;letter-spacing:0;margin-bottom:8px}
+.pill{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:7px 16px;border-radius:999px;font-weight:800;font-size:14px;background:var(--soft);color:var(--green);border:1px solid var(--line)}
+.pill.ready{background:#e9f7ef;color:#0f6b45;border-color:#bfe6cf}
+.pill.prep{background:#fff7e6;color:#8a5a00;border-color:#f1dfae}
+.pill.done{background:#eef6ff;color:#1d4f8a;border-color:#cfe1f5}
+.pill.cancel{background:#fdeceb;color:var(--bad);border-color:#f3c6c2}
+.steps{display:flex;gap:6px;margin:20px 0 4px;direction:rtl}
+.steps i{flex:1;height:6px;border-radius:99px;background:#e6ede8}
+.steps i.on{background:var(--green)}
+.steps i.gold{background:var(--gold)}
+.lbls{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-weight:700;margin-top:6px}
+.eta{margin:18px auto 0;max-width:300px;background:var(--cream);border:1px solid #f0e3c4;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.9;color:#6b531f}
+.eta b{font-size:20px;color:#8a5a00;font-variant-numeric:tabular-nums}
+.actions{display:grid;gap:10px;margin-top:18px}
+.btn{appearance:none;border:0;border-radius:14px;padding:15px 18px;font-family:inherit;font-size:16px;font-weight:800;cursor:pointer;transition:transform .08s,opacity .15s}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.primary{background:var(--green);color:#fff;box-shadow:0 8px 20px rgba(19,86,67,.22)}
+.btn.gold{background:var(--gold);color:#2c2107}
+.btn.ghost{background:#fff;color:var(--green);border:1px solid var(--line)}
+.btn.review{background:#1a73e8;color:#fff}
+.hint{font-size:12px;color:var(--muted);line-height:1.8;margin-top:16px}
+.foot{text-align:center;font-size:11px;color:#8a9a92;margin-top:14px}
+.bigicon{font-size:52px;margin-bottom:6px}
+hidden{display:none!important}
+.err{background:#fdeceb;border:1px solid #f3c6c2;color:#8c1d18;border-radius:14px;padding:16px;font-size:14px;line-height:1.9}
+@media(max-height:640px){.num{font-size:52px}.bd{padding:18px}.eta{margin-top:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="hd">
+      <div class="logo" id="mLogo">☕</div>
+      <div><div class="n" id="mName">…</div><div class="b" id="mBranch">…</div></div>
+    </div>
+    <div class="bd" id="body">
+      <div class="bigicon">⏳</div>
+      <div style="font-weight:800">جارٍ فتح رابط طلبك…</div>
+      <div class="hint">الرابط خاص بك ولا يحتاج تطبيقاً ولا تسجيل دخول.</div>
+    </div>
+  </div>
+  <div class="foot">بصمة إبداع · رابط الطلب صالح لهذه الزيارة فقط</div>
+</div>
+<script>
+(function(){
+  'use strict';
+  var TOKEN = (location.pathname.match(/^\/o\/([a-f0-9]{32})/) || [])[1];
+  var API = '/api/public/order/' + TOKEN;
+  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false };
+  var $ = function(id){ return document.getElementById(id); };
+  var AR = function(n){ return Number(n).toLocaleString('ar-EG'); };
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+
+  function api(path, opts){
+    opts = opts || {};
+    var headers = { 'X-Basma-Client':'portal', 'Accept':'application/json' };
+    if (opts.body) headers['Content-Type'] = 'application/json';
+    return fetch(path, { method: opts.method || 'GET', headers: headers, credentials:'same-origin', body: opts.body ? JSON.stringify(opts.body) : undefined })
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ return { ok:r.ok, status:r.status, data:d }; }); });
+  }
+  function buzz(){
+    try { if (navigator.vibrate) navigator.vibrate([220,90,220,90,360]); } catch(e){}
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      [880, 1174, 1568].forEach(function(f,i){
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type='sine'; o.frequency.value=f;
+        var t = ctx.currentTime + i*0.16;
+        g.gain.setValueAtTime(0.0001,t);
+        g.gain.exponentialRampToValueAtTime(0.22,t+0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001,t+0.2);
+        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+0.22);
+      });
+    } catch(e){}
+  }
+  function shell(inner){ $('body').innerHTML = inner; }
+  function header(d){
+    if (!d) return;
+    if (d.merchant) {
+      $('mName').textContent = d.merchant.name || 'المتجر';
+      $('mBranch').textContent = d.branch ? ('فرع ' + d.branch) : 'البيجر · الطابور الحي';
+      if (d.merchant.logo_url) { $('mLogo').innerHTML = '<img src="'+esc(d.merchant.logo_url)+'" alt="">'; }
+      else { $('mLogo').textContent = (d.merchant.name || 'م').slice(0,1); }
+    }
+  }
+  function stepHtml(status){
+    var order = ['new','preparing','ready'];
+    var idx = order.indexOf(status);
+    if (status === 'delivered') idx = 3;
+    var bars = [0,1,2].map(function(i){
+      var cls = i < idx ? 'on' : (i === idx ? (status==='ready' ? 'gold on' : 'on') : '');
+      return '<i class="'+cls+'"></i>';
+    }).join('');
+    return '<div class="steps">'+bars+'</div>' +
+      '<div class="lbls"><span>استُلم</span><span>قيد التحضير</span><span>جاهز</span></div>';
+  }
+  function countdown(d){
+    var o = d.order || {};
+    if (!o.created_at || !o.eta_minutes) return '';
+    var end = new Date(o.created_at).getTime() + o.eta_minutes*60000;
+    var left = Math.max(0, Math.round((end - Date.now())/1000));
+    if (o.status === 'ready') return '<div class="eta">🎉 <b>طلبك جاهز الآن</b><br>تفضّل بالاستلام من الكاشير</div>';
+    if (left <= 0) return '<div class="eta">لحظات ونجهّزه — شكراً لانتظارك</div>';
+    var m = Math.floor(left/60), s = left%60;
+    return '<div class="eta">المتبقّي تقريباً<br><b>'+m+':'+(s<10?'0':'')+s+'</b> دقيقة</div>';
+  }
+  function render(d){
+    header(d);
+    var o = d.order || {};
+    if (d.done){
+      var review = d.review_url ? '<a class="btn review" style="text-decoration:none;display:block" href="'+esc(d.review_url)+'" target="_blank" rel="noopener">⭐ قيّمنا على Google</a>' : '';
+      shell('<div class="bigicon">✅</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
+        '<div class="pill done">تم التسليم · بالعافية!</div>' +
+        '<div class="eta">شكراً لزيارتك — نتمنى رؤيتك قريباً 💚</div>' +
+        '<div class="actions">'+review+'</div>' +
+        '<div class="hint">انتهت صلاحية هذا الرابط بعد قليل ولن يعرض أي بيانات.</div>');
+      stop();
+      return;
+    }
+    if (d.cancelled){
+      shell('<div class="bigicon">↩️</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
+        '<div class="pill cancel">أُلغي الطلب</div>' +
+        '<div class="err" style="margin-top:16px">أُلغي هذا الطلب. إن كان لديك استفسار راجع الكاشير.</div>');
+      stop();
+      return;
+    }
+    var status = o.status;
+    var pill = status === 'ready' ? '<div class="pill ready">🔔 جاهز للاستلام</div>' :
+               status === 'preparing' ? '<div class="pill prep">👨‍🍳 قيد التحضير</div>' :
+               '<div class="pill">🧾 وصل للمتجر</div>';
+    var actions = '';
+    if (status === 'ready') {
+      actions = '<div class="actions">' +
+        '<button class="btn primary" id="gotBtn">استلمت طلبي ✓</button>' +
+        '<button class="btn ghost" id="ringBtn">🔔 أعد رنين الجاهزية</button></div>';
+    } else {
+      actions = '<div class="hint">اترك الصفحة مفتوحة — سترنّ وتهتزّ عند الجاهزية.<br>لا تحتاج إلى تحديث يدوي.</div>';
+    }
+    shell('<div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' + pill + stepHtml(status) + countdown(d) + actions +
+      '<div class="hint">🔒 هذه الصفحة تعرض رقم طلبك وحالته فقط — لا اسمك ولا جوالك ولا مشترياتك.</div>');
+    if (status === 'ready') {
+      $('gotBtn').onclick = confirmDelivered;
+      $('ringBtn').onclick = ring;
+    }
+    if (state.lastStatus && state.lastStatus !== 'ready' && status === 'ready') buzz();
+    state.lastStatus = status;
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = setTimeout(load, Math.max(2, Number(d.poll_seconds)||4)*1000);
+  }
+  function confirmDelivered(){
+    if (state.busy) return;
+    if (!confirm('تأكيد استلام الطلب؟')) return;
+    state.busy = true; $('gotBtn').disabled = true;
+    api(API + '/delivered', { method:'POST', body:{} }).then(function(r){
+      state.busy = false;
+      if (r.ok) {
+        /* احتفظ برقم الطلب واسم المتجر من القراءة السابقة؛ استجابة POST مختصرة عمداً. */
+        var cur = state.data || {};
+        state.data = { merchant: cur.merchant, branch: cur.branch, order: cur.order, done: true, review_url: r.data.review_url };
+        render(state.data);
+        buzz();
+      }
+      else { alert((r.data && r.data.error) || 'تعذّر التأكيد — حدّث الصفحة'); load(); }
+    }).catch(function(){ state.busy=false; alert('تعذّر الاتصال — حاول مجدداً'); });
+  }
+  function ring(){
+    if (state.busy) return;
+    state.busy = true; $('ringBtn').disabled = true;
+    api(API + '/notify', { method:'POST', body:{} }).then(function(r){
+      state.busy = false; if ($('ringBtn')) $('ringBtn').disabled = false;
+      if (r.ok) { buzz(); alert((r.data && r.data.note) || 'تم إرسال الرنين 🔔'); }
+      else alert((r.data && r.data.error) || 'تعذّر إرسال الرنين');
+    }).catch(function(){ state.busy=false; if ($('ringBtn')) $('ringBtn').disabled=false; });
+  }
+  function stop(){ state.stopped = true; if (state.timer) clearTimeout(state.timer); }
+  function showFatal(msg){
+    header(state.data);
+    shell('<div class="bigicon">🔒</div><div class="err">'+esc(msg)+'</div><div class="hint">إن كان طلبك لا يزال قائماً فاطلب من المتجر رابطاً جديداً.</div>');
+    stop();
+  }
+  function load(){
+    if (state.stopped) return;
+    if (!TOKEN) { showFatal('رابط الطلب غير صالح'); return; }
+    api(API).then(function(r){
+      if (r.ok) { state.data = r.data; render(r.data); return; }
+      if (r.status === 403) return showFatal('المتجر غير متاح حالياً');
+      showFatal((r.data && r.data.error) || 'تعذّر فتح رابط الطلب');
+    }).catch(function(){
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = setTimeout(load, 6000);
+    });
+  }
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden && !state.stopped) load(); });
+  load();
+})();
+</script>
+</body>
+</html>

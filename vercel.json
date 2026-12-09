@@ -104,6 +104,10 @@
       "dest": "/card.html"
     },
     {
+      "src": "/o/(.*)",
+      "dest": "/order.html"
+    },
+    {
       "src": "/gift/(.*)",
       "dest": "/gift.html"
     },

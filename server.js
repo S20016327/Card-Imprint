@@ -42,7 +42,7 @@ if (process.env.RENDER_EXTERNAL_URL) { const u = process.env.RENDER_EXTERNAL_URL
 for (const k of ['VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_URL']) { const v = (process.env[k] || '').trim(); if (v) { const u = v.startsWith('http') ? v : 'https://' + v; if (!ALLOWED_ORIGINS.includes(u)) ALLOWED_ORIGINS.push(u); } }
 /* سلطة المزوّد: الباقات والمزايا المعروفة (لإدارة المصفوفة والتحقّق من المدخلات). */
 const PROVIDER_PLANS = ['seed', 'athar', 'ibdaa', 'chains'];
-const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art', 'gift_stamps', 'group_challenges', 'referrals', 'rewards_market', 'weekly_reports'];
+const PROVIDER_FEATURES = ['customers', 'custom_links', 'circle_notifications', 'wallet_passes', 'basic_reports', 'campaigns', 'ai_taste', 'pos_integrations', 'advanced_reports', 'api_access', 'team_roles', 'unlimited_branches', 'custom_card_art', 'gift_stamps', 'group_challenges', 'referrals', 'rewards_market', 'weekly_reports', 'live_queue'];
 /* الميزات الحصرية — كتالوج للعرض لدى المزود (اسم/وصف/سعر إضافة مقترح) */
 const VIRAL_FEATURES = {
   gift_stamps: { ar: 'إهداء ختم', en: 'Gift a stamp', desc_ar: 'العميل يهدي ختمًا لصديق فيجرب المحل', desc_en: 'Customers gift a stamp to a friend', addon: 49 },
@@ -52,7 +52,7 @@ const VIRAL_FEATURES = {
   weekly_reports: { ar: 'تقرير أسبوعي بالبريد/واتساب', en: 'Weekly email/WhatsApp report', desc_ar: 'ملخص أداء أسبوعي يُرسل لصاحب المتجر تلقائيًا', desc_en: 'Automatic weekly performance digest to the owner', addon: 39 }
 };
 /* حالة نضج كل ميزة: working = مطبّقة وبوابتها فعلية · base = تعمل للجميع (أساسية) · nominal = اسمية/قريبًا (بلا تنفيذ بعد) */
-const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'working', advanced_reports: 'working', gift_stamps: 'working', group_challenges: 'working', referrals: 'working', rewards_market: 'working', weekly_reports: 'working' };
+const FEATURE_STATUS = { customers: 'base', custom_links: 'base', wallet_passes: 'base', circle_notifications: 'working', basic_reports: 'working', campaigns: 'working', pos_integrations: 'working', api_access: 'working', team_roles: 'working', custom_card_art: 'working', unlimited_branches: 'working', ai_taste: 'working', advanced_reports: 'working', gift_stamps: 'working', group_challenges: 'working', referrals: 'working', rewards_market: 'working', weekly_reports: 'working', live_queue: 'working' };
 
 /* سقف الفروع حسب الباقة (سلاسل = غير محدود). يُفرض خادميًا عند إنشاء فرع. */
 const BRANCH_CAP = { seed: 1, athar: 3, ibdaa: 10, chains: Infinity };
@@ -342,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v81';
+const APP_VERSION = 'v82';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -2527,6 +2527,298 @@ const analyticsIp = new Map(); /* حد أحداث التحليلات لكل IP: 
 const posRate = new Map();   /* حد طلبات POS لكل مفتاح: 240/دقيقة */
 const posBadIp = new Map();  /* حد المفاتيح الخاطئة لكل IP: 30/دقيقة (ضد تخمين المفاتيح) */
 const posUsedAt = new Map(); /* آخر استخدام لكل مفتاح — كتابة مخنوقة مرة/60 ثانية */
+/* ═══════════════════════════════════════════════════════════════════════════
+   v82 · الطابور الحي (Live Queue)
+   - الرابط العام: /o/<token> — توكن 128-bit يُنشأ هنا ولا يُخزَّن إلا sha256 منه.
+   - الصفحة العامة لا تكشف اسم/جوال الزبون ولا الطلبية: رقم/حالة/متجر/فرع فقط.
+   - الانتقالات ذرّية (شرط الحالة في UPDATE) ⇒ لا رنينتين ولا تعارض بين جهازين.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const LQ_ACTIVE = ['new', 'preparing', 'ready'];
+const LQ_GRACE_MS = 15 * 60 * 1000;          /* مدة إظهار «بالعافية/أُلغي» قبل قفل الرابط */
+const LQ_RETENTION_DAYS = 90;                 /* حذف الصف المضغوط بعد 90 يوماً (تقارير الفترة محفوظة) */
+const LQ_TTL_HOURS = 24;                      /* سقف صلاحية الرابط مهما حدث */
+const LQ_NEXT = {
+  new: ['preparing', 'ready', 'cancelled'],
+  preparing: ['ready', 'cancelled'],
+  ready: ['delivered', 'cancelled'],
+  delivered: [], cancelled: []
+};
+const LQ_DEFAULT_SETTINGS = { size: 8, dark: '#135643', light: '#ffffff', logo: false, show_num: true, show_store: true, show_branch: true, show_date: true, line: 'امسح الرمز وتابع طلبك' };
+const lqTxt = (v, n = 120) => String(v ?? '').trim().slice(0, n);
+const lqUuid = v => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || '')) ? String(v).toLowerCase() : null);
+const lqDay = (d = new Date()) => new Date(d.getTime() + 3 * 3600e3).toISOString().slice(0, 10); /* الرياض UTC+3 */
+const lqToken = () => crypto.randomBytes(16).toString('hex');
+const lqHash = t => sha256(`live-queue:${t}`);
+const lqUrl = (req, t) => `${baseUrl(req)}/o/${t}`;
+
+function lqSettings(raw) {
+  const s = { ...LQ_DEFAULT_SETTINGS };
+  if (!raw || typeof raw !== 'object') return s;
+  if ([6, 8, 10, 12].includes(Number(raw.size))) s.size = Number(raw.size);
+  for (const k of ['dark', 'light']) if (/^#[0-9a-f]{6}$/i.test(String(raw[k] || ''))) s[k] = String(raw[k]);
+  for (const k of ['logo', 'show_num', 'show_store', 'show_branch', 'show_date']) if (typeof raw[k] === 'boolean') s[k] = raw[k];
+  if (raw.line !== undefined) s.line = lqTxt(raw.line, 80);
+  return s;
+}
+function lqOrderOut(r, extra = {}) {
+  return {
+    id: r.id, num: r.num, status: r.status, label: r.label || null,
+    branch_id: r.branch_id || null, eta_minutes: r.eta_minutes || null,
+    order_day: r.order_day || null,
+    created_at: r.created_at, ready_at: r.ready_at || null,
+    delivered_at: r.delivered_at || null, cancelled_at: r.cancelled_at || null,
+    cancel_reason: r.cancel_reason || null, expires_at: r.expires_at,
+    has_customer: !!r.customer_id, ...extra
+  };
+}
+async function lqAudit(actor, action, mid, id, details) {
+  await one('audit_log', { method: 'POST', body: { actor, action, entity: 'service_orders', entity_id: id, merchant_id: mid, details: details || {} } }).catch(() => {});
+}
+
+/* إنشاء طلب: idempotency بـclient_ref + رقم يومي محمي بفهرس فريد (إعادة محاولة عند التزاحم) */
+async function lqCreate(req, res, { mid, actor, body }) {
+  const label = lqTxt(body.label, 120);
+  if (!label) return json(res, 400, { error: 'اكتب الطلب/الصنف (مثال: كنافة)' });
+  const branchId = lqUuid(body.branch_id);
+  if (branchId) {
+    const br = await one(`branches?id=eq.${branchId}&merchant_id=eq.${mid}&select=id`);
+    if (!br || !br.length) return json(res, 400, { error: 'الفرع غير موجود' });
+  }
+  const clientRef = lqUuid(body.client_ref) || crypto.randomUUID();
+  const existing = await one(`service_orders?merchant_id=eq.${mid}&client_ref=eq.${clientRef}&select=*`);
+  if (existing && existing.length) {
+    return json(res, 200, { order: lqOrderOut(existing[0]), duplicate: true, note: 'الطلب مسجّل مسبقًا — استخدم «إعادة إصدار QR» إن احتجت رابطًا جديدًا' });
+  }
+  let customerId = null;
+  const phone = normPhone(body.phone);
+  if (phone) {
+    const ph = sha256(`${mid}:${phone}`);
+    const c = await one(`customers?merchant_id=eq.${mid}&phone_hash=eq.${ph}&select=id`);
+    customerId = (c && c[0] && c[0].id) || null;
+  }
+  const eta = Math.min(120, Math.max(1, parseInt(body.eta_minutes, 10) || 8));
+  const day = lqDay();
+  const dupOut = r => json(res, 200, { order: lqOrderOut(r), duplicate: true, note: 'الطلب مسجّل مسبقًا — استخدم «إعادة إصدار QR» إن احتجت رابطًا جديدًا' });
+  let token = null, row = null, lastErr = null;
+  /* التزامن: لو وصل طلبان بنفس client_ref في اللحظة نفسها، أحدهما يُنشئ والآخر
+     يقرأ الصف نفسه ويعيده (لا 500 ولا طلب مكرر). ولو تزاحم رقمان نعيد قراءة
+     أكبر رقم بدلاً من ترك فجوات أو الاعتماد على +attempt. */
+  for (let attempt = 0; attempt < 8 && !row; attempt++) {
+    const dup = await one(`service_orders?merchant_id=eq.${mid}&client_ref=eq.${clientRef}&select=*`);
+    if (dup && dup.length) return dupOut(dup[0]);
+    const nums = await one(`service_orders?merchant_id=eq.${mid}&order_day=eq.${day}&select=num&order=num.desc&limit=1`);
+    const nextNum = ((nums && nums[0] && nums[0].num) || 0) + 1;
+    token = lqToken();
+    try {
+      const ins = await one('service_orders', {
+        method: 'POST', prefer: 'return=representation',
+        body: { merchant_id: mid, branch_id: branchId, customer_id: customerId, client_ref: clientRef, num: nextNum, order_day: day, label, status: 'new', eta_minutes: eta, token_hash: lqHash(token) }
+      });
+      row = ins && ins[0];
+    } catch (e) {
+      lastErr = e;
+      if (e.status !== 409) throw e;
+      const raced = await one(`service_orders?merchant_id=eq.${mid}&client_ref=eq.${clientRef}&select=*`);
+      if (raced && raced.length) return dupOut(raced[0]);
+    }
+  }
+  if (!row) throw lastErr || new Error('تعذر إنشاء الطلب');
+  await lqAudit(actor, 'queue.create', mid, row.id, { num: row.num, branch_id: branchId, has_customer: !!customerId });
+  return json(res, 201, { order: lqOrderOut(row), token, url: lqUrl(req, token) });
+}
+
+async function lqList(res, { mid, u }) {
+  const day = lqDay();
+  const limit = Math.min(200, Math.max(1, parseInt(u.searchParams.get('limit') || '100', 10)));
+  const rows = await one(`service_orders?merchant_id=eq.${mid}&select=*&order=created_at.desc&limit=${limit}`);
+  const today = (rows || []).filter(r => String(r.order_day) === day);
+  const waits = today.filter(r => r.status === 'delivered' && r.delivered_at)
+    .map(r => (new Date(r.delivered_at) - new Date(r.created_at)) / 60000)
+    .filter(n => n >= 0 && n < 600);
+  const stats = {
+    today: today.length,
+    waiting: today.filter(r => r.status === 'new' || r.status === 'preparing').length,
+    ready: today.filter(r => r.status === 'ready').length,
+    delivered: today.filter(r => r.status === 'delivered').length,
+    avg_wait_min: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : 0
+  };
+  return json(res, 200, { rows: (rows || []).map(r => lqOrderOut(r)), stats, day });
+}
+
+async function lqSetStatus(req, res, { mid, actor, id, to, reason }) {
+  if (![...LQ_ACTIVE, 'delivered', 'cancelled'].includes(to)) return json(res, 400, { error: 'حالة غير صالحة' });
+  const rows = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&select=*`);
+  const cur = rows && rows[0];
+  if (!cur) return json(res, 404, { error: 'الطلب غير موجود' });
+  if (cur.status === to) return json(res, 200, { order: lqOrderOut(cur), unchanged: true });
+  if (!LQ_NEXT[cur.status] || !LQ_NEXT[cur.status].includes(to)) {
+    return json(res, 409, { error: `لا يمكن الانتقال من «${cur.status}» إلى «${to}»`, order: lqOrderOut(cur) });
+  }
+  const now = new Date().toISOString();
+  const patch = { status: to };
+  if (to === 'ready') patch.ready_at = cur.ready_at || now;
+  if (to === 'delivered') { patch.delivered_at = now; patch.customer_id = null; patch.label = null; }
+  if (to === 'cancelled') { patch.cancelled_at = now; patch.cancel_reason = lqTxt(reason, 200) || null; patch.customer_id = null; }
+  /* شرط status في WHERE: الضغطة المزدوجة/جهازان = تحديث واحد فقط */
+  const upd = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&status=eq.${cur.status}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+  const row = upd && upd[0];
+  if (!row) return json(res, 409, { error: 'تغيّرت حالة الطلب من جهاز آخر — حدّث اللوحة' });
+  if (to === 'ready' && cur.customer_id) {
+    try {
+      if (!(await pushRecentlySent(cur.customer_id, 'order_ready', cur.id, 60))) {
+        await pushToCustomer(mid, cur.customer_id, {
+          kind: 'order_ready', ref_id: cur.id, url: '/app.html',
+          title: 'طلبك جاهز 🔔',
+          body: `طلبك رقم ${cur.num} جاهز — استلمه من الفرع.`,
+          tag: 'order-ready-' + cur.id
+        });
+      }
+    } catch {}
+  }
+  await lqAudit(actor, `queue.${to}`, mid, row.id, { from: cur.status, num: row.num, reason: patch.cancel_reason || undefined });
+  return json(res, 200, { order: lqOrderOut(row) });
+}
+
+/* إعادة إصدار QR: يولّد توكناً جديداً ويُبطل القديم ذرّياً (طبعة خاطئة/ضياع) */
+async function lqReissue(req, res, { mid, actor, id }) {
+  const rows = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&select=*`);
+  const cur = rows && rows[0];
+  if (!cur) return json(res, 404, { error: 'الطلب غير موجود' });
+  if (!LQ_ACTIVE.includes(cur.status)) return json(res, 409, { error: 'الطلب منتهٍ — لا يمكن إصدار رابط جديد له' });
+  const token = lqToken();
+  const upd = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&status=in.(${LQ_ACTIVE.join(',')})`, {
+    method: 'PATCH', prefer: 'return=representation',
+    body: { token_hash: lqHash(token), expires_at: new Date(Date.now() + LQ_TTL_HOURS * 3600e3).toISOString() }
+  });
+  const row = upd && upd[0];
+  if (!row) return json(res, 409, { error: 'تغيّرت حالة الطلب — حدّث اللوحة' });
+  await lqAudit(actor, 'queue.reissue', mid, row.id, { num: row.num });
+  return json(res, 200, { order: lqOrderOut(row), token, url: lqUrl(req, token) });
+}
+
+async function lqSettingsGet(res, merchant) {
+  const branches = await one(`branches?merchant_id=eq.${merchant.id}&active=eq.true&select=id,name&order=created_at.asc`).catch(() => []);
+  return json(res, 200, {
+    settings: lqSettings(merchant.queue_settings),
+    review_url: merchant.google_review_url || '',
+    merchant: { name: merchant.name, logo_url: merchant.logo_url || null },
+    branches: branches || []
+  });
+}
+async function lqSettingsPut(req, res, { mid, actor, merchant, body }) {
+  const merged = { ...lqSettings(merchant.queue_settings), ...(body.settings && typeof body.settings === 'object' ? body.settings : {}) };
+  const settings = lqSettings(merged);
+  const patch = { queue_settings: settings };
+  if (body.review_url !== undefined) {
+    const url = lqTxt(body.review_url, 500);
+    if (url && !/^https:\/\/(g\.page|search\.google\.com|maps\.app\.goo\.gl|www\.google\.com|goo\.gl)\//i.test(url)) {
+      return json(res, 400, { error: 'رابط التقييم يجب أن يكون رابط Google صحيحاً يبدأ بـ https' });
+    }
+    patch.google_review_url = url || null;
+  }
+  await one(`merchants?id=eq.${mid}`, { method: 'PATCH', body: patch });
+  await lqAudit(actor, 'queue.settings', mid, mid, { review_url: patch.google_review_url !== undefined ? !!patch.google_review_url : undefined });
+  return json(res, 200, { settings, review_url: patch.google_review_url !== undefined ? (patch.google_review_url || '') : (merchant.google_review_url || '') });
+}
+
+/* ── القراءة العامة: 404/410 كسلياً (نفس فلسفة card_links) ── */
+async function lqPublicLookup(token) {
+  if (!/^[a-f0-9]{32}$/.test(String(token || ''))) return null;
+  const rows = await one(`service_orders?token_hash=eq.${lqHash(token)}&select=*`);
+  return (rows && rows[0]) || null;
+}
+async function lqPublicBase(o) {
+  const merchant = await merchantOr404(o.merchant_id);
+  if (merchant.status === 'suspended' || merchant.archived_at) { const e = new Error('المتجر غير متاح حالياً'); e.status = 403; throw e; }
+  let branchName = null;
+  if (o.branch_id) { const b = await one(`branches?id=eq.${o.branch_id}&merchant_id=eq.${o.merchant_id}&select=name`); branchName = (b && b[0] && b[0].name) || null; }
+  return {
+    merchant: { name: merchant.name, logo_url: merchant.logo_url || null },
+    branch: branchName,
+    order: { num: o.num, status: o.status },
+    review_url: merchant.google_review_url || null
+  };
+}
+async function lqPublicGet(res, token) {
+  const o = await lqPublicLookup(token);
+  if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
+  const base = await lqPublicBase(o);
+  const now = Date.now();
+  if (o.status === 'delivered') {
+    const at = o.delivered_at ? new Date(o.delivered_at).getTime() : now;
+    if (now - at <= LQ_GRACE_MS) return json(res, 200, { ...base, done: true });
+    await sb(`service_orders?id=eq.${o.id}`, { method: 'PATCH', body: { token_hash: null } }).catch(() => {});
+    return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  }
+  if (o.status === 'cancelled') {
+    const at = o.cancelled_at ? new Date(o.cancelled_at).getTime() : now;
+    if (now - at <= LQ_GRACE_MS) return json(res, 200, { ...base, cancelled: true });
+    await sb(`service_orders?id=eq.${o.id}`, { method: 'PATCH', body: { token_hash: null } }).catch(() => {});
+    return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  }
+  if (!o.expires_at || new Date(o.expires_at).getTime() < now) {
+    await sb(`service_orders?id=eq.${o.id}`, { method: 'PATCH', body: { token_hash: null } }).catch(() => {});
+    return json(res, 410, { error: 'انتهت صلاحية رابط الطلب، اطلب رابطاً جديداً من المتجر' });
+  }
+  return json(res, 200, {
+    ...base,
+    order: { ...base.order, created_at: o.created_at, ready_at: o.ready_at, eta_minutes: o.eta_minutes || null, expires_at: o.expires_at },
+    poll_seconds: 4
+  });
+}
+async function lqPublicDelivered(res, token) {
+  const o = await lqPublicLookup(token);
+  if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
+  const base = await lqPublicBase(o);
+  if (o.status === 'delivered') return json(res, 200, { ok: true, done: true, review_url: base.review_url });
+  if (o.status === 'cancelled') return json(res, 410, { error: 'أُلغي هذا الطلب — راجع الكاشير' });
+  if (o.status !== 'ready') return json(res, 409, { error: 'الطلب لم يُجهَّز بعد' });
+  if (!o.expires_at || new Date(o.expires_at).getTime() < Date.now()) return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  const upd = await one(`service_orders?id=eq.${o.id}&status=eq.ready`, {
+    method: 'PATCH', prefer: 'return=representation',
+    body: { status: 'delivered', delivered_at: new Date().toISOString(), customer_id: null, label: null }
+  });
+  if (!upd || !upd.length) return json(res, 409, { error: 'تغيّرت حالة الطلب — حدّث الصفحة' });
+  await lqAudit('customer:public', 'queue.delivered', o.merchant_id, o.id, { num: o.num, via: 'qr' });
+  return json(res, 200, { ok: true, done: true, review_url: base.review_url });
+}
+async function lqPublicNotify(res, token) {
+  const o = await lqPublicLookup(token);
+  if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
+  if (o.status !== 'ready') return json(res, 409, { error: 'الطلب ليس في حالة «جاهز»' });
+  if (!o.customer_id) return json(res, 200, { ok: true, sent: 0, note: 'لا يوجد جهاز مرتبط بهذا الطلب — راجع الكاشير' });
+  if (await pushRecentlySent(o.customer_id, 'order_ready', o.id, 15)) return json(res, 200, { ok: true, sent: 0, deduped: true });
+  const r = await pushToCustomer(o.merchant_id, o.customer_id, {
+    kind: 'order_ready', ref_id: o.id, url: '/app.html',
+    title: 'طلبك جاهز 🔔', body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`, tag: 'order-ready-' + o.id
+  });
+  return json(res, 200, { ok: true, sent: r.sent || 0 });
+}
+/* إعادة رنين يدوية من شاشة التشغيل — مقيدة بدقيقة لمنع الازدواج والإزعاج */
+async function lqRenotify(req, res, { mid, actor, id }) {
+  const rows = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&select=*`);
+  const o = rows && rows[0];
+  if (!o) return json(res, 404, { error: 'الطلب غير موجود' });
+  if (o.status !== 'ready') return json(res, 409, { error: 'الرنين متاح فقط بعد تحويل الطلب إلى «جاهز»' });
+  if (!o.customer_id) return json(res, 200, { ok: true, sent: 0, note: 'لا يوجد جوال مرتبط بهذا الطلب — اطلب من الزبون فتح رابط الطلب' });
+  if (await pushRecentlySent(o.customer_id, 'order_ready', o.id, 1)) {
+    return json(res, 200, { ok: true, sent: 0, deduped: true, note: 'أُرسل الرنين قبل أقل من دقيقة' });
+  }
+  const r = await pushToCustomer(mid, o.customer_id, {
+    kind: 'order_ready', ref_id: o.id, url: '/app.html',
+    title: 'طلبك جاهز 🔔', body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`, tag: 'order-ready-' + o.id
+  });
+  await lqAudit(actor, 'queue.renotify', mid, o.id, { num: o.num, sent: r.sent || 0 });
+  return json(res, 200, { ok: true, sent: r.sent || 0, total: r.total || 0, note: r.sent ? 'أُعيد إرسال الرنين' : 'لا يوجد جهاز مشترك للإشعارات — اطلب من الزبون فتح رابط الطلب' });
+}
+/* تنظيف دوري: يُستدعى من /api/cron/daily — لا كرون جديد */
+async function lqRetentionSweep() {
+  const now = new Date().toISOString();
+  const cutoff = new Date(Date.now() - LQ_RETENTION_DAYS * 864e5).toISOString();
+  try { await sb(`service_orders?token_hash=not.is.null&expires_at=lt.${now}`, { method: 'PATCH', body: { token_hash: null } }); } catch {}
+  try { await sb(`service_orders?status=in.(delivered,cancelled)&created_at=lt.${cutoff}`, { method: 'DELETE' }); } catch {}
+}
+
 async function api(req, res, u) {
   const p = u.pathname;
   const method = req.method;
@@ -2567,6 +2859,7 @@ async function api(req, res, u) {
     if (!ok) return json(res, 401, { error: 'unauthorized' });
     const report = await buildDailyReport();
     await saveDailyReport(report);
+    await lqRetentionSweep(); /* v82: إقفال الروابط المنتهية + حذف صفوف الطابور المضغوطة بعد 90 يوماً */
     return json(res, 200, { ok: true, day: report.day, kpis: report.kpis });
   }
 
@@ -3626,6 +3919,29 @@ async function api(req, res, u) {
       await one(`support_tickets?id=eq.${ticket.id}`, { method: 'PATCH', body: patch });
       await one('audit_log', { method: 'POST', body: { actor: `merchant:${s.sub}`, action: 'ticket.reply', entity: 'support_tickets', entity_id: ticket.id, merchant_id: mid, details: {} } }).catch(() => {});
       return json(res, 201, { message: msg });
+    }
+
+    /* ── v82: الطابور الحي — إدارة من حساب التاجر ── */
+    if (p.startsWith('/api/merchant/queue')) {
+      await requireFeature(merchant, 'live_queue', 'الطابور الحي غير متاح في باقتك الحالية — رقِّ باقتك أو تواصل مع المزود');
+      if (p === '/api/merchant/queue/settings' && method === 'GET') return lqSettingsGet(res, merchant);
+      if (p === '/api/merchant/queue/settings' && method === 'PUT') {
+        guardCsrf(req); const b = await readBody(req);
+        return lqSettingsPut(req, res, { mid, actor: `merchant:${s.sub}`, merchant, body: b });
+      }
+      if (p === '/api/merchant/queue' && method === 'GET') return lqList(res, { mid, u });
+      if (p === '/api/merchant/queue/orders' && method === 'POST') {
+        guardCsrf(req); const b = await readBody(req);
+        return lqCreate(req, res, { mid, actor: `merchant:${s.sub}`, body: b });
+      }
+      const qm = p.match(/^\/api\/merchant\/queue\/orders\/([0-9a-f-]{36})\/(status|reissue|notify)$/);
+      if (qm && method === 'POST') {
+        guardCsrf(req); const b = await readBody(req);
+        if (qm[2] === 'reissue') return lqReissue(req, res, { mid, actor: `merchant:${s.sub}`, id: qm[1] });
+        if (qm[2] === 'notify') return lqRenotify(req, res, { mid, actor: `merchant:${s.sub}`, id: qm[1] });
+        return lqSetStatus(req, res, { mid, actor: `merchant:${s.sub}`, id: qm[1], to: String(b.status || ''), reason: b.reason });
+      }
+      return json(res, 404, { error: 'not_found' });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -4823,6 +5139,25 @@ async function api(req, res, u) {
       if (r.status === 200) await one('audit_log', { method: 'POST', body: { actor: `staff:${s.sub}`, action: 'birthday_gift_redeem', entity: 'birthday_gifts', entity_id: r.body.gift.id, merchant_id: mid, details: { code: r.body.gift.code, gift_type: r.body.gift.gift_type } } }).catch(() => {});
       return json(res, r.status, r.body);
     }
+
+    /* ── v82: الطابور الحي — تشغيل من شاشة الكاشير (نفس منطق التاجر، بلا إعدادات) ── */
+    if (p.startsWith('/api/staff/queue')) {
+      await requireFeature(merchant, 'live_queue', 'الطابور الحي غير متاح في باقة المتجر');
+      if (p === '/api/staff/queue/settings' && method === 'GET') return lqSettingsGet(res, merchant);
+      if (p === '/api/staff/queue' && method === 'GET') return lqList(res, { mid, u });
+      if (p === '/api/staff/queue/orders' && method === 'POST') {
+        guardCsrf(req); const b = await readBody(req);
+        return lqCreate(req, res, { mid, actor: `staff:${s.sub}`, body: b });
+      }
+      const qm = p.match(/^\/api\/staff\/queue\/orders\/([0-9a-f-]{36})\/(status|reissue|notify)$/);
+      if (qm && method === 'POST') {
+        guardCsrf(req); const b = await readBody(req);
+        if (qm[2] === 'reissue') return lqReissue(req, res, { mid, actor: `staff:${s.sub}`, id: qm[1] });
+        if (qm[2] === 'notify') return lqRenotify(req, res, { mid, actor: `staff:${s.sub}`, id: qm[1] });
+        return lqSetStatus(req, res, { mid, actor: `staff:${s.sub}`, id: qm[1], to: String(b.status || ''), reason: b.reason });
+      }
+      return json(res, 404, { error: 'not_found' });
+    }
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -5591,7 +5926,16 @@ function cityCoords(city) {
     return json(res, 200, { ...global.__pubStats.data, updated_at: new Date(global.__pubStats.at).toISOString() });
   }
 
-  /* ----- Public join / card ----- */
+  /* ── v82: الطابور الحي — الصفحة العامة للزبون (توكن 128-bit، بلا جلسة) ── */
+let lqPub = p.match(/^\/api\/public\/order\/([a-f0-9]{32})$/);
+if (lqPub && method === 'GET') return lqPublicGet(res, lqPub[1]);
+lqPub = p.match(/^\/api\/public\/order\/([a-f0-9]{32})\/(delivered|notify)$/);
+if (lqPub && method === 'POST') {
+  guardCsrf(req);
+  return lqPub[2] === 'delivered' ? lqPublicDelivered(res, lqPub[1]) : lqPublicNotify(res, lqPub[1]);
+}
+
+/* ----- Public join / card ----- */
   let m = p.match(/^\/api\/public\/join\/([a-z0-9-]{4,40})$/);
   if (m) {
     const slug = m[1];
@@ -5815,6 +6159,8 @@ function serveStatic(req, res, u) {
   if (pathname === '/app' || pathname.startsWith('/app/')) pathname = '/app.html';
   if (pathname.startsWith('/join/')) pathname = '/join.html';
   if (pathname.startsWith('/card/')) pathname = '/card.html';
+  /* v82: صفحة طلب الطابور الحي العامة — الرابط نفسه هو الصلاحية */
+  if (pathname.startsWith('/o/')) pathname = '/order.html';
   if (pathname.startsWith('/gift/')) pathname = '/gift.html';
   if (pathname.startsWith('/r/')) pathname = '/r.html';
   if (pathname === '/pay' || pathname === '/checkout') pathname = '/checkout.html';

@@ -6,6 +6,7 @@
 <title data-i18n="brand.merchant">بوابة التاجر · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
 <link rel="stylesheet" href="/assets/css/console.css?v=67">
+<link rel="stylesheet" href="/assets/css/queue.css?v=82">
 <link rel="stylesheet" href="/assets/css/skin.css?v=67">
 <link rel="stylesheet" href="/assets/css/geo.css?v=60">
 <link rel="stylesheet" href="/assets/css/offers.css?v=60">
@@ -99,6 +100,7 @@
     <div class="side-section" data-i18n="nav.intelSection">الذكاء والتكامل</div>
     <nav class="side-nav">
       <a href="#pos" data-page="pos"><span class="ic">🧾</span> <span data-i18n="nav.pos">ربط الكاشير</span></a>
+      <a href="#queue" data-page="queue"><span class="ic">🔔</span> <span data-i18n="nav.queue">الطابور الحي</span></a>
       <a href="#reports" data-page="reports"><span class="ic">📊</span> <span data-i18n="nav.reports">التقارير الأسبوعية</span></a>
     </nav>
     <div class="side-section" data-i18n="nav.support">الدعم</div>
@@ -365,6 +367,9 @@
       </section>
 
       <!-- WEEKLY REPORTS (Batch 3) -->
+      <section class="page" id="page-queue">
+        <div id="lqMerchant"></div>
+      </section>
       <section class="page" id="page-reports">
         <div id="repGate" class="hidden"><div class="alert warn" data-i18n="rep.gate">🔒 التقارير الأسبوعية ميزة حصرية — تواصل مع المزود لتفعيلها.</div></div>
         <div id="repBody" class="hidden">
@@ -536,12 +541,13 @@
 </div></div>
 <div id="toast"></div>
 <script src="/assets/js/categories.js?v=60"></script>
-<script src="/assets/js/console.js?v=68b"></script>
+<script src="/assets/js/console.js?v=82"></script>
 <script src="/assets/js/geo.js?v=60"></script>
 <script src="/assets/vendor/qrcode/qrcode.js?v=60"></script>
 <script src="/assets/js/poster.js?v=60"></script>
 <script src="/assets/js/promo.js?v=60"></script>
-<script src="/assets/js/merchant.js?v=81"></script>
+<script src="/assets/js/merchant.js?v=82"></script>
+<script src="/assets/js/queue.js?v=82"></script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>

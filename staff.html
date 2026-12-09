@@ -7,6 +7,7 @@
 <title data-i18n="staff.title">شاشة الكاشير · بصمة إبداع</title>
 <link rel="icon" href="/logo-icon.png">
 <link rel="stylesheet" href="/assets/css/console.css?v=67">
+<link rel="stylesheet" href="/assets/css/queue.css?v=82">
 <link rel="stylesheet" href="/assets/css/skin.css?v=67">
 <script>try{if(localStorage.getItem('basma_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>
 <script>try{document.documentElement.setAttribute('data-skin',localStorage.getItem('basma_skin')||'luxe');}catch(e){}</script>
@@ -30,6 +31,7 @@
 .st-stat.hint .l{font-size:13px;line-height:1.6}
 </style>
 <main class="staff-main">
+  <div id="stQueue" style="margin-bottom:18px"></div>
   <div class="staff-stats">
     <div class="st-stat"><span class="v" id="stStamps">0</span><span class="l" data-i18n="staff.statStamps">أختام اليوم</span></div>
     <div class="st-stat"><span class="v" id="stRedeems">0</span><span class="l" data-i18n="staff.statRedeems">مكافآت اليوم</span></div>
@@ -47,9 +49,11 @@
   </div>
 </main>
 <div id="toast"></div>
-<script src="/assets/js/console.js?v=68b"></script>
+<script src="/assets/js/console.js?v=82"></script>
 <script src="/assets/js/categories.js?v=60"></script>
+<script src="/assets/vendor/qrcode/qrcode.js?v=60"></script>
 <script src="/assets/js/staff.js?v=60"></script>
+<script src="/assets/js/queue.js?v=82"></script>
 <script src="/assets/js/monitor.js?v=60"></script>
 </body>
 </html>
