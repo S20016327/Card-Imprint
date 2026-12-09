@@ -44,16 +44,31 @@ self.addEventListener('push', e => {
     lang: 'ar',
     icon: '/pwa-icon-192.png',
     badge: '/pwa-icon-192.png',
-    data: { url }
+    vibrate: Array.isArray(d.vibrate) ? d.vibrate : [220, 90, 220],
+    renotify: !!d.tag,
+    silent: false,
+    data: { url, order_page: d.order_page === true }
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/app.html';
+  const data = e.notification.data || {};
+  const url = data.url || '/app.html';
+  const wantsOrder = data.order_page === true;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    let fallback = null;
     for (const c of all) {
-      try { if (new URL(c.url).origin === self.location.origin) { await c.focus(); c.postMessage({ type: 'push:navigate', url }); return; } } catch { }
+      try {
+        if (new URL(c.url).origin !== self.location.origin) continue;
+        if (wantsOrder && new URL(c.url).pathname.startsWith('/o/')) { await c.focus(); return; }
+        if (!fallback) fallback = c;
+      } catch { }
+    }
+    if (fallback) {
+      await fallback.focus();
+      if ('navigate' in fallback && url) { try { await fallback.navigate(url); } catch {} }
+      return;
     }
     if (self.clients.openWindow) await self.clients.openWindow(url);
   })());

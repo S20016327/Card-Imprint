@@ -70,7 +70,7 @@ hidden{display:none!important}
   'use strict';
   var TOKEN = (location.pathname.match(/^\/o\/([a-f0-9]{32})/) || [])[1];
   var API = '/api/public/order/' + TOKEN;
-  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false };
+  var state = { data:null, timer:null, lastStatus:null, busy:false, stopped:false, pushReady:false, pushBusy:false, audio:null, swReg:null };
   var $ = function(id){ return document.getElementById(id); };
   var AR = function(n){ return Number(n).toLocaleString('ar-EG'); };
   var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
@@ -82,12 +82,37 @@ hidden{display:none!important}
     return fetch(path, { method: opts.method || 'GET', headers: headers, credentials:'same-origin', body: opts.body ? JSON.stringify(opts.body) : undefined })
       .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ return { ok:r.ok, status:r.status, data:d }; }); });
   }
+  function pushSupported(){
+    return !!(window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+  }
+  function urlB64(s){
+    var pad = '='.repeat((4 - (s.length % 4)) % 4);
+    var raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(raw.length);
+    for (var i=0;i<raw.length;i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function swRegister(){
+    if (state.swReg) return Promise.resolve(state.swReg);
+    return navigator.serviceWorker.register('/sw.js', { scope:'/' }).then(function(r){ state.swReg = r; return r; });
+  }
+  /* المتصفحات تمنع الصوت قبل أول لمسة؛ نهيّئ AudioContext من لمسة المستخدم ثم نعيد استخدامه. */
+  function ensureAudio(){
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!state.audio) state.audio = new Ctx();
+      if (state.audio.state === 'suspended') state.audio.resume();
+      return state.audio;
+    } catch(e){ return null; }
+  }
+  document.addEventListener('pointerdown', ensureAudio, { passive:true });
+  document.addEventListener('keydown', ensureAudio);
   function buzz(){
     try { if (navigator.vibrate) navigator.vibrate([220,90,220,90,360]); } catch(e){}
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      var ctx = new Ctx();
+      var ctx = ensureAudio();
+      if (!ctx || ctx.state !== 'running') return;
       [880, 1174, 1568].forEach(function(f,i){
         var o = ctx.createOscillator(), g = ctx.createGain();
         o.type='sine'; o.frequency.value=f;
@@ -130,10 +155,17 @@ hidden{display:none!important}
     var m = Math.floor(left/60), s = left%60;
     return '<div class="eta">المتبقّي تقريباً<br><b>'+m+':'+(s<10?'0':'')+s+'</b> دقيقة</div>';
   }
+  function pushBlock(){
+    if (state.pushReady) return '<div class="hint">🔔 رنين هذا الجهاز مفعّل لهذا الطلب.</div>';
+    if (pushSupported() && Notification.permission === 'denied') return '<div class="hint">الإشعارات محظورة في هذا المتصفح — اسمح بها من إعدادات الموقع ثم أعد المحاولة.</div>';
+    if (pushSupported()) return '<button class="btn gold" id="pushBtn">🔔 فعّل رنين هذا الطلب</button>';
+    return '<div class="hint">هذا المتصفح لا يدعم رنين الخلفية — اترك الصفحة مفتوحة.</div>';
+  }
   function render(d){
     header(d);
     var o = d.order || {};
     if (d.done){
+      document.title = 'تم التسليم · بصمة إبداع';
       var review = d.review_url ? '<a class="btn review" style="text-decoration:none;display:block" href="'+esc(d.review_url)+'" target="_blank" rel="noopener">⭐ قيّمنا على Google</a>' : '';
       shell('<div class="bigicon">✅</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
         '<div class="pill done">تم التسليم · بالعافية!</div>' +
@@ -144,6 +176,7 @@ hidden{display:none!important}
       return;
     }
     if (d.cancelled){
+      document.title = 'أُلغي الطلب · بصمة إبداع';
       shell('<div class="bigicon">↩️</div><div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' +
         '<div class="pill cancel">أُلغي الطلب</div>' +
         '<div class="err" style="margin-top:16px">أُلغي هذا الطلب. إن كان لديك استفسار راجع الكاشير.</div>');
@@ -151,36 +184,84 @@ hidden{display:none!important}
       return;
     }
     var status = o.status;
+    document.title = status === 'ready' ? ('🔔 طلبك جاهز #' + AR(o.num)) : 'طلبك · بصمة إبداع';
     var pill = status === 'ready' ? '<div class="pill ready">🔔 جاهز للاستلام</div>' :
                status === 'preparing' ? '<div class="pill prep">👨‍🍳 قيد التحضير</div>' :
                '<div class="pill">🧾 وصل للمتجر</div>';
     var actions = '';
     if (status === 'ready') {
-      actions = '<div class="actions">' +
-        '<button class="btn primary" id="gotBtn">استلمت طلبي ✓</button>' +
-        '<button class="btn ghost" id="ringBtn">🔔 أعد رنين الجاهزية</button></div>';
+      actions = '<div class="actions"><button class="btn primary" id="gotBtn">استلمت طلبي ✓</button>' +
+        (state.pushReady ? '<button class="btn ghost" id="ringBtn">🔔 أعد إرسال الرنين</button>' : '') + '</div>';
+      actions += state.pushReady ? pushBlock() : '<div class="actions">' + pushBlock() + '</div>';
     } else {
-      actions = '<div class="hint">اترك الصفحة مفتوحة — سترنّ وتهتزّ عند الجاهزية.<br>لا تحتاج إلى تحديث يدوي.</div>';
+      actions = '<div class="actions">' + pushBlock() + '</div>' +
+        '<div class="hint">اترك الصفحة مفتوحة — سترنّ عند الجاهزية.<br>ولتصلك بعد إغلاقها، فعّل رنين الطلب.</div>';
     }
     shell('<div class="num"><small>رقم الطلب</small>#'+AR(o.num)+'</div>' + pill + stepHtml(status) + countdown(d) + actions +
       '<div class="hint">🔒 هذه الصفحة تعرض رقم طلبك وحالته فقط — لا اسمك ولا جوالك ولا مشترياتك.</div>');
-    if (status === 'ready') {
-      $('gotBtn').onclick = confirmDelivered;
-      $('ringBtn').onclick = ring;
+    if ($('gotBtn')) $('gotBtn').onclick = confirmDelivered;
+    if ($('ringBtn')) $('ringBtn').onclick = ring;
+    if ($('pushBtn')) $('pushBtn').onclick = enableOrderPush;
+    if (state.lastStatus && state.lastStatus !== 'ready' && status === 'ready') {
+      /* إن لم يكن Web Push مفعّلاً نحاول الرنين المحلي؛ المتصفح قد يتطلب لمسة سابقة. */
+      if (!state.pushReady) buzz();
     }
-    if (state.lastStatus && state.lastStatus !== 'ready' && status === 'ready') buzz();
     state.lastStatus = status;
     if (state.timer) clearTimeout(state.timer);
     state.timer = setTimeout(load, Math.max(2, Number(d.poll_seconds)||4)*1000);
   }
+  function enableOrderPush(){
+    if (state.pushBusy) return;
+    state.pushBusy = true;
+    var btn = $('pushBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التفعيل…'; }
+    var cfg;
+    api(API + '/push/config').then(function(r){
+      if (!r.ok || !r.data.enabled || !r.data.public_key) throw new Error((r.data && r.data.error) || 'الإشعارات غير مُهيّأة حالياً');
+      cfg = r.data;
+      return Notification.requestPermission();
+    }).then(function(perm){
+      if (perm !== 'granted') throw new Error('لم تُمنح صلاحية الإشعارات — يمكنك السماح بها من إعدادات المتصفح.');
+      return swRegister();
+    }).then(function(reg){
+      return reg.pushManager.getSubscription().then(function(sub){
+        if (sub) return sub;
+        return reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:urlB64(cfg.public_key) });
+      });
+    }).then(function(sub){
+      var body = sub && sub.toJSON ? sub.toJSON() : sub;
+      return api(API + '/push/subscribe', { method:'POST', body:{ subscription: body, lang:'ar' } });
+    }).then(function(r){
+      if (!r.ok) throw new Error((r.data && r.data.error) || 'تعذّر حفظ اشتراك الرنين');
+      if (r.data.enabled === false) throw new Error((r.data && r.data.note) || 'الإشعارات غير مُهيّأة على الخادم');
+      state.pushBusy = false;
+      state.pushReady = true;
+      render(state.data);
+      if (state.data && state.data.order && state.data.order.status === 'ready') return ring();
+    }).catch(function(e){
+      state.pushBusy = false;
+      if (state.data) render(state.data);
+      alert((e && e.message) || 'تعذّر تفعيل الرنين');
+    });
+  }
+  /* إن كان المتصفح مشتركاً سابقاً نربط اشتراكه بهذا الطلب دون طلب الإذن مجدداً. */
+  function syncExistingPush(){
+    if (!pushSupported() || Notification.permission !== 'granted') return;
+    swRegister().then(function(reg){ return reg.pushManager.getSubscription(); }).then(function(sub){
+      if (!sub) return;
+      var body = sub.toJSON ? sub.toJSON() : sub;
+      return api(API + '/push/subscribe', { method:'POST', body:{ subscription: body, lang:'ar' } });
+    }).then(function(r){
+      if (r && r.ok && r.data.enabled !== false) { state.pushReady = true; if (state.data) render(state.data); }
+    }).catch(function(){});
+  }
   function confirmDelivered(){
     if (state.busy) return;
     if (!confirm('تأكيد استلام الطلب؟')) return;
-    state.busy = true; $('gotBtn').disabled = true;
+    state.busy = true;
     api(API + '/delivered', { method:'POST', body:{} }).then(function(r){
       state.busy = false;
       if (r.ok) {
-        /* احتفظ برقم الطلب واسم المتجر من القراءة السابقة؛ استجابة POST مختصرة عمداً. */
         var cur = state.data || {};
         state.data = { merchant: cur.merchant, branch: cur.branch, order: cur.order, done: true, review_url: r.data.review_url };
         render(state.data);
@@ -191,12 +272,14 @@ hidden{display:none!important}
   }
   function ring(){
     if (state.busy) return;
-    state.busy = true; $('ringBtn').disabled = true;
+    state.busy = true; if ($('ringBtn')) $('ringBtn').disabled = true;
     api(API + '/notify', { method:'POST', body:{} }).then(function(r){
       state.busy = false; if ($('ringBtn')) $('ringBtn').disabled = false;
-      if (r.ok) { buzz(); alert((r.data && r.data.note) || 'تم إرسال الرنين 🔔'); }
+      if (r.ok) {
+        alert((r.data && r.data.note) || (r.data.sent ? 'تم إرسال الرنين 🔔' : 'لم يُرسل الرنين'));
+      }
       else alert((r.data && r.data.error) || 'تعذّر إرسال الرنين');
-    }).catch(function(){ state.busy=false; if ($('ringBtn')) $('ringBtn').disabled=false; });
+    }).catch(function(){ state.busy=false; if ($('ringBtn')) $('ringBtn').disabled=false; alert('تعذّر الاتصال — حاول مجدداً'); });
   }
   function stop(){ state.stopped = true; if (state.timer) clearTimeout(state.timer); }
   function showFatal(msg){
@@ -218,6 +301,7 @@ hidden{display:none!important}
   }
   document.addEventListener('visibilitychange', function(){ if (!document.hidden && !state.stopped) load(); });
   load();
+  syncExistingPush();
 })();
 </script>
 </body>

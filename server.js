@@ -342,7 +342,7 @@ async function seedOffersFor(mid, category, keys, branchId) {
   return (await one('merchant_offers', { method: 'POST', prefer: 'return=representation', body: rows })) || [];
 }
 /* Task-39 (المرحلة 1): إصدار التطبيق + مهلة احتفاظ المؤرشفات (30 يومًا) ثم حذف نهائي آمن. */
-const APP_VERSION = 'v82';
+const APP_VERSION = 'v82.3';
 const ARCHIVE_RETENTION_DAYS = 30;
 /* Task-40 (مرحلة الدفع): باقات وأسعار + تحويل بنكي (بلا بوابات عالمية). السنوي = شهران مجانًا. */
 const PLANS = {
@@ -776,7 +776,7 @@ async function pushSend(sub, payload) {
   const lib = await push.getLib();
   if (!lib) return { ok: false, error: 'web_push_unavailable' };
   try {
-    await lib.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: 'normal' });
+    await lib.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: payload.kind === 'order_ready' ? 'high' : 'normal' });
     await sb(`push_subscriptions?id=eq.${sub.id}`, { method: 'PATCH', body: { last_ok_at: new Date().toISOString(), fail_count: 0, last_error: null } }).catch(() => {});
     await one('push_log', { method: 'POST', body: { merchant_id: sub.merchant_id, customer_id: sub.customer_id, subscription_id: sub.id, kind: payload.kind || 'generic', ref_id: payload.ref_id || null, status: 'sent' } }).catch(() => {});
     return { ok: true };
@@ -788,15 +788,26 @@ async function pushSend(sub, payload) {
     return { ok: false, error: String(e && e.message).slice(0, 200), gone };
   }
 }
-/* إرسال لكل أجهزة عميل واحد — بلا انتظار طويل ولا كسر لأي مسار (best-effort). */
+/* إرسال لكل أجهزة زبون واحد — بلا انتظار طويل ولا كسر لأي مسار (best-effort). */
 async function pushToCustomer(mid, cid, payload) {
-  if (!push.enabled || !mid || !cid) return { sent: 0 };
+  if (!push.enabled || !mid || !cid) return { sent: 0, total: 0 };
   try {
-    const subs = await one(`push_subscriptions?merchant_id=eq.${mid}&customer_id=eq.${cid}&active=is.true&select=*`);
-    if (!subs || !subs.length) return { sent: 0 };
+    const subs = await one(`push_subscriptions?merchant_id=eq.${mid}&customer_id=eq.${cid}&active=is.true&order_only=is.false&select=*`);
+    if (!subs || !subs.length) return { sent: 0, total: 0 };
     const rs = await Promise.all(subs.map(s => pushSend(s, payload)));
     return { sent: rs.filter(r => r.ok).length, total: subs.length };
-  } catch (e) { console.error('[push] customer', e && e.message); return { sent: 0 }; }
+  } catch (e) { console.error('[push] customer', e && e.message); return { sent: 0, total: 0 }; }
+}
+/* v82.3: رنين طلب محدد — اشتراك الزبون المجهول المرتبط بطلب الطابور الحي.
+   لا يمر على customer_id ولا يُستخدم لقنوات الولاء أو التسويق. */
+async function pushToOrder(orderId, payload) {
+  if (!push.enabled || !orderId) return { sent: 0, total: 0 };
+  try {
+    const subs = await one(`push_subscriptions?order_id=eq.${orderId}&active=is.true&select=*`);
+    if (!subs || !subs.length) return { sent: 0, total: 0 };
+    const rs = await Promise.all(subs.map(s => pushSend(s, payload)));
+    return { sent: rs.filter(r => r.ok).length, total: subs.length };
+  } catch (e) { console.error('[push] order', e && e.message); return { sent: 0, total: 0 }; }
 }
 /* تكرار الإرسال: لا نُرسل نفس التنبيه لنفس العميل أكثر من مرة في النافذة المحددة. */
 async function pushRecentlySent(cid, kind, refId, windowMin) {
@@ -2664,20 +2675,15 @@ async function lqSetStatus(req, res, { mid, actor, id, to, reason }) {
   const upd = await one(`service_orders?id=eq.${id}&merchant_id=eq.${mid}&status=eq.${cur.status}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
   const row = upd && upd[0];
   if (!row) return json(res, 409, { error: 'تغيّرت حالة الطلب من جهاز آخر — حدّث اللوحة' });
-  if (to === 'ready' && cur.customer_id) {
-    try {
-      if (!(await pushRecentlySent(cur.customer_id, 'order_ready', cur.id, 60))) {
-        await pushToCustomer(mid, cur.customer_id, {
-          kind: 'order_ready', ref_id: cur.id, url: '/app.html',
-          title: 'طلبك جاهز 🔔',
-          body: `طلبك رقم ${cur.num} جاهز — استلمه من الفرع.`,
-          tag: 'order-ready-' + cur.id
-        });
-      }
-    } catch {}
+  /* v82.3: الرنين الحقيقي للزبون — لا نكتفي برنين جهاز الكاشير. */
+  let notify = null;
+  if (to === 'ready') notify = await lqNotifyOrder({ ...cur, status: 'ready' });
+  if (to === 'delivered' || to === 'cancelled') {
+    /* اشتراك الطلب المجهول لم يعد له غرض؛ اشتراك الولاء (customer_id) يبقى كما هو. */
+    await sb(`push_subscriptions?order_id=eq.${id}&order_only=is.true`, { method: 'PATCH', body: { active: false } }).catch(() => {});
   }
-  await lqAudit(actor, `queue.${to}`, mid, row.id, { from: cur.status, num: row.num, reason: patch.cancel_reason || undefined });
-  return json(res, 200, { order: lqOrderOut(row) });
+  await lqAudit(actor, `queue.${to}`, mid, row.id, { from: cur.status, num: row.num, reason: patch.cancel_reason || undefined, push_sent: notify ? notify.sent : undefined });
+  return json(res, 200, { order: lqOrderOut(row), notify });
 }
 
 /* إعادة إصدار QR: يولّد توكناً جديداً ويُبطل القديم ذرّياً (طبعة خاطئة/ضياع) */
@@ -2780,20 +2786,94 @@ async function lqPublicDelivered(res, token) {
     body: { status: 'delivered', delivered_at: new Date().toISOString(), customer_id: null, label: null }
   });
   if (!upd || !upd.length) return json(res, 409, { error: 'تغيّرت حالة الطلب — حدّث الصفحة' });
+  await sb(`push_subscriptions?order_id=eq.${o.id}&order_only=is.true`, { method: 'PATCH', body: { active: false } }).catch(() => {});
   await lqAudit('customer:public', 'queue.delivered', o.merchant_id, o.id, { num: o.num, via: 'qr' });
   return json(res, 200, { ok: true, done: true, review_url: base.review_url });
 }
+/* v82.3: رنين موحّد للطلب — جهاز/أجهزة الزبون المرتبطة بالطلب، ثم اشتراك الولاء إن وُجد.
+   لا يُرسل أي إشعار للزبون إذا كان الطلب بلا اشتراك؛ النتيجة تُعاد بصدق للواجهة. */
+async function lqNotifyOrder(o) {
+  if (!o || o.status !== 'ready') return { sent: 0, total: 0 };
+  const payload = {
+    kind: 'order_ready', ref_id: o.id, url: '/', order_page: true,
+    title: 'طلبك جاهز 🔔',
+    body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`,
+    tag: 'order-ready-' + o.id,
+    vibrate: [220, 90, 220, 90, 360]
+  };
+  let r = await pushToOrder(o.id, payload);
+  /* توافق مع الزبون المسجّل مسبقًا في تطبيق الولاء: لا نكرر الإرسال إذا نجح رنين الطلب. */
+  if (r.sent === 0 && o.customer_id) {
+    const c = await pushToCustomer(o.merchant_id, o.customer_id, payload);
+    r = { sent: c.sent, total: r.total + (c.total || 0) };
+  }
+  if (r.sent > 0) {
+    await sb(`service_orders?id=eq.${o.id}`, { method: 'PATCH', body: { last_push_at: new Date().toISOString() } }).catch(() => {});
+  }
+  return r;
+}
+
+/* إعدادات Web Push لصفحة الطلب العامة — المفتاح العام فقط، والتوكن مطلوب. */
+async function lqPublicPushConfig(res, token) {
+  const o = await lqPublicLookup(token);
+  if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
+  if (o.status === 'delivered' || o.status === 'cancelled') return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  if (!o.expires_at || new Date(o.expires_at).getTime() < Date.now()) return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  const cfg = pushConfig();
+  return json(res, 200, { enabled: !!cfg.enabled, public_key: cfg.public_key || null });
+}
+
+/* اشتراك جهاز الزبون في رنين هذا الطلب فقط. لا يُطلب اسم/جوال ولا يُحفظ التوكن الخام. */
+async function lqPublicPushSubscribe(req, res, token) {
+  const o = await lqPublicLookup(token);
+  if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
+  if (!['new', 'preparing', 'ready'].includes(o.status)) return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  if (!o.expires_at || new Date(o.expires_at).getTime() < Date.now()) return json(res, 410, { error: 'انتهت صلاحية رابط الطلب' });
+  const b = await readBody(req).catch(() => ({}));
+  const sub = b && b.subscription;
+  const endpoint = String((sub && sub.endpoint) || '');
+  const p256dh = String((sub && sub.keys && sub.keys.p256dh) || '');
+  const auth = String((sub && sub.keys && sub.keys.auth) || '');
+  let validEndpoint = false;
+  try { const u = new URL(endpoint); validEndpoint = u.protocol === 'https:' && endpoint.length <= 2000; } catch {}
+  if (!validEndpoint || !/^[A-Za-z0-9_-]{20,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,100}$/.test(auth)) {
+    return json(res, 400, { error: 'اشتراك الإشعارات غير صالح' });
+  }
+  /* إذا كان المتصفح مشتركًا سابقًا في ولاء نفس العميل نحافظ على customer_id؛
+     وإذا كان اشتراك طلب قديم ننقله للطلب الحالي (اشتراك واحد لكل متصفح/endpoint). */
+  const found = await one(`push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}&select=id,customer_id,order_only`);
+  const existing = found && found[0];
+  const customerId = o.customer_id || (existing && existing.customer_id) || null;
+  const orderOnly = existing ? existing.order_only !== false : true;
+  const row = {
+    merchant_id: o.merchant_id,
+    customer_id: customerId,
+    order_id: o.id,
+    order_only: orderOnly,
+    endpoint, p256dh, auth,
+    lang: String(b.lang || '').toLowerCase() === 'en' ? 'en' : 'ar',
+    active: true,
+    fail_count: 0,
+    last_error: null
+  };
+  if (existing) {
+    await one(`push_subscriptions?id=eq.${existing.id}`, { method: 'PATCH', body: row });
+  } else {
+    await one('push_subscriptions', { method: 'POST', body: row });
+  }
+  return json(res, 200, { ok: true, enabled: push.enabled, note: push.enabled ? 'تم تفعيل رنين هذا الطلب على الجهاز' : 'الإشعارات غير مُهيّأة على الخادم' });
+}
+
 async function lqPublicNotify(res, token) {
   const o = await lqPublicLookup(token);
   if (!o) return json(res, 404, { error: 'الرابط غير موجود' });
   if (o.status !== 'ready') return json(res, 409, { error: 'الطلب ليس في حالة «جاهز»' });
-  if (!o.customer_id) return json(res, 200, { ok: true, sent: 0, note: 'لا يوجد جهاز مرتبط بهذا الطلب — راجع الكاشير' });
-  if (await pushRecentlySent(o.customer_id, 'order_ready', o.id, 15)) return json(res, 200, { ok: true, sent: 0, deduped: true });
-  const r = await pushToCustomer(o.merchant_id, o.customer_id, {
-    kind: 'order_ready', ref_id: o.id, url: '/app.html',
-    title: 'طلبك جاهز 🔔', body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`, tag: 'order-ready-' + o.id
-  });
-  return json(res, 200, { ok: true, sent: r.sent || 0 });
+  if (o.last_push_at && Date.now() - new Date(o.last_push_at).getTime() < 15 * 60000) {
+    return json(res, 200, { ok: true, sent: 0, deduped: true, note: 'أُرسل الرنين قبل أقل من 15 دقيقة' });
+  }
+  const r = await lqNotifyOrder(o);
+  const note = r.sent ? 'تم إرسال الرنين إلى جهازك 🔔' : (r.total ? 'تعذّر إرسال الرنين الآن — حدّث الصفحة وحاول مجدداً' : 'لم يُفعّل رنين هذا الطلب على أي جهاز بعد');
+  return json(res, 200, { ok: true, sent: r.sent, total: r.total, note });
 }
 /* إعادة رنين يدوية من شاشة التشغيل — مقيدة بدقيقة لمنع الازدواج والإزعاج */
 async function lqRenotify(req, res, { mid, actor, id }) {
@@ -2801,16 +2881,13 @@ async function lqRenotify(req, res, { mid, actor, id }) {
   const o = rows && rows[0];
   if (!o) return json(res, 404, { error: 'الطلب غير موجود' });
   if (o.status !== 'ready') return json(res, 409, { error: 'الرنين متاح فقط بعد تحويل الطلب إلى «جاهز»' });
-  if (!o.customer_id) return json(res, 200, { ok: true, sent: 0, note: 'لا يوجد جوال مرتبط بهذا الطلب — اطلب من الزبون فتح رابط الطلب' });
-  if (await pushRecentlySent(o.customer_id, 'order_ready', o.id, 1)) {
+  if (o.last_push_at && Date.now() - new Date(o.last_push_at).getTime() < 60000) {
     return json(res, 200, { ok: true, sent: 0, deduped: true, note: 'أُرسل الرنين قبل أقل من دقيقة' });
   }
-  const r = await pushToCustomer(mid, o.customer_id, {
-    kind: 'order_ready', ref_id: o.id, url: '/app.html',
-    title: 'طلبك جاهز 🔔', body: `طلبك رقم ${o.num} جاهز — استلمه من الفرع.`, tag: 'order-ready-' + o.id
-  });
+  const r = await lqNotifyOrder(o);
   await lqAudit(actor, 'queue.renotify', mid, o.id, { num: o.num, sent: r.sent || 0 });
-  return json(res, 200, { ok: true, sent: r.sent || 0, total: r.total || 0, note: r.sent ? 'أُعيد إرسال الرنين' : 'لا يوجد جهاز مشترك للإشعارات — اطلب من الزبون فتح رابط الطلب' });
+  const note = r.sent ? 'تم إرسال الرنين للزبون 🔔' : (r.total ? 'تعذّر إرسال الرنين الآن' : 'لا يوجد رنين مفعّل لهذا الطلب — اطلب من الزبون تفعيل رنين صفحة الطلب');
+  return json(res, 200, { ok: true, sent: r.sent, total: r.total, note });
 }
 /* تنظيف دوري: يُستدعى من /api/cron/daily — لا كرون جديد */
 async function lqRetentionSweep() {
@@ -5359,7 +5436,7 @@ async function api(req, res, u) {
         merchant_id: wanted.merchant_id, customer_id: wanted.customer_id, card_id: wanted.card_id,
         endpoint: ep, p256dh: String(keys.p256dh), auth: String(keys.auth),
         ua: String(req.headers['user-agent'] || '').slice(0, 200), lang: (b.lang === 'en' ? 'en' : 'ar'),
-        active: true, fail_count: 0
+        active: true, fail_count: 0, order_only: false, order_id: null
       };
       const saved = await one('push_subscriptions?on_conflict=endpoint', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation', body: row });
       return json(res, 201, { ok: true, id: (saved && saved[0] && saved[0].id) || null });
@@ -5930,6 +6007,12 @@ function cityCoords(city) {
   /* ── v82: الطابور الحي — الصفحة العامة للزبون (توكن 128-bit، بلا جلسة) ── */
 let lqPub = p.match(/^\/api\/public\/order\/([a-f0-9]{32})$/);
 if (lqPub && method === 'GET') return lqPublicGet(res, lqPub[1]);
+lqPub = p.match(/^\/api\/public\/order\/([a-f0-9]{32})\/push\/(config|subscribe)$/);
+if (lqPub && lqPub[2] === 'config' && method === 'GET') return lqPublicPushConfig(res, lqPub[1]);
+if (lqPub && lqPub[2] === 'subscribe' && method === 'POST') {
+  guardCsrf(req);
+  return lqPublicPushSubscribe(req, res, lqPub[1]);
+}
 lqPub = p.match(/^\/api\/public\/order\/([a-f0-9]{32})\/(delivered|notify)$/);
 if (lqPub && method === 'POST') {
   guardCsrf(req);

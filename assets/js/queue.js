@@ -101,7 +101,7 @@
             <button class="btn ghost" data-act="refresh">↻ تحديث</button>
             <button class="btn ghost" data-act="display">🖥️ شاشة العرض</button>
             <button class="btn ghost" data-act="design">🎨 تصميم QR</button>
-            <button class="btn ghost" data-act="notify">🔔 تفعيل رنين الجهاز</button>
+            <button class="btn ghost" data-act="notify">🔔 رنين جهاز الكاشير</button>
           </div>
           <div class="grp"><span class="lq-sub" data-s="sync" style="margin:0"></span></div>
         </div>
@@ -234,8 +234,12 @@
       }
       S.busy = true;
       try {
-        await apiCall(`${S.base}/orders/${id}/status`, { method: 'POST', body: { status: to, reason } });
-        if (to === 'ready') ring();
+        const r = await apiCall(`${S.base}/orders/${id}/status`, { method: 'POST', body: { status: to, reason } });
+        if (to === 'ready') {
+          ring();
+          if (r && r.notify && r.notify.sent) toastMsg('تم إرسال الرنين للزبون 🔔', 'ok');
+          else toastMsg('الطلب جاهز — لا يوجد رنين مفعّل على جهاز الزبون', '');
+        }
         await refresh();
       } catch (e) { toastMsg(e.message || 'تعذّر تحديث الحالة'); }
       S.busy = false;
@@ -256,8 +260,12 @@
       S.busy = true;
       try {
         const r = await apiCall(`${S.base}/orders/${id}/notify`, { method: 'POST', body: {} });
-        ring();
-        toastMsg(r.note || 'أُعيد إرسال الرنين', r.sent ? 'ok' : '');
+        if (r && r.sent) {
+          ring();
+          toastMsg(r.note || 'تم إرسال الرنين للزبون 🔔', 'ok');
+        } else {
+          toastMsg((r && r.note) || 'لا يوجد رنين مفعّل على جهاز الزبون', '');
+        }
       } catch (e) { toastMsg(e.message || 'تعذّر إرسال الرنين'); }
       S.busy = false;
     }

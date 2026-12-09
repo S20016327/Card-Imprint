@@ -62,6 +62,8 @@ function applyFilters(rows, q) {
     else if (v.startsWith('in.(') && v.endsWith(')')) { const vals = v.slice(4, -1).split(','); out = out.filter(r => vals.includes(String(r[k]))); }
     else if (v === 'not.is.null') out = out.filter(r => r[k] !== null && r[k] !== undefined);
     else if (v === 'is.null') out = out.filter(r => r[k] === null || r[k] === undefined);
+    else if (v === 'is.true') out = out.filter(r => r[k] === true);
+    else if (v === 'is.false') out = out.filter(r => r[k] === false || r[k] === undefined);
     else if (v.startsWith('lt.')) { const w = v.slice(3); out = out.filter(r => String(r[k]) < w); }
     else if (v.startsWith('gt.')) { const w = v.slice(3); out = out.filter(r => String(r[k]) > w); }
   }
@@ -226,6 +228,23 @@ const call = async (method, path, opts = {}) => {
   await test('عام · الحالة جاهز', 200, async () => {
     const r = await call('GET', '/api/public/order/' + token1);
     return { status: r.status === 200 && r.data.order.status === 'ready' && r.data.poll_seconds === 4 ? 200 : 'FAIL', body: r.body };
+  });
+  await test('رنين · إعدادات Web Push العامة', 200, async () => {
+    const r = await call('GET', '/api/public/order/' + token1 + '/push/config');
+    return { status: r.status === 200 && r.data.enabled === false && !r.data.public_key ? 200 : 'FAIL', body: r.body };
+  });
+  await test('رنين · اشتراك غير صالح', 400, () => call('POST', '/api/public/order/' + token1 + '/push/subscribe', { body: { subscription: { endpoint: 'http://evil', keys: {} } } }));
+  await test('رنين · تفعيل جهاز الطلب بلا حساب ولاء', 200, async () => {
+    const sub = { endpoint: 'https://push.example/order-device-1', keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } };
+    const r = await call('POST', '/api/public/order/' + token1 + '/push/subscribe', { body: { subscription: sub, lang: 'ar' } });
+    const row = db.push_subscriptions.find(x => x.endpoint === sub.endpoint);
+    const ok = r.status === 200 && r.data.ok === true && row && row.order_id === created1.id && row.order_only === true && row.active === true && !row.token_hash;
+    return { status: ok ? 200 : 'FAIL', body: r.body };
+  });
+  await test('رنين · الاشتراك يحتاج CSRF', 403, async () => {
+    const sub = { endpoint: 'https://push.example/order-device-2', keys: { p256dh: 'C'.repeat(87), auth: 'D'.repeat(22) } };
+    const r = await call('POST', '/api/public/order/' + token1 + '/push/subscribe', { body: { subscription: sub }, noCsrf: true });
+    return { status: r.status, body: r.body };
   });
   await test('عام · إعادة الرنين', 200, async () => {
     const r = await call('POST', '/api/public/order/' + token1 + '/notify', { body: {} });

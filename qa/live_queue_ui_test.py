@@ -157,9 +157,14 @@ with sync_playwright() as p:
 
     # ── صفحة الزبون ──
     state['public_mode'] = 'ok'
+    # حاكِ متصفحاً يدعم الإشعارات ولم يُسأل عن الإذن بعد (headless يرجع denied افتراضياً)
+    page.add_init_script("Object.defineProperty(Notification, 'permission', { get: function(){ return 'default'; } });")
     page.goto(BASE + '/o/' + TOKEN)
     page.wait_for_selector('.num', timeout=8000)
     assert 'وصل للمتجر' in page.locator('#body').inner_text() or 'قيد التحضير' in page.locator('#body').inner_text()
+    # v82.3: الزبون يستطيع تفعيل رنين هذا الطلب دون حساب ولاء
+    assert page.locator('#pushBtn').count() == 1
+    assert 'فعّل رنين هذا الطلب' in page.locator('#pushBtn').inner_text()
     # حوّل الطلب إلى جاهز في الخلفية
     for o in state['orders']:
         if o['num'] == 2: o['status'] = 'ready'; o['ready_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
