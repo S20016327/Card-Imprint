@@ -15,7 +15,6 @@ set -euo pipefail
 
 REPO="S20016327/Card-Imprint"
 BRANCH="main"
-EXPECTED="00a2aaa"   # التزام حزمة الأتمتة (v80)
 
 if [ -z "${GH_TOKEN:-}" ]; then
   echo "✗ GH_TOKEN غير مضبوط. مثال:" >&2
@@ -27,9 +26,6 @@ cd "$(dirname "$0")"
 
 HEAD_SHA="$(git rev-parse --short HEAD)"
 echo "• الالتزام المحلي: $HEAD_SHA"
-if [ "$HEAD_SHA" != "$EXPECTED" ]; then
-  echo "⚠ تنبيه: الالتزام الحالي ليس $EXPECTED — تأكد أنك ترفع النسخة الصحيحة." >&2
-fi
 
 echo "• رفع $BRANCH إلى $REPO …"
 git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:${BRANCH}"
